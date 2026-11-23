@@ -5,11 +5,8 @@
 #include "MessageParser.hpp"
 #include "Services/EventActionService.hpp"
 
-EventActionService::EventActionDefinition::EventActionDefinition(ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, Message& message)
-    : applicationID(applicationID), eventDefinitionID(eventDefinitionID) {
-	request.resize(ECSSTCRequestStringSize);
-	message.readString(request.data(), std::min<uint16_t>(ECSSTCRequestStringSize, message.dataSize - message.readPosition));
-}
+EventActionService::EventActionDefinition::EventActionDefinition(ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const uint8_t* request, uint16_t requestSize)
+    : applicationID(applicationID), eventDefinitionID(eventDefinitionID), request(request, requestSize) {}
 
 void EventActionService::addEventActionDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::AddEventAction)) {
@@ -17,30 +14,55 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 	}
 	uint8_t numberOfEventActionDefinitions = message.readUint8();
 	while (numberOfEventActionDefinitions-- != 0) {
-		uint16_t const minimumRequestSize = (numberOfEventActionDefinitions == 0) ? ECSSSecondaryTCHeaderSize : ECSSTCRequestStringSize;
-		uint16_t const minimumInstructionSize = sizeof(ApplicationProcessId) + sizeof(EventDefinitionId) + minimumRequestSize;
-		if (not ErrorHandler::assertRequest(message.readPosition + minimumInstructionSize <= message.dataSize, message, ErrorHandler::MessageTooShort)) {
+		const uint16_t requestSize = instructionRequestSize(message);
+		if (requestSize == 0) {
 			return;
 		}
 
 		const ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
 		EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
-		const EventActionDefinition temporaryEventActionDefinition(applicationID, eventDefinitionID, message);
+		const uint8_t* const request = message.data.data() + message.readPosition;
+		message.skipBytes(requestSize);
 
 		const auto existingDefinition = eventActionDefinitionMap.find(eventDefinitionID);
+		if ((existingDefinition != eventActionDefinitionMap.end()) && existingDefinition->second.enabled) {
+			ErrorHandler::reportError(message, ErrorHandler::EventActionEnabledError);
+			continue;
+		}
+		if (not isValidRequest(request, requestSize)) {
+			ErrorHandler::reportError(message, ErrorHandler::InstructionExecutionStartError);
+			continue;
+		}
 		if (existingDefinition != eventActionDefinitionMap.end()) {
-			if (existingDefinition->second.enabled) {
-				ErrorHandler::reportError(message, ErrorHandler::EventActionEnabledError);
-				continue;
-			}
 			eventActionDefinitionMap.erase(existingDefinition);
 		}
 		if (eventActionDefinitionMap.full()) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionDefinitionsMapIsFull);
 			continue;
 		}
-		eventActionDefinitionMap.insert(std::make_pair(eventDefinitionID, temporaryEventActionDefinition));
+		eventActionDefinitionMap.insert({eventDefinitionID, EventActionDefinition(applicationID, eventDefinitionID, request, requestSize)});
 	}
+}
+
+uint16_t EventActionService::instructionRequestSize(const Message& message) {
+	const uint32_t requestPosition = message.readPosition + sizeof(ApplicationProcessId) + sizeof(EventDefinitionId);
+	if (not ErrorHandler::assertRequest((requestPosition + CCSDSPrimaryHeaderSize) <= message.dataSize, message, ErrorHandler::MessageTooShort)) {
+		return 0;
+	}
+	const uint32_t requestSize = MessageParser::packetSize(message.data.data() + requestPosition);
+	if (not ErrorHandler::assertRequest((requestPosition + requestSize) <= message.dataSize, message, ErrorHandler::MessageTooShort)) {
+		return 0;
+	}
+	return static_cast<uint16_t>(requestSize);
+}
+
+bool EventActionService::isValidRequest(const uint8_t* request, uint16_t requestSize) {
+	if (requestSize > ECSSTCRequestStringSize) {
+		return false;
+	}
+	const Message parsedRequest = MessageParser::parse(request, requestSize);
+	return (parsedRequest.packetType == Message::TC) && (parsedRequest.applicationId == ApplicationId) &&
+	       MessageParser::canExecute(parsedRequest);
 }
 
 void EventActionService::deleteEventActionDefinitions(Message& message) {
@@ -187,7 +209,8 @@ void EventActionService::executeAction(EventDefinitionId eventDefinitionID) { //
 	if (eventActionFunctionStatus) {
 		const auto definition = eventActionDefinitionMap.find(eventDefinitionID);
 		if (definition != eventActionDefinitionMap.end() && definition->second.enabled) {
-			Message message = MessageParser::parseECSSTC(definition->second.request);
+			const String<ECSSTCRequestStringSize>& request = definition->second.request;
+			Message message = MessageParser::parse(reinterpret_cast<const uint8_t*>(request.data()), request.size());
 			MessageParser::execute(message);
 		}
 	}

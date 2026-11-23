@@ -3,50 +3,58 @@
 #include <Services/EventActionService.hpp>
 #include <catch2/catch_all.hpp>
 #include <etl/String.hpp>
+#include <limits>
+#include <optional>
 #include "ServiceTests.hpp"
 
 EventActionService& eventActionService = Services.eventAction;
+
+static constexpr ApplicationProcessId EventApplicationID = 0;
+static constexpr uint8_t SingleDefinition = 1;
+static constexpr uint64_t SingleError = 1;
+
+/**
+ * Appends a TC[19,1] instruction, with the bytes of @p request as its request.
+ */
+static void appendEventAction(Message& addDefinitions, ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const etl::istring& request) {
+	addDefinitions.append<ApplicationProcessId>(applicationID);
+	addDefinitions.append<EventDefinitionId>(eventDefinitionID);
+	addDefinitions.appendString(request);
+}
+
+/**
+ * Appends a TC[19,1] instruction, with @p action as its request.
+ */
+static void appendEventAction(Message& addDefinitions, ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const Message& action) {
+	appendEventAction(addDefinitions, applicationID, eventDefinitionID, MessageParser::compose(action));
+}
+
+static void addEventAction(EventDefinitionId eventDefinitionID, const Message& action) {
+	Message addDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
+	addDefinition.appendUint8(SingleDefinition);
+	appendEventAction(addDefinition, EventApplicationID, eventDefinitionID, action);
+	MessageParser::execute(addDefinition);
+}
 
 /**
  * Initializes 9 Event Action Definitions with eventDefinitionIDs = {0, 4, 2, 12, 1, 5, 8, 23, 3}
  */
 void initializeEventActionDefinitions() {
 	Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-	uint8_t numberOfEventActionDefinitions = 9;
+	constexpr uint8_t numberOfEventActionDefinitions = 9;
 	ApplicationProcessId applicationIDs[] = {1, 0, 1, 0, 0, 2, 0, 1, 0};
 	EventDefinitionId eventDefinitionIDs[] = {0, 4, 2, 12, 1, 5, 8, 23, 3};
-	String<ECSSTCRequestStringSize> data[] = {"\0", "1", "\0", "3", "4", "5", "6", "7", "8"};
+	const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	addDefinitions.appendUint8(numberOfEventActionDefinitions);
 	for (auto i = 0; i < numberOfEventActionDefinitions; i++) {
-		addDefinitions.append<ApplicationProcessId>(applicationIDs[i]);
-		addDefinitions.append<EventDefinitionId>(eventDefinitionIDs[i]);
-		addDefinitions.appendFixedString(data[i]);
+		appendEventAction(addDefinitions, applicationIDs[i], eventDefinitionIDs[i], action);
 	}
 	MessageParser::execute(addDefinitions);
 
-	REQUIRE(eventActionService.eventActionDefinitionMap.size() == 9);
+	REQUIRE(eventActionService.eventActionDefinitionMap.size() == numberOfEventActionDefinitions);
 	for (auto i = 0; i < numberOfEventActionDefinitions; i++) {
 		REQUIRE(eventActionService.eventActionDefinitionMap.find(eventDefinitionIDs[i]) != eventActionService.eventActionDefinitionMap.end());
 	}
-}
-
-static constexpr ApplicationProcessId EventApplicationID = 0;
-static constexpr uint16_t NoPadding = 0;
-
-/**
- * Appends a TC[19,1] instruction, with @p action padded to @p paddedSize bytes as its request.
- */
-static void appendEventAction(Message& addDefinitions, ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const Message& action, uint16_t paddedSize = ECSSTCRequestStringSize) {
-	addDefinitions.append<ApplicationProcessId>(applicationID);
-	addDefinitions.append<EventDefinitionId>(eventDefinitionID);
-	addDefinitions.appendMessage(action, paddedSize);
-}
-
-static void addEventAction(EventDefinitionId eventDefinitionID, const Message& action, uint16_t paddedSize = ECSSTCRequestStringSize) {
-	Message addDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-	addDefinition.appendUint8(1);
-	appendEventAction(addDefinition, EventApplicationID, eventDefinitionID, action, paddedSize);
-	MessageParser::execute(addDefinition);
 }
 
 static void enableEventAction(EventDefinitionId eventDefinitionID) {
@@ -59,44 +67,39 @@ static void enableEventAction(EventDefinitionId eventDefinitionID) {
 
 TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 	SECTION("Add an event-action definition to check if the values are inserted correctly") {
-		Message addDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		addDefinition.appendUint8(1);
-		addDefinition.append<ApplicationProcessId >(0);
-		addDefinition.append<EventDefinitionId>(2);
-		String<ECSSTCRequestStringSize> data = "12345abcdefg";
-		addDefinition.appendFixedString(data);
-		MessageParser::execute(addDefinition);
+		constexpr EventDefinitionId eventDefinitionID = 2;
+		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		addEventAction(eventDefinitionID, action);
 
-		auto element = eventActionService.eventActionDefinitionMap.find(2);
-		CHECK(element->second.applicationID == 0);
-		CHECK(element->second.eventDefinitionID == 2);
+		auto element = eventActionService.eventActionDefinitionMap.find(eventDefinitionID);
+		REQUIRE(element != eventActionService.eventActionDefinitionMap.end());
+		CHECK(element->second.applicationID == EventApplicationID);
+		CHECK(element->second.eventDefinitionID == eventDefinitionID);
 		CHECK(!element->second.enabled);
-		for (size_t i = 0; i < data.size(); ++i) {
-			CHECK(data[i] == element->second.request[i]);
-		}
+		CHECK(element->second.request == MessageParser::compose(action));
 	}
 
 	SECTION("Adding multiple event-action definitions for different events") {
 		Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		uint8_t numberOfEventActionDefinitions = 3;
+		constexpr uint8_t numberOfEventActionDefinitions = 3;
 		ApplicationProcessId applicationIDs[] = {0, 1, 2};
 		EventDefinitionId eventDefinitionIDs[] = {3, 5, 4};
-		String<ECSSTCRequestStringSize> dataArray[] = {"123", "456", "789"};
+		const Message actions[] = {Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId),
+		                           Message(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId),
+		                           Message(EventActionService::ServiceType, EventActionService::MessageType::DeleteAllEventAction, Message::TC, ApplicationId)};
 		addDefinitions.appendUint8(numberOfEventActionDefinitions);
 		for (auto i = 0; i < numberOfEventActionDefinitions; i++) {
-			addDefinitions.append<ApplicationProcessId>(applicationIDs[i]);
-			addDefinitions.append<EventDefinitionId>(eventDefinitionIDs[i]);
-			addDefinitions.appendFixedString(dataArray[i]);
+			appendEventAction(addDefinitions, applicationIDs[i], eventDefinitionIDs[i], actions[i]);
 		}
 		MessageParser::execute(addDefinitions);
 
 		for (auto i = 0; i < numberOfEventActionDefinitions; i++) {
 			auto element = eventActionService.eventActionDefinitionMap.find(eventDefinitionIDs[i]);
+			REQUIRE(element != eventActionService.eventActionDefinitionMap.end());
 			CHECK(element->second.applicationID == applicationIDs[i]);
 			CHECK(element->second.eventDefinitionID == eventDefinitionIDs[i]);
-			CHECK(element->second.request.substr(0, 3) == dataArray[i]);
+			CHECK(element->second.request == MessageParser::compose(actions[i]));
 			CHECK(!element->second.enabled);
-			CHECK(element->second.request.size() == ECSSTCRequestStringSize);
 		}
 
 		eventActionService.eventActionDefinitionMap.clear();
@@ -104,28 +107,27 @@ TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 	}
 
 	SECTION("Add an event definition ID that already exists") {
+		constexpr EventDefinitionId eventDefinitionID = 3;
+		constexpr ApplicationProcessId firstApplicationID = 1;
+		constexpr ApplicationProcessId secondApplicationID = 6;
+		constexpr ApplicationProcessId replacingApplicationID = 3;
+		constexpr uint8_t numberOfEventActionDefinitions = 2;
+		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		const Message replacingAction(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId);
 		Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		addDefinitions.appendUint8(2);
-		addDefinitions.append<ApplicationProcessId>(1);
-		addDefinitions.append<EventDefinitionId>(3);
-		String<ECSSTCRequestStringSize> data = "123";
-		addDefinitions.appendFixedString(data);
-		addDefinitions.append<ApplicationProcessId>(6);
-		addDefinitions.append<EventDefinitionId>(3);
-		data = "123";
-		addDefinitions.appendFixedString(data);
+		addDefinitions.appendUint8(numberOfEventActionDefinitions);
+		appendEventAction(addDefinitions, firstApplicationID, eventDefinitionID, action);
+		appendEventAction(addDefinitions, secondApplicationID, eventDefinitionID, action);
 		MessageParser::execute(addDefinitions);
 
-		addDefinitions.appendUint8(1);
-		addDefinitions.append<ApplicationProcessId>(3);
-		addDefinitions.append<EventDefinitionId>(3);
-		data = "234";
-		addDefinitions.appendFixedString(data);
+		addDefinitions.appendUint8(SingleDefinition);
+		appendEventAction(addDefinitions, replacingApplicationID, eventDefinitionID, replacingAction);
 		MessageParser::execute(addDefinitions);
 
-		auto element = eventActionService.eventActionDefinitionMap.find(3);
-		CHECK(element->second.applicationID == 3);
-		CHECK(element->second.request.substr(0, 3) == data);
+		auto element = eventActionService.eventActionDefinitionMap.find(eventDefinitionID);
+		REQUIRE(element != eventActionService.eventActionDefinitionMap.end());
+		CHECK(element->second.applicationID == replacingApplicationID);
+		CHECK(element->second.request == MessageParser::compose(replacingAction));
 
 
 		eventActionService.eventActionDefinitionMap.clear();
@@ -137,11 +139,11 @@ TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 		const EventDefinitionId newEventDefinitionID = 4;
 		const ApplicationProcessId rejectedApplicationID = 5;
 		const ApplicationProcessId newApplicationID = 1;
-		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, 0);
+		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 		addEventAction(enabledEventDefinitionID, action);
 		enableEventAction(enabledEventDefinitionID);
 
-		const Message otherAction(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, 0);
+		const Message otherAction(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId);
 		Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
 		addDefinitions.appendUint8(2);
 		appendEventAction(addDefinitions, rejectedApplicationID, enabledEventDefinitionID, otherAction);
@@ -153,26 +155,37 @@ TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 		CHECK(eventActionService.eventActionDefinitionMap.size() == 2);
 		REQUIRE(eventActionService.eventActionDefinitionMap.count(newEventDefinitionID) == 1);
 		CHECK(eventActionService.eventActionDefinitionMap.find(newEventDefinitionID)->second.applicationID == newApplicationID);
-		CHECK(eventActionService.eventActionDefinitionMap.find(newEventDefinitionID)->second.request == MessageParser::composeECSS(otherAction, ECSSTCRequestStringSize));
+		CHECK(eventActionService.eventActionDefinitionMap.find(newEventDefinitionID)->second.request == MessageParser::compose(otherAction));
+
+		ServiceTests::reset();
+	}
+
+	SECTION("Add an event action definition that is already enabled with a request that cannot be executed") {
+		constexpr EventDefinitionId enabledEventDefinitionID = 3;
+		constexpr ServiceTypeNum unknownServiceType = std::numeric_limits<ServiceTypeNum>::max();
+		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		const Message unexecutableAction(unknownServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		addEventAction(enabledEventDefinitionID, action);
+		enableEventAction(enabledEventDefinitionID);
+		addEventAction(enabledEventDefinitionID, unexecutableAction);
+
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::EventActionEnabledError));
+		REQUIRE(eventActionService.eventActionDefinitionMap.count(enabledEventDefinitionID) == SingleDefinition);
+		CHECK(eventActionService.eventActionDefinitionMap.find(enabledEventDefinitionID)->second.request == MessageParser::compose(action));
 
 		ServiceTests::reset();
 	}
 
 	SECTION("Add an event-action definition when the eventActionDefinitionMap is full") {
-		Message message(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		String<ECSSTCRequestStringSize> data = "123";
-		message.appendFixedString(data);
-		ApplicationProcessId applicationID = 257;
-
+		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 		for (EventDefinitionId eventDefinitionID = 0; eventDefinitionID < ECSSEventActionStructMapSize; ++eventDefinitionID) {
-			EventActionService::EventActionDefinition temp(--applicationID, eventDefinitionID, message);
-			eventActionService.eventActionDefinitionMap.insert(std::make_pair(eventDefinitionID, temp));
-			message.resetRead();
+			addEventAction(eventDefinitionID, action);
 		}
+		REQUIRE(eventActionService.eventActionDefinitionMap.full());
 
 		const EventDefinitionId newEventDefinitionID = ECSSEventActionStructMapSize;
 		const EventDefinitionId otherNewEventDefinitionID = ECSSEventActionStructMapSize + 1;
-		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, 0);
 		Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
 		addDefinitions.appendUint8(2);
 		appendEventAction(addDefinitions, EventApplicationID, newEventDefinitionID, action);
@@ -184,53 +197,141 @@ TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 		eventActionService.eventActionDefinitionMap.clear();
 	}
 
-	SECTION("Request that declares more event-action definitions than it contains") {
-		const EventDefinitionId eventDefinitionID = 1;
-		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, 0);
-		Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		addDefinitions.appendUint8(2);
+}
+
+TEST_CASE("Add event-action definitions with more instructions than their data holds TC[19,1]", "[service][st19]") {
+	Services.reset();
+	constexpr EventDefinitionId eventDefinitionID = 1;
+	constexpr EventDefinitionId truncatedEventDefinitionID = 2;
+	const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	String<CCSDSMaxMessageSize> truncatedRequest = MessageParser::compose(action);
+	Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
+
+	SECTION("The count is larger than the number of instructions") {
+		constexpr uint8_t numberOfEventActionDefinitions = std::numeric_limits<uint8_t>::max();
+		addDefinitions.appendUint8(numberOfEventActionDefinitions);
 		appendEventAction(addDefinitions, EventApplicationID, eventDefinitionID, action);
-		MessageParser::execute(addDefinitions);
-
-		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
-		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(eventActionService.eventActionDefinitionMap.size() == 1);
-		CHECK(eventActionService.eventActionDefinitionMap.count(eventDefinitionID) == 1);
-
-		ServiceTests::reset();
 	}
 
-	SECTION("Only the last instruction can have an unpadded request") {
-		const EventDefinitionId eventDefinitionID = 1;
-		const EventDefinitionId otherEventDefinitionID = 2;
-		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, 0);
-		Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		addDefinitions.appendUint8(2);
-		appendEventAction(addDefinitions, EventApplicationID, eventDefinitionID, action, NoPadding);
-		appendEventAction(addDefinitions, EventApplicationID, otherEventDefinitionID, action, NoPadding);
-		MessageParser::execute(addDefinitions);
-
-		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
-		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(eventActionService.eventActionDefinitionMap.empty());
-
-		ServiceTests::reset();
+	SECTION("The request of the last instruction runs past the end of the data") {
+		constexpr uint8_t numberOfEventActionDefinitions = 2;
+		truncatedRequest.pop_back();
+		addDefinitions.appendUint8(numberOfEventActionDefinitions);
+		appendEventAction(addDefinitions, EventApplicationID, eventDefinitionID, action);
+		appendEventAction(addDefinitions, EventApplicationID, truncatedEventDefinitionID, truncatedRequest);
 	}
 
-	SECTION("Nested request that ends inside its secondary header") {
-		const EventDefinitionId eventDefinitionID = 1;
-		Message addDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		addDefinition.appendUint8(1);
-		addDefinition.append<ApplicationProcessId>(EventApplicationID);
-		addDefinition.append<EventDefinitionId>(eventDefinitionID);
-		addDefinition.appendUint32(0);
-		MessageParser::execute(addDefinition);
+	SECTION("The last instruction ends inside the primary header of its request") {
+		constexpr uint8_t numberOfEventActionDefinitions = 2;
+		truncatedRequest.resize(CCSDSPrimaryHeaderSize - 1);
+		addDefinitions.appendUint8(numberOfEventActionDefinitions);
+		appendEventAction(addDefinitions, EventApplicationID, eventDefinitionID, action);
+		appendEventAction(addDefinitions, EventApplicationID, truncatedEventDefinitionID, truncatedRequest);
+	}
 
-		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
-		CHECK(ServiceTests::countErrors() == 1);
+	MessageParser::execute(addDefinitions);
+	CHECK(ServiceTests::countErrors() == SingleError);
+	CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+	CHECK(eventActionService.eventActionDefinitionMap.size() == SingleDefinition);
+	CHECK(eventActionService.eventActionDefinitionMap.count(eventDefinitionID) == SingleDefinition);
+}
+
+TEST_CASE("Add event-action definitions with a request that cannot be executed TC[19,1]", "[service][st19]") {
+	Services.reset();
+	constexpr EventDefinitionId rejectedEventDefinitionID = 1;
+	constexpr EventDefinitionId eventDefinitionID = 2;
+	constexpr ApplicationProcessId otherApplicationId = ApplicationId + 1;
+	constexpr ServiceTypeNum unknownServiceType = std::numeric_limits<ServiceTypeNum>::max();
+	constexpr uint8_t numberOfEventActionDefinitions = 2;
+	const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	const Message existingAction(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId);
+	addEventAction(rejectedEventDefinitionID, existingAction);
+	Message unexecutableAction;
+
+	SECTION("Addressed to another application process") {
+		unexecutableAction = Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, otherApplicationId);
+	}
+
+	SECTION("Unknown service type") {
+		unexecutableAction = Message(unknownServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	}
+
+	SECTION("Report message type of a known service") {
+		unexecutableAction = Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTestReport, Message::TC, ApplicationId);
+	}
+
+	SECTION("Telemetry packet") {
+		unexecutableAction = Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TM, ApplicationId);
+	}
+
+	Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
+	addDefinitions.appendUint8(numberOfEventActionDefinitions);
+	appendEventAction(addDefinitions, EventApplicationID, rejectedEventDefinitionID, unexecutableAction);
+	appendEventAction(addDefinitions, EventApplicationID, eventDefinitionID, action);
+	MessageParser::execute(addDefinitions);
+
+	CHECK(ServiceTests::countErrors() == SingleError);
+	CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+	CHECK(eventActionService.eventActionDefinitionMap.size() == numberOfEventActionDefinitions);
+	REQUIRE(eventActionService.eventActionDefinitionMap.count(rejectedEventDefinitionID) == SingleDefinition);
+	CHECK(eventActionService.eventActionDefinitionMap.find(rejectedEventDefinitionID)->second.request == MessageParser::compose(existingAction));
+	REQUIRE(eventActionService.eventActionDefinitionMap.count(eventDefinitionID) == SingleDefinition);
+	CHECK(eventActionService.eventActionDefinitionMap.find(eventDefinitionID)->second.request == MessageParser::compose(action));
+}
+
+TEST_CASE("Add event-action definitions with a request that fails to parse TC[19,1]", "[service][st19]") {
+	Services.reset();
+	constexpr EventDefinitionId rejectedEventDefinitionID = 1;
+	constexpr EventDefinitionId eventDefinitionID = 2;
+	constexpr uint8_t numberOfEventActionDefinitions = 2;
+	constexpr char unsupportedPUSVersion = 0;
+	const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	String<CCSDSMaxMessageSize> unparsableRequest = MessageParser::compose(action);
+	unparsableRequest[CCSDSPrimaryHeaderSize] = unsupportedPUSVersion;
+	if constexpr (ECSSCRCIncluded) {
+		unparsableRequest.resize(unparsableRequest.size() - CRCHelper::CRCField);
+		const uint16_t crc = CRCHelper::calculateCRC(reinterpret_cast<const uint8_t*>(unparsableRequest.data()), unparsableRequest.size());
+		unparsableRequest.push_back(static_cast<char>(crc >> std::numeric_limits<uint8_t>::digits));
+		unparsableRequest.push_back(static_cast<char>(crc));
+	}
+
+	Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
+	addDefinitions.appendUint8(numberOfEventActionDefinitions);
+	appendEventAction(addDefinitions, EventApplicationID, rejectedEventDefinitionID, unparsableRequest);
+	appendEventAction(addDefinitions, EventApplicationID, eventDefinitionID, action);
+	MessageParser::execute(addDefinitions);
+
+	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == SingleError);
+	CHECK(not ServiceTests::thrownError(ErrorHandler::InvalidCRC));
+	CHECK(eventActionService.eventActionDefinitionMap.size() == SingleDefinition);
+	CHECK(eventActionService.eventActionDefinitionMap.count(eventDefinitionID) == SingleDefinition);
+}
+
+TEST_CASE("Add event-action definitions with a request larger than a definition can hold TC[19,1]", "[service][st19]") {
+	Services.reset();
+	constexpr EventDefinitionId eventDefinitionID = 1;
+	constexpr uint8_t requestByte = 0xAB;
+	Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	const uint16_t largestDataSize = ECSSTCRequestStringSize - MessageParser::compose(action).size();
+	while (action.dataSize < largestDataSize) {
+		action.appendUint8(requestByte);
+	}
+
+	SECTION("The largest request") {
+		addEventAction(eventDefinitionID, action);
+
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(eventActionService.eventActionDefinitionMap.count(eventDefinitionID) == SingleDefinition);
+		CHECK(eventActionService.eventActionDefinitionMap.find(eventDefinitionID)->second.request == MessageParser::compose(action));
+	}
+
+	SECTION("One byte larger than the largest request") {
+		action.appendUint8(requestByte);
+		addEventAction(eventDefinitionID, action);
+
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
 		CHECK(eventActionService.eventActionDefinitionMap.empty());
-
-		ServiceTests::reset();
 	}
 }
 
@@ -460,36 +561,35 @@ TEST_CASE("Request event-action definition status TC[19,6]", "[service][st19]") 
 }
 
 TEST_CASE("Event-action status report TM[19,7]", "[service][st19]") {
+	constexpr ApplicationProcessId applicationID = 1;
+	constexpr EventDefinitionId enabledEventDefinitionID = 0;
+	constexpr EventDefinitionId disabledEventDefinitionID = 2;
+	constexpr uint8_t numberOfEventActionDefinitions = 2;
+	const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-	addDefinitions.appendUint8(2);
-	addDefinitions.append<ApplicationProcessId>(1);
-	addDefinitions.append<EventDefinitionId>(0);
-	String<ECSSTCRequestStringSize> data = "0";
-	addDefinitions.appendFixedString(data);
-	addDefinitions.append<ApplicationProcessId>(1);
-	addDefinitions.append<EventDefinitionId>(2);
-	data = "2";
-	addDefinitions.appendFixedString(data);
+	addDefinitions.appendUint8(numberOfEventActionDefinitions);
+	appendEventAction(addDefinitions, applicationID, enabledEventDefinitionID, action);
+	appendEventAction(addDefinitions, applicationID, disabledEventDefinitionID, action);
 	MessageParser::execute(addDefinitions);
 
 	Message enableDefinition(EventActionService::ServiceType, EventActionService::MessageType::EnableEventAction, Message::TC,
 	                         0);
-	enableDefinition.appendUint8(1);
-	enableDefinition.append<ApplicationProcessId>(1);
-	enableDefinition.append<EventDefinitionId>(0);
+	enableDefinition.appendUint8(SingleDefinition);
+	enableDefinition.append<ApplicationProcessId>(applicationID);
+	enableDefinition.append<EventDefinitionId>(enabledEventDefinitionID);
 	MessageParser::execute(enableDefinition);
 
 	eventActionService.eventActionStatusReport();
 	REQUIRE(ServiceTests::hasOneMessage());
 
 	Message report = ServiceTests::get(0);
-	CHECK(report.readUint16() == 2);
-	CHECK(report.read<ApplicationProcessId>() == 1);
-	CHECK(report.read<EventDefinitionId>() == 0);
-	CHECK(report.readBoolean() == 1);
-	CHECK(report.read<ApplicationProcessId>() == 1);
-	CHECK(report.read<EventDefinitionId>() == 2);
-	CHECK(report.readBoolean() == 0);
+	CHECK(report.readUint16() == numberOfEventActionDefinitions);
+	CHECK(report.read<ApplicationProcessId>() == applicationID);
+	CHECK(report.read<EventDefinitionId>() == enabledEventDefinitionID);
+	CHECK(report.readBoolean());
+	CHECK(report.read<ApplicationProcessId>() == applicationID);
+	CHECK(report.read<EventDefinitionId>() == disabledEventDefinitionID);
+	CHECK(not report.readBoolean());
 }
 
 TEST_CASE("Enable event-action function TC[19,8]", "[service][st19]") {
@@ -509,8 +609,8 @@ TEST_CASE("Execute a TC request", "[service][st19]") {
 		const EventDefinitionId deletingEventDefinitionID = 20;
 		const EventDefinitionId followingEventDefinitionID = 21;
 		const EventDefinitionId lastEventDefinitionID = 22;
-		const Message otherAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, 0);
-		Message deleteDefinition(EventActionService::ServiceType, EventActionService::MessageType::DeleteEventAction, Message::TC, 0);
+		const Message otherAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		Message deleteDefinition(EventActionService::ServiceType, EventActionService::MessageType::DeleteEventAction, Message::TC, ApplicationId);
 		deleteDefinition.appendUint8(1);
 		deleteDefinition.append<ApplicationProcessId>(EventApplicationID);
 		deleteDefinition.append<EventDefinitionId>(followingEventDefinitionID);
@@ -533,8 +633,8 @@ TEST_CASE("Execute a TC request", "[service][st19]") {
 	SECTION("Action: Delete all event-action definitions") {
 		const EventDefinitionId deletingEventDefinitionID = 20;
 		const EventDefinitionId otherEventDefinitionID = 21;
-		const Message otherAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, 0);
-		const Message deleteAllDefinitions(EventActionService::ServiceType, EventActionService::MessageType::DeleteAllEventAction, Message::TC, 0);
+		const Message otherAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		const Message deleteAllDefinitions(EventActionService::ServiceType, EventActionService::MessageType::DeleteAllEventAction, Message::TC, ApplicationId);
 
 		addEventAction(deletingEventDefinitionID, deleteAllDefinitions);
 		addEventAction(otherEventDefinitionID, otherAction);
@@ -549,107 +649,63 @@ TEST_CASE("Execute a TC request", "[service][st19]") {
 		ServiceTests::reset();
 	}
 
-	SECTION("Action: Request with no padding after its data") {
-		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, 0);
-
-		const EventDefinitionId eventDefinitionID = 20;
-		addEventAction(eventDefinitionID, action, NoPadding);
-		enableEventAction(eventDefinitionID);
-		eventActionService.executeAction(eventDefinitionID);
-
-		REQUIRE(ServiceTests::hasOneMessage());
-		CHECK(ServiceTests::get(0).serviceType == TestService::ServiceType);
-		CHECK(ServiceTests::get(0).messageType == TestService::MessageType::AreYouAliveTestReport);
-
-		ServiceTests::reset();
-	}
-
 	SECTION("Action: Disable event-action definition") {
-		Message addDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		addDefinition.appendUint8(1);
-		addDefinition.append<ApplicationProcessId>(0);
-		addDefinition.append<EventDefinitionId>(15);
-
-		Message messageToBeExecuted(EventActionService::ServiceType, EventActionService::MessageType::DisableEventAction, Message::TC, 0);
-		messageToBeExecuted.appendUint8(1);
-		messageToBeExecuted.append<ApplicationProcessId>(0);
-		messageToBeExecuted.append<EventDefinitionId>(15);
-		addDefinition.appendMessage(messageToBeExecuted, ECSSTCRequestStringSize);
-		MessageParser::execute(addDefinition);
-
-		Message enableDefinition(EventActionService::ServiceType, EventActionService::MessageType::EnableEventAction, Message::TC, 0);
-		enableDefinition.appendUint8(1);
-		enableDefinition.append<ApplicationProcessId>(0);
-		enableDefinition.append<EventDefinitionId>(15);
-		MessageParser::execute(enableDefinition);
-		CHECK(eventActionService.eventActionDefinitionMap.find(15)->second.enabled);
+		constexpr EventDefinitionId eventDefinitionID = 15;
+		Message messageToBeExecuted(EventActionService::ServiceType, EventActionService::MessageType::DisableEventAction, Message::TC, ApplicationId);
+		messageToBeExecuted.appendUint8(SingleDefinition);
+		messageToBeExecuted.append<ApplicationProcessId>(EventApplicationID);
+		messageToBeExecuted.append<EventDefinitionId>(eventDefinitionID);
+		addEventAction(eventDefinitionID, messageToBeExecuted);
+		enableEventAction(eventDefinitionID);
+		const auto definition = eventActionService.eventActionDefinitionMap.find(eventDefinitionID);
+		REQUIRE(definition != eventActionService.eventActionDefinitionMap.end());
+		CHECK(definition->second.enabled);
 
 		Message enableFunction(EventActionService::ServiceType, EventActionService::MessageType::EnableEventActionFunction, Message::TC, 0);
 		eventActionService.enableEventActionFunction(enableFunction);
 		REQUIRE(eventActionService.getEventActionFunctionStatus());
 
-		eventActionService.executeAction(15);
+		eventActionService.executeAction(eventDefinitionID);
 
-		CHECK(!eventActionService.eventActionDefinitionMap.find(15)->second.enabled);
+		CHECK(!definition->second.enabled);
 		CHECK(ServiceTests::countErrors() == 0);
 
 		ServiceTests::reset();
 	}
 
 	SECTION("Action: Add event-action definition") {
-		Message addDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		addDefinition.appendUint8(1);
-		addDefinition.append<ApplicationProcessId>(0);
-		addDefinition.append<EventDefinitionId>(9);
+		constexpr EventDefinitionId addingEventDefinitionID = 9;
+		constexpr EventDefinitionId addedEventDefinitionID = 74;
+		const Message addedAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		Message addDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, ApplicationId);
+		addDefinition.appendUint8(SingleDefinition);
+		appendEventAction(addDefinition, EventApplicationID, addedEventDefinitionID, addedAction);
 
-		Message messageToBeExecuted(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		messageToBeExecuted.appendUint8(1);
-		messageToBeExecuted.append<ApplicationProcessId>(0);
-		messageToBeExecuted.append<EventDefinitionId>(74);
-		String<ECSSTCRequestStringSize> data = "12345";
-		messageToBeExecuted.appendString(data);
-		addDefinition.appendMessage(messageToBeExecuted, ECSSTCRequestStringSize);
+		addEventAction(addingEventDefinitionID, addDefinition);
+		enableEventAction(addingEventDefinitionID);
+		eventActionService.executeAction(addingEventDefinitionID);
 
-		MessageParser::execute(addDefinition);
-
-		Message enableDefinition(EventActionService::ServiceType, EventActionService::MessageType::EnableEventAction, Message::TC, 0);
-		enableDefinition.appendUint8(1);
-		enableDefinition.append<ApplicationProcessId>(0);
-		enableDefinition.append<EventDefinitionId>(9);
-		MessageParser::execute(enableDefinition);
-
-		eventActionService.executeAction(9);
-
-		auto element = eventActionService.eventActionDefinitionMap.find(74);
-		CHECK(element->second.applicationID == 0);
-		CHECK(element->second.eventDefinitionID == 74);
+		CHECK(ServiceTests::hasNoErrors());
+		auto element = eventActionService.eventActionDefinitionMap.find(addedEventDefinitionID);
+		REQUIRE(element != eventActionService.eventActionDefinitionMap.end());
+		CHECK(element->second.applicationID == EventApplicationID);
+		CHECK(element->second.eventDefinitionID == addedEventDefinitionID);
 		CHECK(!element->second.enabled);
-		CHECK(element->second.request.size() == ECSSTCRequestStringSize);
+		CHECK(element->second.request == MessageParser::compose(addedAction));
 	}
 
 	SECTION("Action: ParameterService::ReportParameterValues") {
-		Message addDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
-		addDefinition.appendUint8(1);
-		addDefinition.append<ApplicationProcessId>(0);
-		addDefinition.append<EventDefinitionId>(10);
-
+		constexpr EventDefinitionId eventDefinitionID = 10;
 		Message TCToBeExecuted = Message(ParameterService::ServiceType, ParameterService::MessageType::ReportParameterValues,
-		                                 Message::TC, 1);
+		                                 Message::TC, ApplicationId);
 		TCToBeExecuted.appendUint16(3);
 		TCToBeExecuted.append<ParameterId>(0);
 		TCToBeExecuted.append<ParameterId>(1);
 		TCToBeExecuted.append<ParameterId>(2);
-		addDefinition.appendMessage(TCToBeExecuted, ECSSTCRequestStringSize);
+		addEventAction(eventDefinitionID, TCToBeExecuted);
+		enableEventAction(eventDefinitionID);
 
-		MessageParser::execute(addDefinition);
-
-		Message enableDefinition(EventActionService::ServiceType, EventActionService::MessageType::EnableEventAction, Message::TC, 0);
-		enableDefinition.appendUint8(1);
-		enableDefinition.append<ApplicationProcessId>(0);
-		enableDefinition.append<EventDefinitionId>(10);
-		MessageParser::execute(enableDefinition);
-
-		eventActionService.executeAction(10);
+		eventActionService.executeAction(eventDefinitionID);
 
 		Message report = ServiceTests::get(0);
 		CHECK(report.serviceType == ParameterService::ServiceType);
@@ -662,4 +718,29 @@ TEST_CASE("Execute a TC request", "[service][st19]") {
 		CHECK(report.read<ParameterId>() == 2);
 		CHECK(report.readUint32() == 10);
 	}
+}
+
+static std::optional<uint8_t> actionFunctionArgument;
+
+static void actionFunction(String<ECSSFunctionMaxArgLength> argument) {
+	actionFunctionArgument = argument[0];
+}
+
+TEST_CASE("Execute a TC[8,1] action", "[service][st19]") {
+	Services.reset();
+	constexpr EventDefinitionId eventDefinitionID = 1;
+	constexpr uint8_t argument = 199;
+	const String<ECSSFunctionNameLength> functionName("action");
+	actionFunctionArgument.reset();
+	Services.functionManagement.include(functionName, &actionFunction);
+
+	Message action(FunctionManagementService::ServiceType, FunctionManagementService::MessageType::PerformFunction, Message::TC, ApplicationId);
+	action.appendFixedString(functionName);
+	action.appendUint8(argument);
+	addEventAction(eventDefinitionID, action);
+	enableEventAction(eventDefinitionID);
+	eventActionService.executeAction(eventDefinitionID);
+
+	CHECK(ServiceTests::hasNoErrors());
+	CHECK(actionFunctionArgument == argument);
 }

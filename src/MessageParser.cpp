@@ -334,16 +334,6 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	return {};
 }
 
-Message MessageParser::parseECSSTC(String<ECSSTCRequestStringSize> data) {
-	Message message;
-	const auto* dataInt = reinterpret_cast<uint8_t*>(data.data());
-	message.packetType = Message::TC;
-	if (not parseECSSTCHeader(dataInt, ECSSTCRequestStringSize, message).has_value()) {
-		return {};
-	}
-	return message;
-}
-
 Message MessageParser::parseECSSTC(const uint8_t* data) {
 	Message message;
 	message.packetType = Message::TC;

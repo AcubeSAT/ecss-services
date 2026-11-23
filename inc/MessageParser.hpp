@@ -73,15 +73,7 @@ public:
 	/**
 	 * Parse data that contains the ECSS packet header, without the CCSDS space packet header
 	 *
-	 * Note: conversion of char* to unsigned char* should flow without any problems according to
-	 * this great analysis:
-	 * stackoverflow.com/questions/15078638/can-i-turn-unsigned-char-into-char-and-vice-versa
-	 */
-	static Message parseECSSTC(String<ECSSTCRequestStringSize> data);
-
-	/**
-	 * @brief Overloaded version of \ref MessageParser::parseECSSTC(String<ECSS_TC_REQUEST_STRING_SIZE> data)
-	 * @param data A uint8_t array of the TC packet data
+	 * @param data A uint8_t array of the TC packet data, of @ref ECSSTCRequestStringSize bytes
 	 * @return Parsed message
 	 */
 	static Message parseECSSTC(const uint8_t* data);

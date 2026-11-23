@@ -66,6 +66,23 @@ TEST_CASE("TC Message parsing into a string", "[MessageParser]") {
 	}
 }
 
+TEST_CASE("TC parsing from its secondary header and data", "[MessageParser]") {
+	constexpr ApplicationProcessUserId sourceId = 7;
+	const String<ECSSTCRequestStringSize> data("hello");
+	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, sourceId);
+	request.appendString(data);
+	const String<CCSDSMaxMessageSize> ecssRequest = MessageParser::composeECSS(request, ECSSTCRequestStringSize);
+
+	const Message parsedRequest = MessageParser::parseECSSTC(reinterpret_cast<const uint8_t*>(ecssRequest.data()));
+
+	CHECK(parsedRequest.packetType == Message::TC);
+	CHECK(parsedRequest.serviceType == TestService::ServiceType);
+	CHECK(parsedRequest.messageType == TestService::MessageType::AreYouAliveTest);
+	CHECK(parsedRequest.sourceId == sourceId);
+	CHECK(parsedRequest.dataSize == ECSSTCRequestStringSize - ECSSSecondaryTCHeaderSize);
+	CHECK(memcmp(parsedRequest.data.begin(), data.data(), data.size()) == 0);
+}
+
 TEST_CASE("TM message parsing", "[MessageParser]") {
 	const char expectedData[] = "hellohi";
 
