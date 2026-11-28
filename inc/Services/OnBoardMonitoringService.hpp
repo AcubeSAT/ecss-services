@@ -62,7 +62,7 @@ private:
 		if (not ASSERT_INTERNAL(not parameterMonitoringList.full(), ErrorHandler::InternalErrorType::MapFull)) {
 			return;
 		}
-		auto* slot = checks.begin();
+		auto slot = checks.begin();
 		while (slot != checks.end() and isInParameterMonitoringList(*slot)) {
 			slot++;
 		}
