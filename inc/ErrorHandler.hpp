@@ -128,7 +128,11 @@ public:
 		/**
  		 * A packet failed CRC validation and cannot be trusted
  		 */
-		InvalidCRC = 23
+		InvalidCRC = 23,
+		/**
+		 * A full bounded packet store discarded a new packet (ST[15])
+		 */
+		PacketStoreFull = 24
 	};
 
 	/**

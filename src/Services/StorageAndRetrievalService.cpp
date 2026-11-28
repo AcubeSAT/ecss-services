@@ -214,6 +214,7 @@ void StorageAndRetrievalService::addTelemetryToPacketStore(const String<ECSSPack
 	auto& telemetryPackets = packetStore->second.storedTelemetryPackets;
 	if (telemetryPackets.full()) {
 		if (packetStore->second.packetStoreType == PacketStore::Bounded) {
+			ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
 			return;
 		}
 		telemetryPackets.pop_front();
