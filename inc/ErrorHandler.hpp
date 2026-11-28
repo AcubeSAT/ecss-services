@@ -128,7 +128,12 @@ public:
 		/**
  		 * A packet failed CRC validation and cannot be trusted
  		 */
-		InvalidCRC = 23
+		InvalidCRC = 23,
+
+		/**
+		 * Attempt to insert an element whose key is already in a map
+		 */
+		DuplicateMapKey = 25
 	};
 
 	/**

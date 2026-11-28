@@ -62,6 +62,9 @@ private:
 		if (not ASSERT_INTERNAL(not parameterMonitoringList.full(), ErrorHandler::InternalErrorType::MapFull)) {
 			return;
 		}
+		if (not ASSERT_INTERNAL(not parameterMonitoringList.contains(PMONId), ErrorHandler::InternalErrorType::DuplicateMapKey)) {
+			return;
+		}
 		auto slot = checks.begin();
 		while (slot != checks.end() and isInParameterMonitoringList(*slot)) {
 			slot++;

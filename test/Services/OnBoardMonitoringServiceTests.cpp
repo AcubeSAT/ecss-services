@@ -616,14 +616,17 @@ TEST_CASE("Deleted Parameter Monitoring Definitions free their check storage") {
 		constexpr PMONDefinitionId PMONId = 0;
 		constexpr PMONLimit firstLowLimit = 0;
 		constexpr PMONLimit additions = 40;
+		constexpr uint16_t oneDefinition = 1;
 		for (PMONLimit lowLimit = firstLowLimit; lowLimit < firstLowLimit + additions; lowLimit++) {
 			Message addRequest = addLimitCheckRequest(PMONId, lowLimit, lowLimit + limitRange);
 			MessageParser::execute(addRequest);
+			REQUIRE(onBoardMonitoringService.getCount(PMONId) == oneDefinition);
 			REQUIRE(dynamic_cast<PMONLimitCheck&>(onBoardMonitoringService.getPMONDefinition(PMONId).get()).getLowLimit() == lowLimit);
 
 			Message deleteAllRequest(OnBoardMonitoringService::ServiceType,
 			                         OnBoardMonitoringService::MessageType::DeleteAllParameterMonitoringDefinitions, Message::TC, ApplicationId);
 			MessageParser::execute(deleteAllRequest);
+			REQUIRE(onBoardMonitoringService.isPMONListEmpty());
 		}
 		CHECK(ServiceTests::hasNoErrors());
 
@@ -673,6 +676,18 @@ TEST_CASE("Deleted Parameter Monitoring Definitions free their check storage") {
 
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::MapFull) == expectedErrors);
 		CHECK(onBoardMonitoringService.getCount(unusedPMONId) == noDefinitions);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Adding an existing ID directly") {
+		constexpr int expectedErrors = 1;
+		onBoardMonitoringService.addPMONLimitCheck(LimitCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition2));
+		onBoardMonitoringService.addPMONDeltaCheck(LimitCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition3));
+
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::DuplicateMapKey) == expectedErrors);
+		CHECK(dynamic_cast<PMONLimitCheck*>(&onBoardMonitoringService.getPMONDefinition(LimitCheckId).get()) != nullptr);
 
 		ServiceTests::reset();
 		Services.reset();
