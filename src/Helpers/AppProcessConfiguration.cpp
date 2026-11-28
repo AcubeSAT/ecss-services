@@ -125,6 +125,7 @@ bool ApplicationProcessConfiguration::checkServiceTypeInConfiguration(Message& r
 		skipReportTypes(request, numOfMessages);
 		return false;
 	}
+
 	return true;
 }
 
