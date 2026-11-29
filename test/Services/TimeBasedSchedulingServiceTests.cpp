@@ -142,6 +142,19 @@ TEST_CASE("Execute the first activity, removes it from the list and return the r
 	REQUIRE(iterationCount == 0);
 }
 
+/**
+ * Inserts an activity with its own TC[11,4], so that its sequence count tells it apart from other activities.
+ */
+static void insertActivity(const Message& request, const Time::DefaultCUC& releaseTime, SequenceCount sequenceCount) {
+	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
+	receivedMessage.packetSequenceCount = sequenceCount;
+	receivedMessage.appendUint16(1);
+	receivedMessage.appendDefaultCUCTimeStamp(releaseTime);
+	receivedMessage.appendMessage(request, ECSSTCRequestStringSize);
+
+	timeBasedService.insertActivities(receivedMessage);
+}
+
 TEST_CASE("TC[11,1] Enable Schedule Execution", "[service][st11]") {
 	Services.reset();
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::EnableTimeBasedScheduleExecutionFunction, Message::TC, 1);
@@ -185,6 +198,29 @@ TEST_CASE("TC[11,4] Activity Insertion", "[service][st11]") {
 	}
 }
 
+TEST_CASE("TC[11,4] Activity insertion with a request that fails to parse", "[service][st11]") {
+	Services.reset();
+	const Time::DefaultCUC now(TimeGetter::getCurrentTimeDefaultCUC());
+	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	String<CCSDSMaxMessageSize> unparsableRequest = MessageParser::composeECSS(request, ECSSTCRequestStringSize);
+	unparsableRequest[0] = 0; // PUS version 0
+
+	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, 1);
+	receivedMessage.appendUint16(2);
+	receivedMessage.appendDefaultCUCTimeStamp(now + 100s);
+	receivedMessage.appendString(unparsableRequest);
+	receivedMessage.appendDefaultCUCTimeStamp(now + 200s);
+	receivedMessage.appendMessage(request, ECSSTCRequestStringSize);
+
+	MessageParser::execute(receivedMessage);
+	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == 1);
+
+	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+	REQUIRE(scheduledActivities.size() == 1);
+	CHECK(scheduledActivities.at(0)->requestReleaseTime == now + 200s);
+	CHECK(Message::isSameType(request, scheduledActivities.at(0)->request));
+}
+
 TEST_CASE("TC[11,15] Time shift all scheduled activities", "[service][st11]") {
 	Services.reset();
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::TimeShiftALlScheduledActivities, Message::TC, 1);
@@ -225,6 +261,17 @@ TEST_CASE("TC[11,15] Time shift all scheduled activities", "[service][st11]") {
 	}
 }
 
+TEST_CASE("TC[11,15] Time shift an empty schedule", "[service][st11]") {
+	Services.reset();
+	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::TimeShiftALlScheduledActivities, Message::TC, 1);
+	receivedMessage.appendRelativeTime(GENERATE(-6789, 0, 6789));
+
+	MessageParser::execute(receivedMessage);
+
+	CHECK(ServiceTests::hasNoErrors());
+	CHECK(unit_test::Tester::scheduledActivities(timeBasedService).empty());
+}
+
 TEST_CASE("TC[11,7] Time shift activities by ID", "[service][st11]") {
 	Services.reset();
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::TimeShiftActivitiesById, Message::TC, 1);
@@ -238,7 +285,7 @@ TEST_CASE("TC[11,7] Time shift activities by ID", "[service][st11]") {
 	SECTION("Positive Shift") {
 		receivedMessage.appendRelativeTime(timeShift);                            // Time-shift value
 		receivedMessage.appendUint16(1);                                          // Just one instruction to time-shift an activity
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage2.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
@@ -253,7 +300,7 @@ TEST_CASE("TC[11,7] Time shift activities by ID", "[service][st11]") {
 	SECTION("Negative Shift") {
 		receivedMessage.appendRelativeTime(-25000);                               // Time-shift value
 		receivedMessage.appendUint16(1);                                          // Just one instruction to time-shift an activity
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage2.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
@@ -266,11 +313,11 @@ TEST_CASE("TC[11,7] Time shift activities by ID", "[service][st11]") {
 	}
 
 	SECTION("Error throw on wrong request ID") {
-		receivedMessage.appendRelativeTime(-250000);      // Time-shift value
-		receivedMessage.appendUint16(1);                  // Just one instruction to time-shift an activity
-		receivedMessage.append<SourceId>(0);              // Dummy source ID
-		receivedMessage.append<ApplicationProcessId>(80); // Dummy application ID to throw an error
-		receivedMessage.append<SequenceCount>(0);         // Dummy sequence count
+		receivedMessage.appendRelativeTime(-250000);            // Time-shift value
+		receivedMessage.appendUint16(1);                        // Just one instruction to time-shift an activity
+		receivedMessage.append<ApplicationProcessUserId>(0);    // Dummy source ID
+		receivedMessage.append<ApplicationProcessId>(80);       // Dummy application ID to throw an error
+		receivedMessage.append<SequenceCount>(0);               // Dummy sequence count
 
 		timeBasedService.timeShiftActivitiesByID(receivedMessage);
 		REQUIRE(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
@@ -279,12 +326,102 @@ TEST_CASE("TC[11,7] Time shift activities by ID", "[service][st11]") {
 	SECTION("Error throw on wrong time offset") {
 		receivedMessage.appendRelativeTime(-6789000);                             // Time-shift value
 		receivedMessage.appendUint16(1);                                          // Just one instruction to time-shift an activity
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage2.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
 		timeBasedService.timeShiftActivitiesByID(receivedMessage);
-		REQUIRE(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+		REQUIRE(ServiceTests::thrownError(ErrorHandler::SubServiceExecutionStartError));
+	}
+}
+
+TEST_CASE("TC[11,7] Time shift activities by ID against the earliest activity", "[service][st11]") {
+	Services.reset();
+	const Time::DefaultCUC now(TimeGetter::getCurrentTimeDefaultCUC());
+	const Time::DefaultCUC earlierReleaseTime = now + 100s;
+	const Time::DefaultCUC laterReleaseTime = now + 1000s;
+	const SequenceCount earlierSequenceCount = 0;
+	const SequenceCount laterSequenceCount = 1;
+	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	insertActivity(request, earlierReleaseTime, earlierSequenceCount);
+	insertActivity(request, laterReleaseTime, laterSequenceCount);
+
+	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::TimeShiftActivitiesById, Message::TC, 1);
+	receivedMessage.appendRelativeTime(-500);
+	auto appendRequestID = [&receivedMessage](ApplicationProcessId applicationID, SequenceCount sequenceCount) {
+		receivedMessage.append<ApplicationProcessUserId>(0);
+		receivedMessage.append<ApplicationProcessId>(applicationID);
+		receivedMessage.append<SequenceCount>(sequenceCount);
+	};
+
+	SECTION("The earliest activity would be released too early") {
+		receivedMessage.appendUint16(2);
+		appendRequestID(ApplicationId, earlierSequenceCount);
+		appendRequestID(ApplicationId, laterSequenceCount);
+
+		timeBasedService.timeShiftActivitiesByID(receivedMessage);
+		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::thrownError(ErrorHandler::SubServiceExecutionStartError));
+
+		const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+		REQUIRE(scheduledActivities.size() == 2);
+		CHECK(scheduledActivities.at(0)->requestReleaseTime == earlierReleaseTime);
+		CHECK(scheduledActivities.at(1)->requestReleaseTime == laterReleaseTime);
+	}
+
+	SECTION("Unknown request ID next to a valid instruction") {
+		const ApplicationProcessId unknownApplicationID = 80;
+		receivedMessage.appendUint16(2);
+		appendRequestID(unknownApplicationID, 0);
+		appendRequestID(ApplicationId, laterSequenceCount);
+
+		timeBasedService.timeShiftActivitiesByID(receivedMessage);
+		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+
+		const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+		REQUIRE(scheduledActivities.size() == 2);
+		CHECK(scheduledActivities.at(0)->requestReleaseTime == earlierReleaseTime);
+		CHECK(scheduledActivities.at(1)->requestReleaseTime == laterReleaseTime - 500s);
+	}
+
+	SECTION("A later activity would wrap the release time counter") {
+		const SequenceCount lastSequenceCount = 2;
+		const Time::DefaultCUC lastReleaseTime = Time::DefaultCUC::max() - 1000s;
+		insertActivity(request, lastReleaseTime, lastSequenceCount);
+
+		Message wrappingShift(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::TimeShiftActivitiesById, Message::TC, 1);
+		wrappingShift.appendRelativeTime(2000);
+		wrappingShift.appendUint16(2);
+		wrappingShift.append<ApplicationProcessUserId>(0);
+		wrappingShift.append<ApplicationProcessId>(ApplicationId);
+		wrappingShift.append<SequenceCount>(earlierSequenceCount);
+		wrappingShift.append<ApplicationProcessUserId>(0);
+		wrappingShift.append<ApplicationProcessId>(ApplicationId);
+		wrappingShift.append<SequenceCount>(lastSequenceCount);
+
+		timeBasedService.timeShiftActivitiesByID(wrappingShift);
+		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::thrownError(ErrorHandler::SubServiceExecutionStartError));
+
+		const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+		REQUIRE(scheduledActivities.size() == 3);
+		CHECK(scheduledActivities.at(0)->requestReleaseTime == earlierReleaseTime);
+		CHECK(scheduledActivities.at(2)->requestReleaseTime == lastReleaseTime);
+	}
+
+	SECTION("Repeated request ID") {
+		receivedMessage.appendUint16(2);
+		appendRequestID(ApplicationId, laterSequenceCount);
+		appendRequestID(ApplicationId, laterSequenceCount);
+
+		timeBasedService.timeShiftActivitiesByID(receivedMessage);
+		CHECK(ServiceTests::hasNoErrors());
+
+		const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+		REQUIRE(scheduledActivities.size() == 2);
+		CHECK(scheduledActivities.at(0)->requestReleaseTime == earlierReleaseTime);
+		CHECK(scheduledActivities.at(1)->requestReleaseTime == laterReleaseTime - 500s);
 	}
 }
 
@@ -301,11 +438,11 @@ TEST_CASE("TC[11,9] Detail report scheduled activities by ID", "[service][st11]"
 		scheduledActivities.at(2)->requestID.applicationID = 4; // Append a dummy application ID
 
 		receivedMessage.appendUint16(2);                                          // Two instructions in the request
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage2.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage1.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
@@ -336,13 +473,34 @@ TEST_CASE("TC[11,9] Detail report scheduled activities by ID", "[service][st11]"
 	}
 
 	SECTION("Error throw on wrong request ID") {
-		receivedMessage.appendUint16(1);                  // Just one instruction to time-shift an activity
-		receivedMessage.append<SourceId>(0);              // Dummy source ID
-		receivedMessage.append<ApplicationProcessId>(80); // Dummy application ID to throw an error
-		receivedMessage.append<SequenceCount>(0);         // Dummy sequence count
+		receivedMessage.appendUint16(1);                        // Just one instruction to time-shift an activity
+		receivedMessage.append<ApplicationProcessUserId>(0);    // Dummy source ID
+		receivedMessage.append<ApplicationProcessId>(80);       // Dummy application ID to throw an error
+		receivedMessage.append<SequenceCount>(0);               // Dummy sequence count
 
 		timeBasedService.detailReportActivitiesByID(receivedMessage);
 		REQUIRE(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+	}
+
+	SECTION("Instructions past the report capacity are rejected") {
+		scheduledActivities.at(0)->requestID.applicationID = 8;
+
+		const uint16_t instructionCount = ECSSMaxNumberOfTimeSchedActivities + 2;
+		receivedMessage.appendUint16(instructionCount);
+		for (uint16_t i = 0; i < instructionCount; i++) {
+			receivedMessage.append<ApplicationProcessUserId>(0);
+			receivedMessage.append<ApplicationProcessId>(8);
+			receivedMessage.append<SequenceCount>(0);
+		}
+
+		timeBasedService.detailReportActivitiesByID(receivedMessage);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == 2);
+		REQUIRE(ServiceTests::count() == 3);
+
+		Message response = ServiceTests::get(2);
+		CHECK(response.serviceType == 11);
+		CHECK(response.messageType == 10);
+		CHECK(response.readUint16() == ECSSMaxNumberOfTimeSchedActivities);
 	}
 }
 
@@ -359,11 +517,11 @@ TEST_CASE("TM[11,10] time-based schedule detail report", "[service][st11]") {
 		scheduledActivities.at(2)->requestID.applicationID = 4; // Append a dummy application ID
 
 		receivedMessage.appendUint16(2);                                          // Two instructions in the request
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage2.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage1.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
@@ -407,11 +565,11 @@ TEST_CASE("TC[11,12] Summary report scheduled activities by ID", "[service][st11
 		scheduledActivities.at(2)->requestID.applicationID = 4; // Append a dummy application ID
 
 		receivedMessage.appendUint16(2);                                          // Two instructions in the request
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage2.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage1.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
@@ -425,7 +583,7 @@ TEST_CASE("TC[11,12] Summary report scheduled activities by ID", "[service][st11
 		uint16_t iterationCount = response.readUint16();
 		for (uint16_t i = 0; i < iterationCount; i++) {
 			Time::DefaultCUC receivedReleaseTime(response.readDefaultCUCTimeStamp());
-			SourceId receivedSourceID = response.read<SourceId>();
+			ApplicationProcessUserId receivedSourceID = response.read<ApplicationProcessUserId>();
 			ApplicationProcessId receivedApplicationID = response.read<ApplicationProcessId>();
 			SequenceCount receivedSequenceCount = response.read<ParameterSampleCount>();
 
@@ -444,13 +602,34 @@ TEST_CASE("TC[11,12] Summary report scheduled activities by ID", "[service][st11
 	}
 
 	SECTION("Error throw on wrong request ID") {
-		receivedMessage.appendUint16(1);                  // Just one instruction to time-shift an activity
-		receivedMessage.append<SourceId>(0);              // Dummy source ID
-		receivedMessage.append<ApplicationProcessId>(80); // Dummy application ID to throw an error
-		receivedMessage.append<SequenceCount>(0);         // Dummy sequence count
+		receivedMessage.appendUint16(1);                        // Just one instruction to time-shift an activity
+		receivedMessage.append<ApplicationProcessUserId>(0);    // Dummy source ID
+		receivedMessage.append<ApplicationProcessId>(80);       // Dummy application ID to throw an error
+		receivedMessage.append<SequenceCount>(0);               // Dummy sequence count
 
 		timeBasedService.summaryReportActivitiesByID(receivedMessage);
 		REQUIRE(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+	}
+
+	SECTION("Instructions past the report capacity are rejected") {
+		scheduledActivities.at(0)->requestID.applicationID = 8;
+
+		const uint16_t instructionCount = ECSSMaxNumberOfTimeSchedActivities + 2;
+		receivedMessage.appendUint16(instructionCount);
+		for (uint16_t i = 0; i < instructionCount; i++) {
+			receivedMessage.append<ApplicationProcessUserId>(0);
+			receivedMessage.append<ApplicationProcessId>(8);
+			receivedMessage.append<SequenceCount>(0);
+		}
+
+		timeBasedService.summaryReportActivitiesByID(receivedMessage);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == 2);
+		REQUIRE(ServiceTests::count() == 3);
+
+		Message response = ServiceTests::get(2);
+		CHECK(response.serviceType == 11);
+		CHECK(response.messageType == 13);
+		CHECK(response.readUint16() == ECSSMaxNumberOfTimeSchedActivities);
 	}
 }
 
@@ -467,11 +646,11 @@ TEST_CASE("TM[11,13] time-based schedule summary report", "[service][st11]") {
 		scheduledActivities.at(2)->requestID.applicationID = 4; // Append a dummy application ID
 
 		receivedMessage.appendUint16(2);                                          // Two instructions in the request
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage2.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage1.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
@@ -485,7 +664,7 @@ TEST_CASE("TM[11,13] time-based schedule summary report", "[service][st11]") {
 		uint16_t iterationCount = response.readUint16();
 		for (uint16_t i = 0; i < iterationCount; i++) {
 			Time::DefaultCUC receivedReleaseTime(response.readDefaultCUCTimeStamp());
-			SourceId receivedSourceID = response.read<SourceId>();
+			ApplicationProcessUserId receivedSourceID = response.read<ApplicationProcessUserId>();
 			ApplicationProcessId receivedApplicationID = response.read<ApplicationProcessId>();
 			SequenceCount receivedSequenceCount = response.read<ParameterSampleCount>();
 
@@ -543,7 +722,7 @@ TEST_CASE("TC[11,5] Activity deletion by ID", "[service][st11]") {
 		scheduledActivities.at(2)->requestID.applicationID = 4; // Append a dummy application ID
 
 		receivedMessage.appendUint16(1);                                          // Just one instruction to delete an activity
-		receivedMessage.append<SourceId>(0);                                      // Source ID is not implemented
+		receivedMessage.append<ApplicationProcessUserId>(0);                      // Source ID is not implemented
 		receivedMessage.append<ApplicationProcessId>(testMessage2.applicationId); // todo: Remove the dummy app ID
 		receivedMessage.append<SequenceCount>(0);                                 // todo(#275): Remove the dummy sequence count
 
@@ -557,10 +736,10 @@ TEST_CASE("TC[11,5] Activity deletion by ID", "[service][st11]") {
 	}
 
 	SECTION("Error throw on wrong request ID") {
-		receivedMessage.appendUint16(1);                  // Just one instruction to time-shift an activity
-		receivedMessage.append<SourceId>(0);              // Dummy source ID
-		receivedMessage.append<ApplicationProcessId>(80); // Dummy application ID to throw an error
-		receivedMessage.append<SequenceCount>(0);         // Dummy sequence count
+		receivedMessage.appendUint16(1);                        // Just one instruction to time-shift an activity
+		receivedMessage.append<ApplicationProcessUserId>(0);    // Dummy source ID
+		receivedMessage.append<ApplicationProcessId>(80);       // Dummy application ID to throw an error
+		receivedMessage.append<SequenceCount>(0);               // Dummy sequence count
 
 		timeBasedService.deleteActivitiesByID(receivedMessage);
 		REQUIRE(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));

@@ -15,6 +15,10 @@ bool EventReportService::validateParameters(Event eventID) {
 	return true;
 }
 
+bool EventReportService::isValid(EventDefinitionId eventID) {
+	return 0 <  eventID && eventID <= NumberOfEvents;
+}
+
 bool EventReportService::isNumberOfEventsValid(uint16_t tcNumberOfEvents) {
 	if (tcNumberOfEvents > NumberOfEvents) {
 		//Add ST[01] handling
@@ -33,8 +37,11 @@ void EventReportService::informativeEventReport(Event eventID, const String<ECSS
 	if (enabledEvents[static_cast<EventDefinitionId>(eventID)]) {
 		Message report = createTM(EventReportService::MessageType::InformativeEventReport);
 		report.append<EventDefinitionId>(eventID);
-		report.appendString(data);
+		report.appendEventData(data);
+
+		#ifdef SERVICE_EVENTACTION
 		Services.eventAction.executeAction(eventID);
+		#endif
 
 		handleMessage(report);
 	}
@@ -50,9 +57,12 @@ void EventReportService::lowSeverityAnomalyReport(Event eventID, const String<EC
 		lowSeverityReportCount++;
 		Message report = createTM(EventReportService::MessageType::LowSeverityAnomalyReport);
 		report.append<EventDefinitionId>(eventID);
-		report.appendString(data);
+		report.appendEventData(data);
 		lastLowSeverityReportID = static_cast<EventDefinitionId>(eventID);
+
+		#ifdef SERVICE_EVENTACTION
 		Services.eventAction.executeAction(eventID);
+		#endif
 
 		handleMessage(report);
 	}
@@ -68,9 +78,12 @@ void EventReportService::mediumSeverityAnomalyReport(Event eventID, const String
 		mediumSeverityReportCount++;
 		Message report = createTM(EventReportService::MessageType::MediumSeverityAnomalyReport);
 		report.append<EventDefinitionId>(eventID);
-		report.appendString(data);
+		report.appendEventData(data);
 		lastMediumSeverityReportID = static_cast<EventDefinitionId>(eventID);
+
+		#ifdef SERVICE_EVENTACTION
 		Services.eventAction.executeAction(eventID);
+		#endif
 
 		handleMessage(report);
 	}
@@ -86,9 +99,12 @@ void EventReportService::highSeverityAnomalyReport(Event eventID, const String<E
 		highSeverityReportCount++;
 		Message report = createTM(EventReportService::MessageType::HighSeverityAnomalyReport);
 		report.append<EventDefinitionId>(eventID);
-		report.appendString(data);
+		report.appendEventData(data);
 		lastHighSeverityReportID = static_cast<EventDefinitionId>(eventID);
+
+		#ifdef SERVICE_EVENTACTION
 		Services.eventAction.executeAction(eventID);
+		#endif
 
 		handleMessage(report);
 	}

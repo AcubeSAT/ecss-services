@@ -1,4 +1,7 @@
+#include <algorithm>
+#include <iterator>
 #include "ForwardingAndPacketHelper.hpp"
+#include "Helpers/AllReportTypes.hpp"
 namespace ForwardingAndPacketHelper {
 	void validReportTypes(Message& request) {
 		uint8_t numOfApplications = 1;
@@ -56,7 +59,7 @@ namespace ForwardingAndPacketHelper {
 
 		for (uint8_t appIndex = 0; appIndex < numOfApplications; appIndex++) {
 			request.append <ApplicationProcessId>(applications2[appIndex]);
-			uint8_t numOfServicesPerApp = (appIndex == 0) ? 16 : 2;
+			auto numOfServicesPerApp = static_cast<uint8_t>((appIndex == 0) ? std::size(redundantServices) : std::size(services));
 			uint8_t* servicesToPick = (appIndex == 0) ? redundantServices : services;
 			request.appendUint8(numOfServicesPerApp);
 
@@ -101,7 +104,7 @@ namespace ForwardingAndPacketHelper {
 
 		for (uint8_t appIndex = 0; appIndex < numOfApplications; appIndex++) {
 			request.append <ApplicationProcessId>(applications2[appIndex]);
-			uint8_t numOfServicesPerApp = (appIndex == 0) ? 16 : 2;
+			auto numOfServicesPerApp = static_cast<uint8_t>((appIndex == 0) ? std::size(redundantServices) : std::size(services));
 			uint8_t* servicesToPick = (appIndex == 0) ? redundantServices : services;
 			request.appendUint8(numOfServicesPerApp);
 
@@ -161,5 +164,11 @@ namespace ForwardingAndPacketHelper {
 				}
 			}
 		}
+	}
+
+	uint8_t countServicesWithOneReportType() {
+		return std::count_if(std::begin(allServices), std::end(allServices), [](ServiceTypeNum serviceType) {
+			return AllReportTypes::getMessagesOfService().at(serviceType).size() == 1;
+		});
 	}
 }

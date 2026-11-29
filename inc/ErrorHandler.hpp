@@ -126,15 +126,13 @@ public:
 		LengthExceedsNumberOfEvents = 22,
 
 		/**
-		 * TM couldn't be added in a packet store due to the packet store being disabled
-		 */
-		TMRejectedFromDisabledPacketStore = 23,
-
+ 		 * A packet failed CRC validation and cannot be trusted
+ 		 */
+		InvalidCRC = 23,
 		/**
-		 * TM couldn't be added in a packet store due to the app process configuration not including the
-		 * AppId <-> Service Type <-> MessageType entyr
+		 * A bounded packet store is full, so it discards new packets (ST[15])
 		 */
-		TMRejectedFromPacketStoreDueToAppProcessConfiguration = 24
+		PacketStoreFull = 24
 	};
 
 	/**
@@ -373,11 +371,6 @@ public:
 		 */
 		ReportParameterNotInTheParameterMonitoringList = 47,
 		/**
-		 * Attempt to add a new report type, when the addition of all report types is already enabled in the
-		 * Application Process configuration (ST[14])
-		 */
-		AllServiceTypesAlreadyAllowed = 48,
-		/**
 		 * Attempt to add a new report type, when the max number of reports types allowed per service type
 		 * definition in the Application Process configuration is already reached (ST[14])
 		 */
@@ -443,12 +436,9 @@ public:
 		 */
 		 PMONCheckTypeMissing = 63,
 		/**
-		 * AppProcessConfiguration adding an already existing report type in a map with an application id - service type key
-		 *
-		 * @note Numbered 73 because master allocates up to 64 (UnableToHandleMemoryDataLength) and the ST[06]
-		 * object memory MR (!203) allocates 65-72.
+		 * Attempt to load, dump, or check a memory area whose data length exceeds the transfer buffer (ST[06])
 		 */
-		AlreadyExistingReportType = 73,
+		UnableToHandleMemoryDataLength = 64,
 		/**
 		 * By-time-range retrieval time window lies entirely in the past and the packet store contains no packet
 		 * with a time stamp inside it (ECSS-E-ST-70-41C 6.15.3.5.2d)
@@ -518,6 +508,10 @@ public:
 		 * A delete directory command was requested on a non empty directory
 		 */
 		AttemptedDeleteNonEmptyDirectory = 10,
+		/**
+		 * A lock/unlock file command was requested on a directory
+		 */
+		AttemptedAccessModificationOnDirectory = 11,
 	};
 
 	/**
@@ -574,8 +568,12 @@ public:
 	 *
 	 * Note that these errors correspond to bugs or faults in the software, and should be treated
 	 * differently. Such an error may prompt a task or software reset.
+	 *
+	 * @param file Optional source filename from a failed assertion. nullptr means no location is logged.
+	 *            Only the basename is logged when a path is given.
+	 * @param line Optional source line from a failed assertion.
 	 */
-	static void reportInternalError(InternalErrorType errorCode);
+	static void reportInternalError(InternalErrorType errorCode, const char* file = nullptr, int line = 0);
 
 	/**
 	 * Make an assertion, to ensure that a runtime condition is met.
@@ -586,11 +584,13 @@ public:
 	 *
 	 * @param condition The condition to check. Throws an error if false.
 	 * @param errorCode The error code that is assigned to this error. One of the \ref ErrorHandler enum values.
+	 * @param file Source filename from \ref ASSERT_INTERNAL. nullptr means no location is logged.
+	 * @param line Source line from \ref ASSERT_INTERNAL.
 	 * @return Returns \p condition, i.e. true if the assertion is successful, false if not.
 	 */
-	static bool assertInternal(bool condition, InternalErrorType errorCode) {
+	[[nodiscard]] static bool assertInternal(bool condition, InternalErrorType errorCode, const char* file = nullptr, int line = 0) {
 		if (not condition) {
-			reportInternalError(errorCode);
+			reportInternalError(errorCode, file, line);
 		}
 
 		return condition;
@@ -609,7 +609,7 @@ public:
 	 * @return Returns \p condition, i.e. true if the assertion is successful, false if not.
 	 */
 	template <typename ErrorType>
-	static bool assertRequest(bool condition, const Message& message, ErrorType errorCode) {
+	[[nodiscard]] static bool assertRequest(bool condition, const Message& message, ErrorType errorCode) {
 		if (not condition) {
 			reportError(message, errorCode);
 		}
@@ -620,11 +620,10 @@ public:
 	/**
 	 * Convert a parameter given in C++ to an ErrorSource that can be easily used in comparisons.
 	 * @tparam ErrorType One of the enums specified in ErrorHandler.
-	 * @param error An error code of a specific type
 	 * @return The corresponding ErrorSource
 	 */
 	template <typename ErrorType>
-	inline static ErrorSource findErrorSource(ErrorType errorType) {
+	inline static ErrorSource findErrorSource() {
 		// Static type checking
 		ErrorSource source = Internal;
 

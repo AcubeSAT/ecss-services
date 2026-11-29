@@ -5,6 +5,7 @@
 #include "Services/DummyService.hpp"
 #include "Services/EventActionService.hpp"
 #include "Services/EventReportService.hpp"
+#include "Services/FileManagementService.hpp"
 #include "Services/FunctionManagementService.hpp"
 #include "Services/HousekeepingService.hpp"
 #include "Services/LargePacketTransferService.hpp"
@@ -12,13 +13,11 @@
 #include "Services/OnBoardMonitoringService.hpp"
 #include "Services/ParameterService.hpp"
 #include "Services/ParameterStatisticsService.hpp"
-#include "Services/RequestVerificationService.hpp"
 #include "Services/RealTimeForwardingControlService.hpp"
+#include "Services/RequestVerificationService.hpp"
 #include "Services/StorageAndRetrievalService.hpp"
 #include "Services/TestService.hpp"
 #include "Services/TimeBasedSchedulingService.hpp"
-#include "Services/FileManagementService.hpp"
-#include "Helpers/AllReportTypes.hpp"
 
 /**
  * Defines a class that contains instances of all Services.
@@ -33,7 +32,7 @@ class ServicePool {
 	 * the number of the service, while the least significant 8 bits are the number of the Message. The value is the
 	 * counter of each MessageType.
 	 */
-	etl::map<uint16_t, uint16_t, ECSSTotalMessageTypes> messageTypeCounter;
+	etl::flat_map<uint16_t, uint16_t, ECSSTotalMessageTypes> messageTypeCounter;
 
 	/**
 	 * A counter for messages that corresponds to the total number of TM packets sent from an APID
