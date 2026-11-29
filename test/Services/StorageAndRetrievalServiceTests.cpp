@@ -137,7 +137,7 @@ void padWithZeros(etl::array<PacketStoreId, 4>& packetStoreIds) {
 void addTelemetryPacketsInPacketStores() {
 	auto packetStoreIds = validPacketStoreIds();
 	Message msg(StorageAndRetrievalService::ServiceType,
-						StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
+	            StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
 
 	for (auto& timestamp: timestamps1) {
 		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storedTelemetryPackets.push_back({timestamp, msg});
@@ -1594,7 +1594,7 @@ TEST_CASE("Changing the packet store type to circular") {
 		}
 
 		PacketStoreId finalIds[4] = {wrongPacketStoreIds[0], correctPacketStoreIds[0],
-		                                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
+		                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
 
 		ErrorHandler::ExecutionStartErrorType expectedErrors[4] = {
 		    ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore,
@@ -1682,7 +1682,7 @@ TEST_CASE("Changing the packet store type to bounded") {
 		}
 
 		PacketStoreId finalIds[4] = {wrongPacketStoreIds[0], correctPacketStoreIds[0],
-		                                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
+		                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
 
 		ErrorHandler::ExecutionStartErrorType expectedErrors[4] = {
 		    ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore,
@@ -1774,7 +1774,7 @@ TEST_CASE("Changing the virtual channel of packet stores") {
 		}
 
 		PacketStoreId finalIds[4] = {wrongPacketStoreIds[0], correctPacketStoreIds[0],
-		                                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
+		                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
 
 		ErrorHandler::ExecutionStartErrorType expectedErrors[4] = {
 		    ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore,
@@ -1935,7 +1935,7 @@ TEST_CASE("Reporting the content summary of packet stores") {
 		padWithZeros(correctPacketStoreIds);
 
 		PacketStoreId finalIds[3] = {wrongPacketStoreIds[0], wrongPacketStoreIds[1],
-		                                             correctPacketStoreIds[0]};
+		                             correctPacketStoreIds[0]};
 
 		storageAndRetrieval.getPacketStore(correctPacketStoreIds[0]).openRetrievalStartTimeTag = Time::DefaultCUC(5);
 

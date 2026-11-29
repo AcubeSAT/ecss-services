@@ -67,7 +67,7 @@ int main() {
 	                              Message::TC, 1); // application id is a dummy number (1)
 	sentPacket2.appendUint16(2);                   // number of contained IDs
 	sentPacket2.append<ParameterId>(0);            // first parameter ID
-	sentPacket2.appendUint8(254);               // settings for first parameter
+	sentPacket2.appendUint8(254);                  // settings for first parameter
 	sentPacket2.append<ParameterId>(1);            // 2nd parameter ID
 	sentPacket2.appendUint16(45823);               // settings for 2nd parameter
 

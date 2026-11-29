@@ -1,6 +1,6 @@
 #include "Service.hpp"
-#include "ServicePool.hpp"
 #include "Helpers/TimeGetter.hpp"
+#include "ServicePool.hpp"
 
 void Service::handleMessage(Message& message) {
 	message.finalize();

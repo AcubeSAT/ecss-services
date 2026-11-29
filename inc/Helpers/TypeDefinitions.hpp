@@ -1,6 +1,6 @@
 #pragma once
-#include <cstdint>
 #include <ECSS_Definitions.hpp>
+#include <cstdint>
 #include <etl/String.hpp>
 
 using StepId = uint8_t;
@@ -63,4 +63,3 @@ using ErrorCode = uint16_t;
  using DeltaThreshold = double;
 
 using PacketStoreId = String<ECSSPacketStoreIdSize>;
-

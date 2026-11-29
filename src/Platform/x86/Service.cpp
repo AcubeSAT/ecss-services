@@ -83,4 +83,3 @@ void Service::platformSpecificHandleMessage(Message& message) {
 	}
 	LOG_DEBUG << ss.str();
 }
-

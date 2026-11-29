@@ -1,11 +1,11 @@
 #include <iostream>
 #include "ECSS_Definitions.hpp"
+#include "ForwardingAndPacketHelper.hpp"
 #include "Message.hpp"
 #include "ServiceTests.hpp"
 #include "Services/RealTimeForwardingControlService.hpp"
 #include "Services/TestService.hpp"
 #include "catch2/catch_all.hpp"
-#include "ForwardingAndPacketHelper.hpp"
 
 static RealTimeForwardingControlService& realTimeForwarding = Services.realTimeForwarding;
 

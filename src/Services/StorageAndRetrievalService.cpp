@@ -204,7 +204,7 @@ void StorageAndRetrievalService::addPacketStore(const PacketStoreId& packetStore
 }
 
 void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetStore, const Message& message,
-	Time::DefaultCUC timestamp) {
+                                                            Time::DefaultCUC timestamp) {
 	if (packetStore.storedTelemetryPackets.full()) {
 		if (packetStore.packetStoreType == PacketStore::Bounded) {
 			ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
@@ -225,7 +225,7 @@ void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::De
 			continue;
 		}
 		if (not configuration->second.isReportTypeAdded(message.applicationId, message.serviceType,
-		        message.messageType)) {
+		                                                message.messageType)) {
 			continue;
 		}
 		pushTelemetryToPacketStore(packetStore.second, message, timestamp);

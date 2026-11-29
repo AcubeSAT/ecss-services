@@ -1,7 +1,7 @@
+#include "Helpers/AllReportTypes.hpp"
 #include <algorithm>
 #include <iterator>
 #include "ECSS_Configuration.hpp"
-#include "Helpers/AllReportTypes.hpp"
 #include "Services/DummyService.hpp"
 #include "Services/EventActionService.hpp"
 #include "Services/EventReportService.hpp"
