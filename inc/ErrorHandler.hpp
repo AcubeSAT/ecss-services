@@ -1,6 +1,7 @@
 #ifndef PROJECT_ERRORHANDLER_HPP
 #define PROJECT_ERRORHANDLER_HPP
 
+#include <etl/exception.h>
 #include <type_traits>
 #include "Helpers/TypeDefinitions.hpp"
 
@@ -26,6 +27,11 @@ private:
 	 */
 	template <typename ErrorType>
 	static void logError(ErrorType errorType);
+
+	/**
+	 * Log a failed ETL check to a logging facility.
+	 */
+	static void logEtlError(const etl::exception& etlError);
 
 public:
 	enum InternalErrorType {

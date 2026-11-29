@@ -68,18 +68,16 @@ void ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType errorCode
 	}
 }
 
-namespace {
-	void logEtlError(const etl::exception& etlError) {
-		etl::string<LOGGER_MAX_MESSAGE_SIZE> message;
-		message.append("ETL Error: ");
-		message.append(etlError.what());
-		message.append(" in file: ");
-		message.append(etlError.file_name());
-		message.append(" at line: ");
-		etl::to_string(etlError.line_number(), message, true);
-		Logger::log(Logger::error, message);
-	}
-} // namespace
+void ErrorHandler::logEtlError(const etl::exception& etlError) {
+	etl::string<LOGGER_MAX_MESSAGE_SIZE> message;
+	message.append("ETL Error: ");
+	message.append(etlError.what());
+	message.append(" in file: ");
+	message.append(etlError.file_name());
+	message.append(" at line: ");
+	etl::to_string(etlError.line_number(), message, true);
+	Logger::log(Logger::error, message);
+}
 
 void ErrorHandler::registerEtlErrorLogger() {
 	etl::error_handler::set_callback<logEtlError>();

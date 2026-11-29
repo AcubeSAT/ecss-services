@@ -139,9 +139,7 @@ Failed ETL container checks, such as a push onto a full container, are logged on
 `ErrorHandler::registerEtlErrorLogger()`, for example in its `ErrorHandler.cpp`:
 
 ```cpp
-namespace {
 [[maybe_unused]] const int etlErrorLoggerRegistered = (ErrorHandler::registerEtlErrorLogger(), 0);
-}
 ```
 
 The callback runs wherever the failing ETL call runs, interrupt handlers included, so the platform's logger must be safe
