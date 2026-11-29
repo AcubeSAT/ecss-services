@@ -293,7 +293,9 @@ void FileManagementService::deleteDirectory(Message& message) {
 }
 
 void FileManagementService::renameDirectory(Message& message) {
-	message.assertTC(ServiceType, RenameDirectory);
+	if (not message.assertTC(ServiceType, RenameDirectory)) {
+		return;
+	}
 
 	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto oldDirectoryName = message.readOctetString<Filesystem::ObjectPathSize>();
@@ -318,7 +320,12 @@ void FileManagementService::renameDirectory(Message& message) {
 	}
 
 	if (auto directoryType = Filesystem::getNodeType(oldFullPath);
-	    not directoryType || directoryType.value() != Filesystem::NodeType::Directory) {
+	    not isValidObjectName(oldDirectoryName) || not directoryType || directoryType.value() != Filesystem::NodeType::Directory) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
+		return;
+	}
+
+	if (not isValidObjectName(newDirectoryName) || Filesystem::getNodeType(newFullPath)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
 	}

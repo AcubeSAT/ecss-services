@@ -511,7 +511,7 @@ public:
 		/**
 		 * A rename directory command was requested on a directory that contains a locked file
 		 */
-		AttemptedRenameOnDirectoryThatContainsLockedFile = 12
+		AttemptedRenameOnDirectoryThatContainsLockedFile = 12,
 	};
 
 	/**
