@@ -41,9 +41,7 @@ std::multimap<std::pair<ErrorHandler::ErrorSource, uint16_t>, bool> ServiceTests
 std::string ServiceTests::lastLog;
 bool ServiceTests::expectingErrors = false;
 
-void Service::platformSpecificHandleMessage(Message& message) {
-	ServiceTests::queue(message);
-}
+void Service::platformSpecificHandleMessage(Message&) {}
 
 template <typename ErrorType>
 void ErrorHandler::logError(const Message&, ErrorType errorType) {
@@ -254,8 +252,12 @@ void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures(
 
 void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {}
 
-void Service::releaseMessage(Message& message) {}
+void Service::releaseMessage(Message& message) {
+	ServiceTests::queue(message);
+}
 
-void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures() {}
+void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures() {
+	applicationProcessConfiguration.addAllReportsOfApplication(ApplicationId);
+}
 
 CATCH_REGISTER_LISTENER(ServiceTestsListener)
