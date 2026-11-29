@@ -177,6 +177,9 @@ void EventReportService::raiseEvent(EventDefinitionId eventID, const String<ECSS
 	const EventReportSeverity severity = eventDefinitionSeverityArray[eventID - 1];
 
 	switch (severity) {
+		case EventReportSeverity::Informative:
+			informativeEventReport(event, data);
+			break;
 		case EventReportSeverity::Low:
 			lowSeverityAnomalyReport(event, data);
 			break;
@@ -184,11 +187,8 @@ void EventReportService::raiseEvent(EventDefinitionId eventID, const String<ECSS
 			mediumSeverityAnomalyReport(event, data);
 			break;
 		case EventReportSeverity::High:
-			highSeverityAnomalyReport(event, data);
-			break;
-		case EventReportSeverity::Informative:
 		default:
-			informativeEventReport(event, data);
+			highSeverityAnomalyReport(event, data);
 			break;
 	}
 }

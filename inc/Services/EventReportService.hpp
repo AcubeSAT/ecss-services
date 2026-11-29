@@ -269,7 +269,7 @@ public:
      *
      * The severity of the event is determined by the eventDefinitionSeverityArray, and the corresponding
      * event report (TM[5,1] informative, TM[5,2] low, TM[5,3] medium or TM[5,4] high severity) is
-     * generated. Events with no known severity are raised as informative.
+     * generated. Events with no known severity are raised as high severity.
      *
      * @param eventID The ID of the event to be raised. Invalid IDs (0, or larger than the number of event
      * definitions) are reported as an internal error and no event is raised.
