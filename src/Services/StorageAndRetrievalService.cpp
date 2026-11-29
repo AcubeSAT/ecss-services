@@ -162,7 +162,7 @@ void StorageAndRetrievalService::createContentSummary(Message& report,
 
 	const uint16_t numOfPacketsToBeTransferred = std::count_if( // NOLINT(cppcoreguidelines-init-variables)
 	    std::begin(packetStores[packetStoreId].storedTelemetryPackets),
-	    std::end(packetStores[packetStoreId].storedTelemetryPackets), [this, &packetStoreId](auto packet) {
+	    std::end(packetStores[packetStoreId].storedTelemetryPackets), [this, &packetStoreId](const auto& packet) {
 		    return packet.first >= packetStores[packetStoreId].openRetrievalStartTimeTag;
 	    });
 	auto filledPercentage2 = static_cast<uint16_t>(static_cast<float>(numOfPacketsToBeTransferred) * 100 / ECSSMaxPacketStoreSize); // NOLINT(cppcoreguidelines-avoid-magic-numbers)
@@ -194,13 +194,20 @@ bool StorageAndRetrievalService::failedStartOfByTimeRangeRetrieval(
 
 void StorageAndRetrievalService::addPacketStore(const PacketStoreId& packetStoreId,
                                                 const PacketStore& packetStore) {
-	packetStores.insert({packetStoreId, packetStore});
+	if (packetStoreExists(packetStoreId)) {
+		return;
+	}
+	if (not ASSERT_INTERNAL(not packetStores.full(), ErrorHandler::InternalErrorType::MapFull)) {
+		return;
+	}
+	packetStores.emplace(packetStoreId, packetStore);
 }
 
 void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetStore, const Message& message,
 	Time::DefaultCUC timestamp) {
 	if (packetStore.storedTelemetryPackets.full()) {
 		if (packetStore.packetStoreType == PacketStore::Bounded) {
+			ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
 			return;
 		}
 		packetStore.storedTelemetryPackets.pop_front();
@@ -578,14 +585,10 @@ void StorageAndRetrievalService::createPacketStores(Message& request) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidVirtualChannel);
 			continue;
 		}
-		PacketStore newPacketStore;
+		auto& newPacketStore = packetStores[idToCreate];
 		newPacketStore.sizeInBytes = packetStoreSize;
 		newPacketStore.packetStoreType = packetStoreType;
-		newPacketStore.storageEnabled = false;
-		newPacketStore.byTimeRangeRetrievalStatus = false;
-		newPacketStore.openRetrievalStatus = PacketStore::Suspended;
 		newPacketStore.virtualChannel = virtualChannel;
-		packetStores.insert({idToCreate, newPacketStore});
 	}
 }
 

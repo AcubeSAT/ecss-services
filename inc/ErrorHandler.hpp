@@ -129,17 +129,21 @@ public:
  		 * A packet failed CRC validation and cannot be trusted
  		 */
 		InvalidCRC = 23,
+		/**
+		 * A full bounded packet store discarded a new packet (ST[15])
+		 */
+		PacketStoreFull = 24,
 
 		/**
 		 * TM couldn't be added in a packet store due to the packet store being disabled
 		 */
-		TMRejectedFromDisabledPacketStore = 24,
+		TMRejectedFromDisabledPacketStore = 25,
 
 		/**
 		 * TM couldn't be added in a packet store due to the app process configuration not including the
 		 * AppId <-> Service Type <-> MessageType entyr
 		 */
-		TMRejectedFromPacketStoreDueToAppProcessConfiguration = 25
+		TMRejectedFromPacketStoreDueToAppProcessConfiguration = 26
 	};
 
 	/**
