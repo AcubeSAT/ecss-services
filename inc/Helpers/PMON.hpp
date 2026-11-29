@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <limits>
 #include "ECSS_Definitions.hpp"
 #include "Helpers/Parameter.hpp"
 #include "Message.hpp"
@@ -399,17 +400,20 @@ public:
 	 * This function first retrieves the current value of the monitored parameter.
 	 * It then checks if the current value is below the low limit, above the high limit, or within the limits.
 	 * Depending on the comparison, it sets the checking status to BelowLowLimit, AboveHighLimit, or WithinLimits.
+	 * If the current value is NaN, it sets the checking status to Invalid.
 	 *
 	 * @note This function overrides the pure virtual function in the base PMON class.
 	 */
 	void performCheck() override {
 		auto currentValue = monitoredParameter.get().getValueAsDouble();
-		if (currentValue < getLowLimit()) {
+		if ((getLowLimit() <= currentValue) && (currentValue <= getHighLimit())) {
+			updateAfterCheck(WithinLimits);
+		} else if (currentValue < getLowLimit()) {
 			updateAfterCheck(BelowLowLimit);
 		} else if (currentValue > getHighLimit()) {
 			updateAfterCheck(AboveHighLimit);
 		} else {
-			updateAfterCheck(WithinLimits);
+			updateAfterCheck(Invalid);
 		}
 	}
 
@@ -515,6 +519,7 @@ public:
 
 	/**
 	 * Returns the delta per second between the current value and the previous one.
+	 * If the time since the previous value is zero or negative, it returns NaN.
 	 */
 	double getDeltaPerSecond(double currentValue) const {
 		if (previousTimestamp.has_value()) {
@@ -522,8 +527,8 @@ public:
 			auto duration = TimeGetter::getCurrentTimeDefaultCUC() - *previousTimestamp;
 			double deltaSeconds = std::chrono::duration<double>(duration).count();
 
-			if (deltaSeconds == 0) {
-				return 0;
+			if (deltaSeconds <= 0) {
+				return std::numeric_limits<double>::quiet_NaN();
 			}
 			return delta / deltaSeconds;
 		}
@@ -554,7 +559,7 @@ public:
 	 * If there is a previous value, it calculates the delta per second between the current and previous values.
 	 * Depending on the delta per second, it sets the checking status to BelowLowThreshold, AboveHighThreshold, or WithinThreshold,
 	 * given that the repetition number for each status has been reached.
-	 * If there is no previous value, it sets the checking status to Invalid.
+	 * If there is no previous value or the delta per second is NaN, it sets the checking status to Invalid.
 	 *
 	 * After the check, the function updates the previous value and timestamp to the current ones.
 	 *
@@ -569,12 +574,14 @@ public:
 
 		if (hasOldValue()) {
 			double deltaPerSecond = getDeltaPerSecond(currentValue);
-			if (deltaPerSecond < getLowDeltaThreshold()) {
+			if ((getLowDeltaThreshold() <= deltaPerSecond) && (deltaPerSecond <= getHighDeltaThreshold())) {
+				newCheckingStatus = WithinThreshold;
+			} else if (deltaPerSecond < getLowDeltaThreshold()) {
 				newCheckingStatus = BelowLowThreshold;
 			} else if (deltaPerSecond > getHighDeltaThreshold()) {
 				newCheckingStatus = AboveHighThreshold;
 			} else {
-				newCheckingStatus = WithinThreshold;
+				newCheckingStatus = Invalid;
 			}
 		} else {
 			// Without a previous value there is no delta to evaluate (6.12.3.5.2c of the standard), so the
