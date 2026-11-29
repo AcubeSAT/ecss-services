@@ -128,7 +128,11 @@ public:
 		/**
  		 * A packet failed CRC validation and cannot be trusted
  		 */
-		InvalidCRC = 23
+		InvalidCRC = 23,
+		/**
+		 * A full bounded packet store discarded a new packet (ST[15])
+		 */
+		PacketStoreFull = 24
 	};
 
 	/**
@@ -580,7 +584,7 @@ public:
 	 * @param line Source line from \ref ASSERT_INTERNAL.
 	 * @return Returns \p condition, i.e. true if the assertion is successful, false if not.
 	 */
-	static bool assertInternal(bool condition, InternalErrorType errorCode, const char* file = nullptr, int line = 0) {
+	[[nodiscard]] static bool assertInternal(bool condition, InternalErrorType errorCode, const char* file = nullptr, int line = 0) {
 		if (not condition) {
 			reportInternalError(errorCode, file, line);
 		}
@@ -601,7 +605,7 @@ public:
 	 * @return Returns \p condition, i.e. true if the assertion is successful, false if not.
 	 */
 	template <typename ErrorType>
-	static bool assertRequest(bool condition, const Message& message, ErrorType errorCode) {
+	[[nodiscard]] static bool assertRequest(bool condition, const Message& message, ErrorType errorCode) {
 		if (not condition) {
 			reportError(message, errorCode);
 		}
