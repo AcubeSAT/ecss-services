@@ -55,6 +55,11 @@ public:
 	using PMONTransition = etl::pair<CheckingStatus, CheckingStatus>;
 
 	/**
+	 * The event definition ID that means no event report to generate (Figures 8-115 to 8-117 of ECSS-E-ST-70-41C).
+	 */
+	static constexpr EventDefinitionId NoEventDefinitionId = 0;
+
+	/**
 	 * Returns the number of consecutive checks with the same result that need to be conducted in order to set a new Parameter Monitoring Status.
 	 */
 	PMONRepetitionNumber getRepetitionNumber() const {

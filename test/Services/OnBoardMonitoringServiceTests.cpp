@@ -1710,22 +1710,24 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		Services.reset();
 	}
 
-	SECTION("An invalid configured event definition is reported as an internal error") {
+	SECTION("An event definition ID of 0 raises no event") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = static_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
 
+		constexpr uint32_t aboveHighLimitValue = 15;
 		pmon.setMonitoringEnabled(true);
-		pmon.setAboveHighLimitEvent(0); // 0 is not a valid event definition ID
-		param.setValue(15); // Above the high limit of 9
+		pmon.setAboveHighLimitEvent(PMON::NoEventDefinitionId);
+		param->setValue(aboveHighLimitValue);
 
-		for (int i = 0; i < 6; i++) {
+		for (PMONRepetitionNumber check = 0; check < pmon.getRepetitionNumber(); check++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
 
 		CHECK(ServiceTests::count() == 0);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::InvalidEventID) == 1);
+		CHECK(ServiceTests::hasNoErrors());
 
 		ServiceTests::reset();
 		Services.reset();

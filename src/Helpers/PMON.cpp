@@ -32,11 +32,10 @@ void PMON::updateAfterCheck(const CheckingStatus newCheckingStatus) {
 	}
 	currentCheckingStatus = nextCheckingStatus;
 
-	// As per 6.12.3.3j and 6.12.3.6.3d(b) of ECSS-E-ST-70-41C, every parameter monitoring definition
-	// associates an event definition with each of its out-of-limit checking statuses. When a transition
-	// to such a status is established, the corresponding event is raised.
+	#ifdef SERVICE_EVENTREPORT
+	// 6.12.3.6.3d(b) of ECSS-E-ST-70-41C: raise the event of the new checking status, if the definition has one.
 	const etl::optional<EventDefinitionId> event = getEventDefinitionForStatus(nextCheckingStatus);
-	if (event.has_value()) {
+	if (event.has_value() && (event.value() != NoEventDefinitionId)) {
 		String<ECSSEventDataAuxiliaryMaxSize> eventData("ID ");
 		etl::to_string(monitoredParameterId, eventData, true);
 		eventData.append(" from ");
@@ -45,4 +44,5 @@ void PMON::updateAfterCheck(const CheckingStatus newCheckingStatus) {
 		etl::to_string(static_cast<uint16_t>(transition.second), eventData, true);
 		Services.eventReport.raiseEvent(event.value(), eventData);
 	}
+	#endif
 }
