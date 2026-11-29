@@ -84,14 +84,15 @@ public:
 	 * packet, as ECSS 8.19.2.1 specifies.
 	 *
 	 * The checks performed on the request of each instruction, as ECSS 6.19.8.1d requires, are:
-	 * - the request is a TC packet that @ref MessageParser::parse accepts,
+	 * - the request is a TC packet that @ref MessageParser::parseNested accepts,
 	 * - the request is addressed to @ref ApplicationId,
 	 * - the request is at most @ref ECSSTCRequestStringSize bytes long,
 	 * - @ref MessageParser::canExecute accepts the service type and message type of the request.
-	 * If the request fails any of these checks, a @ref ErrorHandler::InstructionExecutionStartError is issued for the
-	 * instruction. An instruction that refers to an enabled event-action definition is rejected with an
-	 * @ref ErrorHandler::EventActionEnabledError before its request is checked. If an instruction runs past the end of
-	 * the TC[19,1], a single @ref ErrorHandler::MessageTooShort is issued and the rest of the TC[19,1] is not read.
+	 * If the request fails any of these checks, the instruction gets a @ref ErrorHandler::InstructionExecutionStartError,
+	 * as ECSS 6.19.8.1f requires, and the request gets no report of its own. A request whose primary header or CRC fails
+	 * is also logged as an internal error. An instruction that refers to an enabled event-action definition is rejected
+	 * with an @ref ErrorHandler::EventActionEnabledError before its request is checked. If an instruction runs past the
+	 * end of the TC[19,1], a single @ref ErrorHandler::MessageTooShort is issued and the rest of the TC[19,1] is not read.
 	 */
 	void addEventActionDefinitions(Message& message);
 

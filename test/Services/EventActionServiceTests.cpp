@@ -287,7 +287,16 @@ TEST_CASE("Add event-action definitions with a request that fails to parse TC[19
 	constexpr char unsupportedPUSVersion = 0;
 	const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	String<CCSDSMaxMessageSize> unparsableRequest = MessageParser::compose(action);
-	unparsableRequest[CCSDSPrimaryHeaderSize] = unsupportedPUSVersion;
+
+	SECTION("The PUS version of the request is not 2") {
+		unparsableRequest[CCSDSPrimaryHeaderSize] = unsupportedPUSVersion;
+	}
+
+	SECTION("The request is a telemetry packet whose PUS version is not 2") {
+		unparsableRequest = MessageParser::compose(Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TM, ApplicationId));
+		unparsableRequest[CCSDSPrimaryHeaderSize] = unsupportedPUSVersion;
+	}
+
 	if constexpr (ECSSCRCIncluded) {
 		unparsableRequest.resize(unparsableRequest.size() - CRCHelper::CRCField);
 		const uint16_t crc = CRCHelper::calculateCRC(reinterpret_cast<const uint8_t*>(unparsableRequest.data()), unparsableRequest.size());
@@ -301,8 +310,8 @@ TEST_CASE("Add event-action definitions with a request that fails to parse TC[19
 	appendEventAction(addDefinitions, EventApplicationID, eventDefinitionID, action);
 	MessageParser::execute(addDefinitions);
 
-	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == SingleError);
-	CHECK(not ServiceTests::thrownError(ErrorHandler::InvalidCRC));
+	CHECK(ServiceTests::countErrors() == SingleError);
+	CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
 	CHECK(eventActionService.eventActionDefinitionMap.size() == SingleDefinition);
 	CHECK(eventActionService.eventActionDefinitionMap.count(eventDefinitionID) == SingleDefinition);
 }

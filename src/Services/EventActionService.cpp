@@ -60,7 +60,7 @@ bool EventActionService::isValidRequest(const uint8_t* request, uint16_t request
 	if (requestSize > ECSSTCRequestStringSize) {
 		return false;
 	}
-	const Message parsedRequest = MessageParser::parse(request, requestSize);
+	const Message parsedRequest = MessageParser::parseNested(request, requestSize);
 	return (parsedRequest.packetType == Message::TC) && (parsedRequest.applicationId == ApplicationId) &&
 	       MessageParser::canExecute(parsedRequest);
 }

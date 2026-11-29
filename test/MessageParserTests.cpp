@@ -6,6 +6,7 @@
 #include "Helpers/CRCHelper.hpp"
 #include "Helpers/TimeGetter.hpp"
 #include "MessageParser.hpp"
+#include "Services/RequestVerificationService.hpp"
 #include "Services/ServiceTests.hpp"
 
 TEST_CASE("TC message parsing", "[MessageParser]") {
@@ -311,6 +312,64 @@ TEST_CASE("Packet whose data does not fit in a message returns empty message", "
 			CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
 			ServiceTests::resetErrors();
 		}
+	}
+}
+
+TEST_CASE("Nested packet parsing reports no failed acceptance", "[MessageParser]") {
+	constexpr uint32_t missingBytes = 1;
+	for (auto packetType: {Message::TC, Message::TM}) {
+		uint32_t otherFields = (packetType == Message::TC) ? ECSSSecondaryTCHeaderSize : ECSSSecondaryTMHeaderSize;
+		if constexpr (ECSSCRCIncluded) {
+			otherFields += CRCHelper::CRCField;
+		}
+
+		const std::vector<uint8_t> packet = createPacket(packetType, otherFields);
+		CHECK(MessageParser::parseNested(packet.data(), packet.size()) == MessageParser::parse(packet.data(), packet.size()));
+		CHECK(ServiceTests::hasNoErrors());
+
+		const std::vector<uint8_t> shortPacket = createPacket(packetType, otherFields - missingBytes);
+		CHECK(MessageParser::parseNested(shortPacket.data(), shortPacket.size()) == Message());
+		CHECK(ServiceTests::hasNoErrors());
+	}
+}
+
+TEST_CASE("TC secondary header that fails its checks is reported as a failed acceptance", "[MessageParser]") {
+	constexpr char unsupportedPUSVersion = 0;
+	constexpr uint64_t singleError = 1;
+
+	SECTION("In a TC packet") {
+		constexpr ApplicationProcessId requestApplicationId = ApplicationId + 1;
+		constexpr SequenceCount requestSequenceCount = 42;
+		Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, requestApplicationId);
+		request.packetSequenceCount = requestSequenceCount;
+		String<CCSDSMaxMessageSize> packet = MessageParser::compose(request);
+		packet[CCSDSPrimaryHeaderSize] = unsupportedPUSVersion;
+		if constexpr (ECSSCRCIncluded) {
+			packet.resize(packet.size() - CRCHelper::CRCField);
+			const uint16_t crc = CRCHelper::calculateCRC(reinterpret_cast<const uint8_t*>(packet.data()), packet.size());
+			packet.push_back(static_cast<char>(crc >> std::numeric_limits<uint8_t>::digits));
+			packet.push_back(static_cast<char>(crc));
+		}
+
+		CHECK(MessageParser::parse(reinterpret_cast<const uint8_t*>(packet.data()), packet.size()) == Message());
+		CHECK(ServiceTests::countErrors() == singleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		report.readBits(RequestVerificationService::CCSDSPacketVersionBits + RequestVerificationService::PacketTypeBits + RequestVerificationService::SecondaryHeaderFlagBits);
+		CHECK(report.readBits(RequestVerificationService::ApplicationIdBits) == requestApplicationId);
+		report.readBits(RequestVerificationService::ECSSSequenceFlagsBits);
+		CHECK(report.readBits(RequestVerificationService::PacketSequenceCountBits) == requestSequenceCount);
+	}
+
+	SECTION("Without a primary header") {
+		const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		String<CCSDSMaxMessageSize> ecssRequest = MessageParser::composeECSS(request, ECSSTCRequestStringSize);
+		ecssRequest.front() = unsupportedPUSVersion;
+
+		CHECK(MessageParser::parseECSSTC(reinterpret_cast<const uint8_t*>(ecssRequest.data())) == Message());
+		CHECK(ServiceTests::countErrors() == singleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
 	}
 }
 

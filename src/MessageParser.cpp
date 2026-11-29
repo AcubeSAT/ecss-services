@@ -245,6 +245,14 @@ uint32_t MessageParser::packetSize(const uint8_t* data) {
 }
 
 Message MessageParser::parse(const uint8_t* data, uint32_t length) {
+	return parsePacket(data, length, true);
+}
+
+Message MessageParser::parseNested(const uint8_t* data, uint32_t length) {
+	return parsePacket(data, length, false);
+}
+
+Message MessageParser::parsePacket(const uint8_t* data, uint32_t length, bool reportFailedAcceptance) {
 	// TODO(#59): Proper error handling if assert fails
 	if (not ASSERT_INTERNAL(length >= CCSDSPrimaryHeaderSize, ErrorHandler::UnacceptablePacket)) {
 		return {};
@@ -293,21 +301,20 @@ Message MessageParser::parse(const uint8_t* data, uint32_t length) {
 		payloadLength -= CRCHelper::CRCField;
 	}
 
-	if (packetType == Message::TC) {
-		if (not parseECSSTCHeader(data + CCSDSPrimaryHeaderSize, payloadLength, message).has_value()) {
-			return {};
+	const auto secondaryHeader = (packetType == Message::TC) ? parseECSSTCHeader(data + CCSDSPrimaryHeaderSize, payloadLength, message)
+	                                                         : parseECSSTMHeader(data + CCSDSPrimaryHeaderSize, payloadLength, message);
+	if (not secondaryHeader.has_value()) {
+		if (reportFailedAcceptance) {
+			ErrorHandler::reportError(message, secondaryHeader.error());
 		}
-	} else {
-		if (not parseECSSTMHeader(data + CCSDSPrimaryHeaderSize, payloadLength, message).has_value()) {
-			return {};
-		}
+		return {};
 	}
 
 	return message;
 }
 
 etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSSTCHeader(const uint8_t* data, uint16_t length, Message& message) {
-	if (not ErrorHandler::assertRequest((length >= ECSSSecondaryTCHeaderSize) and (length <= ECSSSecondaryTCHeaderSize + ECSSMaxMessageSize), message, ErrorHandler::UnacceptableMessage)) {
+	if ((length < ECSSSecondaryTCHeaderSize) or (length > (ECSSSecondaryTCHeaderSize + ECSSMaxMessageSize))) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
 
@@ -317,7 +324,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	MessageTypeNum const messageType = data[2];
 	ApplicationProcessUserId const sourceId = (data[3] << 8) + data[4];
 
-	if (not ErrorHandler::assertRequest(pusVersion == 2U, message, ErrorHandler::UnacceptableMessage)) {
+	if (pusVersion != 2U) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
 
@@ -337,7 +344,9 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 Message MessageParser::parseECSSTC(const uint8_t* data) {
 	Message message;
 	message.packetType = Message::TC;
-	if (not parseECSSTCHeader(data, ECSSTCRequestStringSize, message).has_value()) {
+	const auto secondaryHeader = parseECSSTCHeader(data, ECSSTCRequestStringSize, message);
+	if (not secondaryHeader.has_value()) {
+		ErrorHandler::reportError(message, secondaryHeader.error());
 		return {};
 	}
 	return message;
@@ -439,7 +448,7 @@ String<CCSDSMaxMessageSize> MessageParser::compose(const Message& message) {
 }
 
 etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSSTMHeader(const uint8_t* data, uint16_t length, Message& message) {
-	if (not ErrorHandler::assertRequest((length >= ECSSSecondaryTMHeaderSize) and (length <= ECSSSecondaryTMHeaderSize + ECSSMaxMessageSize), message, ErrorHandler::UnacceptableMessage)) {
+	if ((length < ECSSSecondaryTMHeaderSize) or (length > (ECSSSecondaryTMHeaderSize + ECSSMaxMessageSize))) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
 
@@ -451,7 +460,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	uint16_t const messageTypeCounter = (data[3] << 8) | data[4];
 	ApplicationProcessUserId const destinationId = (data[5] << 8) | data[6];
 
-	if (not ErrorHandler::assertRequest(pusVersion == 2U, message, ErrorHandler::UnacceptableMessage)) {
+	if (pusVersion != 2U) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
 
