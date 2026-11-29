@@ -447,7 +447,11 @@ public:
 		/**
 		 * Search file pattern is empty or contains illegal characters
 		 */
-		InvalidSearchPattern = 65
+		InvalidSearchPattern = 65,
+		/**
+		 * The files or directories that a request reports don't fit in one report (ST[23])
+		 */
+		ObjectsDoNotFitInReport = 66,
 	};
 
 	/**

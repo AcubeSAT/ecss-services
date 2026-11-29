@@ -125,13 +125,16 @@ public:
 	 * that matches the provided search pattern.
 	 * Checks done prior to finding a file:
 	 * - The repository's path does not contain a wildcard
+	 * - The repository's path leads to a directory
+	 * - The search pattern is valid
+	 * A search with more found files than one TM[23,8] report or Filesystem::MaxFoundFiles can hold is rejected, as
+	 * ECSS 5.4.11.3.2b does for responses longer than a packet.
 	 * @param message A TC[23,7] message containing the repository path and the search pattern
 	 */
 	void findFiles(Message& message);
 
 	/**
 	 * TM[23,8] Create a report containing the full paths of all files found by TC[23,7] find a file.
-	 * Paths that the filesystem or the report can't hold are left out and raise a MessageTooLarge internal error.
 	 * @param repositoryPath The repository path used in the originating TC[23,7] request.
 	 * @param searchPattern The search pattern used in the originating TC[23,7] request.
 	 * @param foundFile Collection of absolute paths for every file that matched the search pattern.

@@ -539,7 +539,7 @@ TEST_CASE("Find files report TM[23,8]", "[service][st23]") {
 	fs::remove_all(repo.c_str());
 }
 
-TEST_CASE("Find files beyond the report limits TM[23,8]", "[service][st23]") {
+TEST_CASE("Find files beyond the report limits TC[23,7]", "[service][st23]") {
 	const String<ECSSTCRequestStringSize> repo = "st23";
 	fs::create_directory(repo.c_str());
 
@@ -555,12 +555,10 @@ TEST_CASE("Find files beyond the report limits TM[23,8]", "[service][st23]") {
 		message.appendOctetString(searchPattern);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooLarge) == expectedErrors);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
 		REQUIRE(ServiceTests::hasOneMessage());
-		Message report = ServiceTests::get(0);
-		report.readOctetString<Filesystem::ObjectPathSize>();
-		report.readOctetString<Filesystem::ObjectPathSize>();
-		CHECK(report.readUint8() == Filesystem::MaxFoundFiles);
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
 	}
 
 	SECTION("Found paths don't fit in one report") {
@@ -574,23 +572,52 @@ TEST_CASE("Find files beyond the report limits TM[23,8]", "[service][st23]") {
 			std::ofstream(path).close();
 			pathSize = path.size();
 		}
+		REQUIRE(Filesystem::MaxFoundFiles * (sizeof(uint16_t) + pathSize) >= ECSSMaxMessageSize);
 		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
 		message.appendOctetString(repo);
 		message.appendOctetString(searchPattern);
 
 		MessageParser::execute(message);
-		const size_t headerSize = sizeof(uint16_t) + repo.size() + sizeof(uint16_t) + searchPattern.size() + sizeof(uint8_t);
-		const size_t expectedPaths = (ECSSMaxMessageSize - 1 - headerSize) / (sizeof(uint16_t) + pathSize);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooLarge) == expectedErrors);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
 		REQUIRE(ServiceTests::hasOneMessage());
-		Message report = ServiceTests::get(0);
-		report.readOctetString<Filesystem::ObjectPathSize>();
-		report.readOctetString<Filesystem::ObjectPathSize>();
-		REQUIRE(report.readUint8() == expectedPaths);
-		for (size_t path = 0; path < expectedPaths; path++) {
-			CHECK(report.readOctetString<Filesystem::FullPathSize>().size() == pathSize);
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	}
+
+	SECTION("Found paths that fill the report") {
+		const String<ECSSTCRequestStringSize> searchPattern = "*";
+		const std::string directory = "st23/";
+		constexpr size_t fileCount = 8;
+		constexpr int expectedErrors = 1;
+		static_assert(fileCount <= Filesystem::MaxFoundFiles);
+		const size_t headerSize = sizeof(uint16_t) + repo.size() + sizeof(uint16_t) + searchPattern.size() + sizeof(uint8_t);
+		const size_t largestReportSize = ECSSMaxMessageSize - 1;
+		const size_t namesSize = largestReportSize - headerSize - fileCount * (sizeof(uint16_t) + directory.size());
+		const size_t nameSize = (namesSize + fileCount - 1) / fileCount;
+		std::string lastPath;
+		for (size_t file = 0; file < fileCount; file++) {
+			const size_t size = (file + 1 < fileCount) ? nameSize : namesSize - nameSize * (fileCount - 1);
+			lastPath = directory + static_cast<char>('a' + file) + std::string(size - 1, 'f');
+			std::ofstream(lastPath).close();
 		}
-		CHECK(report.readPosition == report.dataSize);
+		auto findFiles = [&]() {
+			Message message(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
+			message.appendOctetString(repo);
+			message.appendOctetString(searchPattern);
+			MessageParser::execute(message);
+		};
+
+		findFiles();
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == FileManagementService::MessageType::FoundFilesReport);
+		CHECK(ServiceTests::get(0).dataSize == largestReportSize);
+
+		ServiceTests::reset();
+		fs::rename(lastPath, lastPath + "f");
+		findFiles();
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
 	}
 
 	fs::remove_all(repo.c_str());

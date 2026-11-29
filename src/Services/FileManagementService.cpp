@@ -1,4 +1,5 @@
 #include "Services/FileManagementService.hpp"
+#include <numeric>
 #include "ErrorHandler.hpp"
 #include "Helpers/FilepathValidators.hpp"
 #include "Helpers/Filesystem.hpp"
@@ -238,39 +239,33 @@ void FileManagementService::findFiles(Message& message) {
 
 	const auto result = Filesystem::findFiles(fullPath);
 
-	if (result.has_value()) {
-		foundFilesReport(repositoryPath, searchPattern, result.value());
-	} else {
+	if (not result.has_value()) {
 		constexpr ErrorHandler::ExecutionCompletionErrorType error =
 			ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError;
 		ErrorHandler::reportError(message, error);
+		return;
 	}
 
+	const size_t headerSize = sizeof(uint16_t) + repositoryPath.size() + sizeof(uint16_t) + searchPattern.size() + sizeof(uint8_t);
+	const auto& paths = result.value().paths;
+	const size_t reportSize = std::accumulate(paths.begin(), paths.end(), headerSize, [](size_t size, const auto& path) {
+		return size + sizeof(uint16_t) + path.size();
+	});
+	if (result.value().isTruncated || reportSize >= ECSSMaxMessageSize) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectsDoNotFitInReport);
+		return;
+	}
+
+	foundFilesReport(repositoryPath, searchPattern, result.value());
 }
 
 void FileManagementService::foundFilesReport(const ObjectPath& repositoryPath, const ObjectPath& searchPattern, const Filesystem::FoundFiles& foundFiles) {
 	Message report = createTM(FoundFilesReport);
 	report.appendOctetString(repositoryPath);
 	report.appendOctetString(searchPattern);
-
-	if (foundFiles.isTruncated) {
-		ErrorHandler::reportInternalError(ErrorHandler::MessageTooLarge);
-	}
-
-	uint8_t numberOfPaths = 0;
-	size_t reportSize = report.dataSize + sizeof(numberOfPaths);
+	report.appendUint8(static_cast<uint8_t>(foundFiles.paths.size()));
 	for (const auto& path: foundFiles.paths) {
-		reportSize += sizeof(uint16_t) + path.size();
-		if (reportSize >= ECSSMaxMessageSize) {
-			ErrorHandler::reportInternalError(ErrorHandler::MessageTooLarge);
-			break;
-		}
-		numberOfPaths++;
-	}
-
-	report.appendUint8(numberOfPaths);
-	for (uint8_t path = 0; path < numberOfPaths; path++) {
-		report.appendOctetString(foundFiles.paths[path]);
+		report.appendOctetString(path);
 	}
 
 	storeMessage(report);
