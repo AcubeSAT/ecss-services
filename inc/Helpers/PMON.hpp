@@ -24,7 +24,7 @@ inline constexpr uint8_t CheckTransitionListSize = 5;
 class PMON {
 public:
 	/**
-	 * The checking status of a parameter monitoring definition, as defined in ECSS-E-ST-70-41C 6.12.3.5.
+	 * The checking status of a parameter monitoring definition, as defined in ECSS-E-ST-70-41C 6.12.3.4d.
 	 */
 	enum CheckingStatus : uint8_t {
 		Unchecked = 1,
@@ -589,9 +589,8 @@ public:
 				newCheckingStatus = Invalid;
 			}
 		} else {
-			// Without a previous value there is no delta to evaluate (6.12.3.5.2c of the standard), so the
-			// Invalid status is established directly instead of waiting for the repetition counter to reach
-			// the repetition number: counting repetitions of an Invalid result serves no monitoring purpose.
+			// The first check has no previous value to take a delta from (6.12.3.2.2c of the standard).
+			// Counting that single check towards the repetition number would leave the status at Unchecked.
 			currentCheckingStatus = Invalid;
 		}
 

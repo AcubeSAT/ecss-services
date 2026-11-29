@@ -18,7 +18,7 @@ void OnBoardMonitoringService::enableParameterMonitoringDefinitions(Message& mes
 			    message, ErrorHandler::ExecutionStartErrorType::GetNonExistingParameterMonitoringDefinition);
 			continue;
 		}
-		// As per 6.12.3.8.1g of ECSS-E-ST-70-41C, enabling a definition resets its repetition counter,
+		// As per 6.12.3.6.1g of ECSS-E-ST-70-41C, enabling a definition resets its repetition counter,
 		// without affecting its checking status.
 		definition->second.get().setRepetitionCounter(0);
 		definition->second.get().setMonitoringEnabled(true);
