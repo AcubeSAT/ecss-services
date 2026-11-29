@@ -166,7 +166,7 @@ public:
 		 * @return True if the operation state is changed or does not involve the given path, false otherwise.
 		 */
 		template <State From, State To>
-		bool updateOperationStateIfMatchesPath(const Filesystem::ObjectPath& repositoryPath) {
+		bool updateOperationStateIfMatchesPath(const etl::istring& repositoryPath) {
 			if (state == From && involvesRepositoryPath(repositoryPath)) {
 				return setState(To);
 			}
@@ -184,8 +184,16 @@ public:
 			return state != State::IDLE && state != State::COMPLETED && state != State::FAILED;
 		}
 
-		[[nodiscard]] bool involvesRepositoryPath(const Filesystem::ObjectPath& repositoryPath) const {
-			return sourcePath.find(repositoryPath.c_str()) == 0 || targetPath.find(repositoryPath.c_str()) == 0;
+		/**
+		 * Checks whether the source or the target of the operation lies within a repository path. The repository path has
+		 * no leading or trailing slashes. The root path is empty and covers every operation.
+		 */
+		[[nodiscard]] bool involvesRepositoryPath(const etl::istring& repositoryPath) const {
+			return isInRepository(sourcePath, repositoryPath) || isInRepository(targetPath, repositoryPath);
+		}
+
+		static bool isInRepository(const etl::istring& path, const etl::istring& repositoryPath) {
+			return repositoryPath.empty() || (path.size() > repositoryPath.size() && path.find(repositoryPath) == 0 && path[repositoryPath.size()] == '/');
 		}
 
 		static bool isValidStateTransition(const State from, const State to) {
@@ -475,8 +483,7 @@ public:
 	 * - Mark each active operation involving the repository path as FAILED.
 	 * - Report a failed completion of execution for its copy or move request.
 	 * - Remove the corresponding operation from the internal registry.
-	 * If no active operations involving the given path are found, an execution-start error is reported to indicate
-	 * that there were no file copy operations to abort.
+	 * If no file copy operations are on-going, an execution-start error is reported, as ECSS 6.23.5.4.2d requires.
 	 */
 	void abortFileCopyOperationsInPath(Message& message);
 
@@ -499,10 +506,24 @@ public:
 	void generateFileCopyStatusReport();
 
 	/**
-	 * Returns whether TC[23,22] enabled the periodic reporting of the file copy status.
+	 * Returns whether TC[23,22] enabled the periodic reporting of the file copy status, an observable of ECSS 6.23.5.6a.
 	 */
 	bool getPeriodicFileCopyReportingStatus() const {
 		return periodicFileCopyReportingEnabled;
+	}
+
+	/**
+	 * Returns whether at least one file copy operation is in progress, an observable of ECSS 6.23.5.6a.
+	 */
+	bool isFileCopyOperationInProgress() const {
+		return hasFileCopyOperationInState(FileCopyOperation::State::IN_PROGRESS);
+	}
+
+	/**
+	 * Returns whether at least one file copy operation is on hold, an observable of ECSS 6.23.5.6a.
+	 */
+	bool isFileCopyOperationOnHold() const {
+		return hasFileCopyOperationInState(FileCopyOperation::State::ON_HOLD);
 	}
 
 	/**
@@ -562,6 +583,19 @@ private:
 		return fullPath;
 	}
 
+	/**
+	 * Returns the trimmed filesystem path for a repository.
+	 * @param repositoryPath The repository path; leading and trailing slashes are removed in-place.
+	 * @return The trimmed repository path as a full Path string.
+	 */
+	static Path getRepositoryPath(ObjectPath& repositoryPath) {
+		trim_from_left(repositoryPath, "/");
+		trim_from_right(repositoryPath, "/");
+		Path path = ("");
+		path.append(repositoryPath);
+		return path;
+	}
+
 	struct FileCopyRequest {
 		uint16_t operationId = 0;
    		Filesystem::Path sourceFullPath = "";
@@ -575,6 +609,7 @@ private:
 	 * The function verifies that:
 	 * - The operation identifier is not already in use.
 	 * - The source and target paths do not contain wildcard characters.
+	 * - The source and target paths fit in the Filesystem::ObjectPath that the operation stores them in.
 	 * - The source path refers to an existing regular file (not a directory).
 	 * - At least one of the paths involves the local repository.
 	 * - The source file is not locked.
@@ -600,6 +635,8 @@ private:
 	    FileCopyOperation::Type operationType);
 
 	static FileCopyRequest parseFileCopyRequest(Message& message);
+
+	bool hasFileCopyOperationInState(FileCopyOperation::State state) const;
 
 	// File Copy Subservice State
 	std::array<FileCopyOperation, MaxConcurrentFileCopyOperations> fileCopyOperations{};

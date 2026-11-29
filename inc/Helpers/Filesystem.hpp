@@ -1,10 +1,10 @@
 #pragma once
 
-#include <etl/vector.h>
 #include "ECSS_Definitions.hpp"
 #include "etl/String.hpp"
 #include "etl/expected.h"
 #include "etl/result.h"
+#include "etl/vector.h"
 
 namespace Filesystem {
 	constexpr size_t FullPathSize = ECSSMaxStringSize;

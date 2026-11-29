@@ -447,39 +447,39 @@ public:
 		/**
 		 * The file copy operation ID requested is already in use by another process
 		 */
-		FileCopyOperationIdAlreadyInUse = 66,
+		FileCopyOperationIdAlreadyInUse = 67,
 		/**
 		 * A file copy operation was requested on a repository
 		 */
-		FileCopyOperationRequestedOnDirectory = 67,
+		FileCopyOperationRequestedOnDirectory = 68,
 		/**
 		 * A file copy operation was requested to copy a file from a remote repository to a remote repository
 		 */
-		FileCopyOperationRequestedFromRemoteToRemoteRepository = 68,
+		FileCopyOperationRequestedFromRemoteToRemoteRepository = 69,
 		/**
 		 * A file copy operation was requested on a file that is locked
 		 */
-		FileCopyOperationRequestedOnLockedFile = 69,
+		FileCopyOperationRequestedOnLockedFile = 70,
 		/**
 		 * The maximum allowed copy operations are already active
 		 */
-		MaximumNumberOfFileCopyOperationsReached = 70,
+		MaximumNumberOfFileCopyOperationsReached = 71,
 		/**
 		 * File copy operation ID does not exist
 		 */
-		FileCopyOperationIdNotFound = 71,
+		FileCopyOperationIdNotFound = 72,
 		/**
 		 * The requested reporting interval is invalid
 		 */
-		InvalidReportingInterval = 72,
+		InvalidReportingInterval = 73,
 		/**
-		 * An "abort file copy operations in path" operation was requested on a path that has no active copy operations
+		 * An abort of all file copy operations involving a repository path was requested while no file copy operations are on-going
 		 */
-		NoActiveFileCopyOperationsFound = 73,
+		NoActiveFileCopyOperationsFound = 74,
 		/**
 		 * An invalid state transition was requested on a FileCopyOperation
 		 */
-		InvalidStateTransition = 74,
+		InvalidStateTransition = 75,
 	};
 
 	/**

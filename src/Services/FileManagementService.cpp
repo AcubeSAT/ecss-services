@@ -1,4 +1,5 @@
 #include "Services/FileManagementService.hpp"
+#include <algorithm>
 #include "ErrorHandler.hpp"
 #include "Helpers/FilepathValidators.hpp"
 #include "Helpers/Filesystem.hpp"
@@ -369,7 +370,8 @@ void FileManagementService::suspendFileCopyOperationsInPath(Message& message) {
     if (not message.assertTC(ServiceType, SuspendFileCopyOperationInPath)) {
 		return;
 	}
-	const auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto requestedPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	const auto repositoryPath = getRepositoryPath(requestedPath);
     for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
     	if (fileCopyOperations[i].involvesRepositoryPath(repositoryPath)) {
     		fileCopyOperations[i].setState(FileCopyOperation::State::ON_HOLD);
@@ -381,7 +383,8 @@ void FileManagementService::resumeFileCopyOperationsInPath(Message& message) {
     if (not message.assertTC(ServiceType, ResumeFileCopyOperationInPath)) {
 		return;
 	}
-	const auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto requestedPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	const auto repositoryPath = getRepositoryPath(requestedPath);
     for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
     	fileCopyOperations[i].updateOperationStateIfMatchesPath<FileCopyOperation::State::ON_HOLD, FileCopyOperation::State::PENDING>(repositoryPath);
     }
@@ -392,12 +395,15 @@ void FileManagementService::abortFileCopyOperationsInPath(Message& message) {
 		return;
 	}
 
-	const auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
-	bool hasActiveOperations = false;
+	auto requestedPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	const auto repositoryPath = getRepositoryPath(requestedPath);
+	if (std::none_of(fileCopyOperations.begin(), fileCopyOperations.end(), [](const FileCopyOperation& operation) { return operation.isActive(); })) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::NoActiveFileCopyOperationsFound);
+		return;
+	}
 
 	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
 		if (fileCopyOperations[i].isActive() && fileCopyOperations[i].involvesRepositoryPath(repositoryPath)) {
-			hasActiveOperations = true;
 			const uint16_t operationId = fileCopyOperations[i].operationId;
 			if (!fileCopyOperations[i].setState(FileCopyOperation::State::FAILED)) {
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::InvalidStateTransition);
@@ -405,10 +411,6 @@ void FileManagementService::abortFileCopyOperationsInPath(Message& message) {
 			}
 			notifyOperationFailure(operationId, Filesystem::FileCopyError::Aborted);
 		}
-	}
-
-	if (!hasActiveOperations) {
-		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::NoActiveFileCopyOperationsFound);
 	}
 }
 
@@ -460,6 +462,11 @@ bool FileManagementService::validateFileCopyOperationRegistration(
 
     if (findWildcardPosition(sourceFullPath) || findWildcardPosition(targetFullPath)) {
         ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
+        return false;
+    }
+
+    if (sourceFullPath.size() > Filesystem::ObjectPathSize || targetFullPath.size() > Filesystem::ObjectPathSize) {
+        ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
         return false;
     }
 
@@ -636,6 +643,12 @@ bool FileManagementService::setOperationState(const uint16_t operationId, const 
 		return false;
 	}
 	return operation->setState(newState);
+}
+
+bool FileManagementService::hasFileCopyOperationInState(const FileCopyOperation::State state) const {
+	return std::any_of(fileCopyOperations.begin(), fileCopyOperations.end(), [state](const FileCopyOperation& operation) {
+		return operation.state == state;
+	});
 }
 
 FileManagementService::FileCopyOperation::SuspensionStatus FileManagementService::getOperationSuspensionStatus(const uint16_t operationId) const {
