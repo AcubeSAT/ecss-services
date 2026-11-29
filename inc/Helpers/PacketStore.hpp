@@ -24,6 +24,11 @@ public:
 	 */
 	Time::DefaultCUC openRetrievalStartTimeTag{0};
 	/**
+	 * How many of the packets stored at the open retrieval start time tag the open retrieval has released. Several
+	 * packets can share a time stamp.
+	 */
+	uint16_t packetsReleasedAtOpenRetrievalStartTimeTag = 0;
+	/**
 	 * The start time of a by-time-range retrieval process, i.e. retrieval of packets between two specified time-tags.
 	 */
 	Time::DefaultCUC retrievalStartTime{0};

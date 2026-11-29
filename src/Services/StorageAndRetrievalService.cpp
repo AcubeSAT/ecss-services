@@ -1,13 +1,6 @@
 #include "Services/StorageAndRetrievalService.hpp"
 #include <algorithm>
-#include <chrono>
 #include "Helpers/TimeGetter.hpp"
-
-/**
- * The smallest time step that the packet time stamps can represent. Used to advance the open retrieval start time
- * tag just past an already released packet.
- */
-constexpr std::chrono::duration<uint32_t, Time::DefaultCUC::Ratio> SmallestTimeStep(1);
 
 PacketStoreId StorageAndRetrievalService::readPacketStoreId(Message& message) {
 	return message.readFixedString<ECSSPacketStoreIdSize>();
@@ -15,9 +8,10 @@ PacketStoreId StorageAndRetrievalService::readPacketStoreId(Message& message) {
 
 void StorageAndRetrievalService::deleteContentUntil(const PacketStoreId& packetStoreId,
                                                     const Time::DefaultCUC& timeLimit) {
-	auto& telemetryPackets = packetStores[packetStoreId].storedTelemetryPackets;
+	auto& packetStore = packetStores[packetStoreId];
+	auto& telemetryPackets = packetStore.storedTelemetryPackets;
 	while (not telemetryPackets.empty() and telemetryPackets.front().first <= timeLimit) {
-		telemetryPackets.pop_front();
+		removeOldestPacket(packetStore);
 	}
 }
 
@@ -173,7 +167,7 @@ void StorageAndRetrievalService::createContentSummary(Message& report,
 	    std::begin(packetStores[packetStoreId].storedTelemetryPackets),
 	    std::end(packetStores[packetStoreId].storedTelemetryPackets), [this, &packetStoreId](const auto& packet) {
 		    return packet.first >= packetStores[packetStoreId].openRetrievalStartTimeTag;
-	    });
+	    }) - packetStores[packetStoreId].packetsReleasedAtOpenRetrievalStartTimeTag;
 	auto filledPercentage2 = static_cast<uint16_t>(static_cast<float>(numOfPacketsToBeTransferred) * 100 / ECSSMaxPacketStoreSize); // NOLINT(cppcoreguidelines-avoid-magic-numbers)
 	report.append<PercentageFilled>(filledPercentage2);
 }
@@ -218,21 +212,39 @@ void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetS
 		if (packetStore.packetStoreType == PacketStore::Bounded) {
 			return;
 		}
-		packetStore.storedTelemetryPackets.pop_front();
+		removeOldestPacket(packetStore);
 	}
-	packetStore.storedTelemetryPackets.emplace_back(timestamp, message);
+	auto& storedPacket = packetStore.storedTelemetryPackets.emplace_back(timestamp, message);
 	if (packetStore.packetStoreType == PacketStore::Bounded and packetStore.storedTelemetryPackets.full()) {
 		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
 	}
 
 	// While the open retrieval of a packet store is in progress, every newly stored packet that is not older than
 	// the open retrieval start time tag is part of the retrieval process, so it is released right away
-	// (requirement 6.15.3.4.1b). The tag is advanced past the packet, keeping consecutive suspend and resume
-	// operations free of gaps and overlaps (requirement 6.15.3.4.1c).
+	// (requirement 6.15.3.4.1b).
 	if (packetStore.openRetrievalStatus == PacketStore::InProgress and
 	    timestamp >= packetStore.openRetrievalStartTimeTag) {
-		releaseMessage(packetStore.storedTelemetryPackets.back().second);
-		packetStore.openRetrievalStartTimeTag = timestamp + SmallestTimeStep;
+		releaseOpenRetrievalPacket(packetStore, storedPacket);
+	}
+}
+
+void StorageAndRetrievalService::removeOldestPacket(PacketStore& packetStore) {
+	auto& releasedAtStartTimeTag = packetStore.packetsReleasedAtOpenRetrievalStartTimeTag;
+	if (releasedAtStartTimeTag > 0 and
+	    packetStore.storedTelemetryPackets.front().first == packetStore.openRetrievalStartTimeTag) {
+		releasedAtStartTimeTag--;
+	}
+	packetStore.storedTelemetryPackets.pop_front();
+}
+
+void StorageAndRetrievalService::releaseOpenRetrievalPacket(PacketStore& packetStore,
+                                                            std::pair<Time::DefaultCUC, Message>& storedPacket) {
+	releaseMessage(storedPacket.second);
+	if (storedPacket.first > packetStore.openRetrievalStartTimeTag) {
+		packetStore.openRetrievalStartTimeTag = storedPacket.first;
+		packetStore.packetsReleasedAtOpenRetrievalStartTimeTag = 1;
+	} else if (storedPacket.first == packetStore.openRetrievalStartTimeTag) {
+		packetStore.packetsReleasedAtOpenRetrievalStartTimeTag++;
 	}
 }
 
@@ -462,7 +474,6 @@ void StorageAndRetrievalService::changeOpenRetrievalStartTimeTag(Message& reques
 
 	const Time::DefaultCUC newStartTimeTag = request.read<Time::DefaultCUC>();
 
-
 	if (newStartTimeTag > TimeGetter::getCurrentTimeDefaultCUC()) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NewStartTimeTagIsInTheFuture);
 		return;
@@ -477,6 +488,7 @@ void StorageAndRetrievalService::changeOpenRetrievalStartTimeTag(Message& reques
 				continue;
 			}
 			packetStore.second.openRetrievalStartTimeTag = newStartTimeTag;
+			packetStore.second.packetsReleasedAtOpenRetrievalStartTimeTag = 0;
 		}
 		return;
 	}
@@ -493,6 +505,7 @@ void StorageAndRetrievalService::changeOpenRetrievalStartTimeTag(Message& reques
 			continue;
 		}
 		packetStores[packetStoreId].openRetrievalStartTimeTag = newStartTimeTag;
+		packetStores[packetStoreId].packetsReleasedAtOpenRetrievalStartTimeTag = 0;
 	}
 }
 
@@ -505,21 +518,19 @@ bool StorageAndRetrievalService::resumeOpenRetrieval(PacketStore& packetStore, c
 	packetStore.openRetrievalStatus = PacketStore::InProgress;
 
 	// Packets are stored chronologically, so releasing every packet from the open retrieval start time tag
-	// onwards only requires skipping the packets that are older than the tag.
+	// onwards only requires skipping the packets that are older than the tag, and the packets at the tag that the
+	// open retrieval has released.
+	const Time::DefaultCUC startTimeTag = packetStore.openRetrievalStartTimeTag;
+	auto releasedAtStartTimeTag = packetStore.packetsReleasedAtOpenRetrievalStartTimeTag;
 	for (auto& storedPacket: packetStore.storedTelemetryPackets) {
-		if (storedPacket.first < packetStore.openRetrievalStartTimeTag) {
+		if (storedPacket.first < startTimeTag) {
 			continue;
 		}
-		releaseMessage(storedPacket.second);
-	}
-
-	if (not packetStore.storedTelemetryPackets.empty()) {
-		const Time::DefaultCUC newestPacketTime = packetStore.storedTelemetryPackets.back().first;
-		if (newestPacketTime >= packetStore.openRetrievalStartTimeTag) {
-			// Advance the tag past the released packets, so that consecutive suspend and resume operations
-			// neither skip nor repeat any packet (requirement 6.15.3.4.1c).
-			packetStore.openRetrievalStartTimeTag = newestPacketTime + SmallestTimeStep;
+		if (releasedAtStartTimeTag > 0 and storedPacket.first == startTimeTag) {
+			releasedAtStartTimeTag--;
+			continue;
 		}
+		releaseOpenRetrievalPacket(packetStore, storedPacket);
 	}
 	return true;
 }

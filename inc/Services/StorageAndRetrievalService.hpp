@@ -60,10 +60,22 @@ private:
 	void pushTelemetryToPacketStore(PacketStore& packetStore, const Message& message, Time::DefaultCUC timestamp);
 
 	/**
+	 * Removes the oldest packet of a packet store, and counts it out of the packets released at the open retrieval
+	 * start time tag if it was one of them.
+	 */
+	static void removeOldestPacket(PacketStore& packetStore);
+
+	/**
+	 * Releases a packet of the open retrieval of a packet store and moves the open retrieval start time tag to the
+	 * time stamp of that packet. Consecutive suspend and resume operations then neither skip nor repeat any packet
+	 * (requirement 6.15.3.4.1c).
+	 */
+	void releaseOpenRetrievalPacket(PacketStore& packetStore, std::pair<Time::DefaultCUC, Message>& storedPacket);
+
+	/**
 	 * Resumes the open retrieval of a single packet store as per 6.15.3.4.3 of the standard: sets the open
 	 * retrieval status to "in progress" and releases every packet stored from the open retrieval start time tag
-	 * onwards. The start time tag is then advanced past the released packets, so that consecutive suspend and
-	 * resume operations neither skip nor repeat any packet (requirement 6.15.3.4.1c).
+	 * onwards that the open retrieval has not released.
 	 *
 	 * @param request used to raise errors.
 	 * @return true if the open retrieval of the packet store was resumed, false if the instruction was rejected.
