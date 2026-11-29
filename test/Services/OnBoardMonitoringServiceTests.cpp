@@ -1842,33 +1842,34 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		Services.reset();
 	}
 
-	SECTION("A full transition list does not stop new checking statuses and their events") {
+	SECTION("Going back and forth past the list capacity keeps establishing statuses and raising events") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
 		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
 		REQUIRE(param != nullptr);
 
 		constexpr PMONRepetitionNumber repetitionNumber = 1;
+		constexpr size_t numberOfTransitions = 100;
 		pmon.setRepetitionNumber(repetitionNumber);
 		const auto lowLimit = static_cast<uint32_t>(pmon.getLowLimit());
 		const auto highLimit = static_cast<uint32_t>(pmon.getHighLimit());
 
-		bool withinLimits = true;
-		for (size_t transition = 0; transition < CheckTransitionListSize; transition++) {
-			param->setValue(withinLimits ? lowLimit : lowLimit - 1);
+		bool aboveHighLimit = false;
+		size_t transitionsAboveHighLimit = 0;
+		for (size_t transition = 0; transition < numberOfTransitions; transition++) {
+			aboveHighLimit = not aboveHighLimit;
+			param->setValue(aboveHighLimit ? highLimit + 1 : lowLimit);
 			pmon.performCheck();
-			withinLimits = not withinLimits;
+			CHECK(pmon.getCheckingStatus() == (aboveHighLimit ? PMON::AboveHighLimit : PMON::WithinLimits));
+			if (aboveHighLimit) {
+				transitionsAboveHighLimit++;
+			}
 		}
-		REQUIRE(pmon.getCheckTransitions().size() == CheckTransitionListSize);
 
-		param->setValue(highLimit + 1);
-		pmon.performCheck();
-
-		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
 		CHECK(pmon.getCheckTransitions().size() == CheckTransitionListSize);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::PMONCheckTransitionsFull) == 1);
-		Message lastReport = ServiceTests::get(ServiceTests::count() - 1);
-		CHECK(lastReport.read<EventDefinitionId>() == pmon.getAboveHighLimitEvent());
+		CHECK(static_cast<size_t>(ServiceTests::countThrownErrors(ErrorHandler::PMONCheckTransitionsFull)) ==
+		      numberOfTransitions - CheckTransitionListSize);
+		CHECK(ServiceTests::count() == transitionsAboveHighLimit);
 
 		ServiceTests::reset();
 		Services.reset();
