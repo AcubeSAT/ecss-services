@@ -30,7 +30,7 @@ class ECSSServicesRecipe(ConanFile):
     def set_version(self):
         if not self.version:
             merges = Git(self, self.recipe_folder).run("rev-list --count --first-parent HEAD")
-            self.version = f"1.2.{merges}"
+            self.version = f"1.3.{merges}"
 
     def config_options(self):
         if self.settings.os == "Windows":
