@@ -135,16 +135,17 @@ void ErrorHandler::logError(ErrorType errorType) {
 }
 ```
 
-Failed ETL container checks, such as a push onto a full container, are logged only once the platform calls
-`ErrorHandler::registerEtlErrorLogger()`, for example in its `ErrorHandler.cpp`:
+To log failed ETL checks, such as a push onto a full container, call @ref ErrorHandler::registerEtlErrorLogger. For
+example, you can add this to your `ErrorHandler.cpp`:
 
 ```cpp
 [[maybe_unused]] const int etlErrorLoggerRegistered = (ErrorHandler::registerEtlErrorLogger(), 0);
 ```
 
-The callback runs wherever the failing ETL call runs, interrupt handlers included, so the platform's logger must be safe
-to call from there. In builds that define `DEBUG`, ETL calls this callback instead of `assert()`, so a failed check halts
-only if the platform registers a callback that does.
+If an ETL check can fail in an interrupt handler, your `Logger::log` must be safe to call there.
+
+ETL does not call `assert()` on a failed check, even in builds that define `DEBUG`. If you want the program to halt,
+register your own callback in place of the error logger.
 
 ### Using the Timer
 
