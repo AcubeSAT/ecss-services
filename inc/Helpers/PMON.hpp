@@ -234,6 +234,13 @@ protected:
 	 * The repetition counter refers to the number of times this new possible checking status has appeared consecutively.
 	 */
 	CheckingStatus nextCheckingStatus = Unchecked;
+
+private:
+	/**
+	 * Returns the auxiliary data of the event raised for a check transition, in the form
+	 * "ID <monitored parameter ID> from <previous checking status> to <new checking status>".
+	 */
+	static String<ECSSEventDataAuxiliaryMaxSize> transitionEventData(ParameterId parameterId, const PMONTransition& transition);
 };
 
 /**

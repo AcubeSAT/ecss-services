@@ -24,7 +24,7 @@ void PMON::updateAfterCheck(const CheckingStatus newCheckingStatus) {
 	if (repetitionCounter < repetitionNumber || currentCheckingStatus == nextCheckingStatus) {
 		return;
 	}
-	const PMONTransition transition = etl::make_pair(currentCheckingStatus, nextCheckingStatus);
+	const PMONTransition transition{currentCheckingStatus, nextCheckingStatus};
 	if (checkTransitions.full()) {
 		ErrorHandler::reportInternalError(ErrorHandler::PMONCheckTransitionsFull);
 	} else {
@@ -36,13 +36,17 @@ void PMON::updateAfterCheck(const CheckingStatus newCheckingStatus) {
 	// 6.12.3.6.3d(b) of ECSS-E-ST-70-41C
 	const EventDefinitionId eventID = getEventDefinitionForStatus(nextCheckingStatus).value_or(NoEventDefinitionId);
 	if (eventID != NoEventDefinitionId) {
-		String<ECSSEventDataAuxiliaryMaxSize> eventData("ID ");
-		etl::to_string(monitoredParameterId, eventData, true);
-		eventData.append(" from ");
-		etl::to_string(static_cast<uint16_t>(transition.first), eventData, true);
-		eventData.append(" to ");
-		etl::to_string(static_cast<uint16_t>(transition.second), eventData, true);
-		Services.eventReport.raiseEvent(eventID, eventData);
+		Services.eventReport.raiseEvent(eventID, transitionEventData(monitoredParameterId, transition));
 	}
 	#endif
+}
+
+String<ECSSEventDataAuxiliaryMaxSize> PMON::transitionEventData(ParameterId parameterId, const PMONTransition& transition) {
+	String<ECSSEventDataAuxiliaryMaxSize> eventData("ID ");
+	etl::to_string(parameterId, eventData, true);
+	eventData.append(" from ");
+	etl::to_string(static_cast<uint16_t>(transition.first), eventData, true);
+	eventData.append(" to ");
+	etl::to_string(static_cast<uint16_t>(transition.second), eventData, true);
+	return eventData;
 }
