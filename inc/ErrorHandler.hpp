@@ -133,7 +133,7 @@ public:
 		/**
 		 * Attempt to insert an element whose key is already in a map
 		 */
-		DuplicateMapKey = 25
+		DuplicateMapKey = 25,
 	};
 
 	/**
