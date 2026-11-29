@@ -123,7 +123,16 @@ public:
 		 * The length of the provided data exceeds the maximum number of events allowed.
 		 * This error occurs when attempting to process more events than the system can handle.
 		 */
-		LengthExceedsNumberOfEvents = 22
+		LengthExceedsNumberOfEvents = 22,
+
+		/**
+ 		 * A packet failed CRC validation and cannot be trusted
+ 		 */
+		InvalidCRC = 23,
+		/**
+		 * A full bounded packet store discarded a new packet (ST[15])
+		 */
+		PacketStoreFull = 24
 	};
 
 	/**
@@ -430,43 +439,47 @@ public:
 		/**
 		 * PMON Check Type is requested, but it is missing (ST[12])
 		 */
-		PMONCheckTypeMissing = 63,
+		 PMONCheckTypeMissing = 63,
+		/**
+		 * Attempt to load, dump, or check a memory area whose data length exceeds the transfer buffer (ST[06])
+		 */
+		UnableToHandleMemoryDataLength = 64,
 		/**
 		 * The file copy operation ID requested is already in use by another process
 		 */
-		FileCopyOperationIdAlreadyInUse = 64,
+		FileCopyOperationIdAlreadyInUse = 66,
 		/**
 		 * A file copy operation was requested on a repository
 		 */
-		FileCopyOperationRequestedOnDirectory = 65,
+		FileCopyOperationRequestedOnDirectory = 67,
 		/**
 		 * A file copy operation was requested to copy a file from a remote repository to a remote repository
 		 */
-		FileCopyOperationRequestedFromRemoteToRemoteRepository = 66,
+		FileCopyOperationRequestedFromRemoteToRemoteRepository = 68,
 		/**
 		 * A file copy operation was requested on a file that is locked
 		 */
-		FileCopyOperationRequestedOnLockedFile = 67,
+		FileCopyOperationRequestedOnLockedFile = 69,
 		/**
 		 * The maximum allows copy operations are already active
 		 */
-		MaximumNumberOfFileCopyOperationsReached = 68,
+		MaximumNumberOfFileCopyOperationsReached = 70,
 		/**
 		 * File copy operation ID does not exist
 		 */
-		FileCopyOperationIdNotFound = 69,
+		FileCopyOperationIdNotFound = 71,
 		/**
 		 * The requested reporting interval is invalid
 		 */
-		InvalidReportingInterval = 70,
+		InvalidReportingInterval = 72,
 		/**
 		 * An "abort file copy operations in path" operation was requested on a path that has no active copy operations
 		 */
-		NoActiveFileCopyOperationsFound = 71,
+		NoActiveFileCopyOperationsFound = 73,
 		/**
 		 * An invalid state transition was requested on a FileCopyOperation
 		 */
-		InvalidStateTransition = 72,
+		InvalidStateTransition = 74,
 	};
 
 	/**
@@ -619,8 +632,12 @@ public:
 	 *
 	 * Note that these errors correspond to bugs or faults in the software, and should be treated
 	 * differently. Such an error may prompt a task or software reset.
+	 *
+	 * @param file Optional source filename from a failed assertion. nullptr means no location is logged.
+	 *            Only the basename is logged when a path is given.
+	 * @param line Optional source line from a failed assertion.
 	 */
-	static void reportInternalError(InternalErrorType errorCode);
+	static void reportInternalError(InternalErrorType errorCode, const char* file = nullptr, int line = 0);
 
 	/**
 	 * Make an assertion, to ensure that a runtime condition is met.
@@ -631,11 +648,13 @@ public:
 	 *
 	 * @param condition The condition to check. Throws an error if false.
 	 * @param errorCode The error code that is assigned to this error. One of the \ref ErrorHandler enum values.
+	 * @param file Source filename from \ref ASSERT_INTERNAL. nullptr means no location is logged.
+	 * @param line Source line from \ref ASSERT_INTERNAL.
 	 * @return Returns \p condition, i.e. true if the assertion is successful, false if not.
 	 */
-	static bool assertInternal(bool condition, InternalErrorType errorCode) {
+	[[nodiscard]] static bool assertInternal(bool condition, InternalErrorType errorCode, const char* file = nullptr, int line = 0) {
 		if (not condition) {
-			reportInternalError(errorCode);
+			reportInternalError(errorCode, file, line);
 		}
 
 		return condition;
@@ -654,7 +673,7 @@ public:
 	 * @return Returns \p condition, i.e. true if the assertion is successful, false if not.
 	 */
 	template <typename ErrorType>
-	static bool assertRequest(bool condition, const Message& message, ErrorType errorCode) {
+	[[nodiscard]] static bool assertRequest(bool condition, const Message& message, ErrorType errorCode) {
 		if (not condition) {
 			reportError(message, errorCode);
 		}
@@ -665,11 +684,10 @@ public:
 	/**
 	 * Convert a parameter given in C++ to an ErrorSource that can be easily used in comparisons.
 	 * @tparam ErrorType One of the enums specified in ErrorHandler.
-	 * @param error An error code of a specific type
 	 * @return The corresponding ErrorSource
 	 */
 	template <typename ErrorType>
-	inline static ErrorSource findErrorSource(ErrorType errorType) {
+	inline static ErrorSource findErrorSource() {
 		// Static type checking
 		ErrorSource source = Internal;
 

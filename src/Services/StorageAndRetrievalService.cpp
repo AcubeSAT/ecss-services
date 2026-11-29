@@ -7,7 +7,7 @@ String<ECSSPacketStoreIdSize> StorageAndRetrievalService::readPacketStoreId(Mess
 }
 
 void StorageAndRetrievalService::deleteContentUntil(const String<ECSSPacketStoreIdSize>& packetStoreId,
-                                                    Time::DefaultCUC timeLimit) {
+                                                    const Time::DefaultCUC& timeLimit) {
 	auto& telemetryPackets = packetStores[packetStoreId].storedTelemetryPackets;
 	while (not telemetryPackets.empty() and telemetryPackets.front().first <= timeLimit) {
 		telemetryPackets.pop_front();
@@ -83,7 +83,7 @@ bool StorageAndRetrievalService::checkPacketStores(const String<ECSSPacketStoreI
 	return true;
 }
 
-bool StorageAndRetrievalService::checkTimeWindow(Time::DefaultCUC startTime, Time::DefaultCUC endTime, const Message& request) {
+bool StorageAndRetrievalService::checkTimeWindow(const Time::DefaultCUC& startTime, const Time::DefaultCUC& endTime, const Message& request) {
 	if (startTime >= endTime) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidTimeWindow);
 		return true;
@@ -101,7 +101,7 @@ bool StorageAndRetrievalService::checkDestinationPacketStore(const String<ECSSPa
 }
 
 bool StorageAndRetrievalService::noTimestampInTimeWindow(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-                                                         Time::DefaultCUC startTime, Time::DefaultCUC endTime, const Message& request) {
+                                                         const Time::DefaultCUC& startTime, const Time::DefaultCUC& endTime, const Message& request) {
 	if (endTime < packetStores[fromPacketStoreId].storedTelemetryPackets.front().first ||
 	    startTime > packetStores[fromPacketStoreId].storedTelemetryPackets.back().first) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::CopyOfPacketsFailed);
@@ -111,7 +111,7 @@ bool StorageAndRetrievalService::noTimestampInTimeWindow(const String<ECSSPacket
 }
 
 bool StorageAndRetrievalService::noTimestampInTimeWindow(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-                                                         Time::DefaultCUC timeTag, const Message& request, bool isAfterTimeTag) {
+                                                         const Time::DefaultCUC& timeTag, const Message& request, bool isAfterTimeTag) {
 	if (isAfterTimeTag) {
 		if (timeTag > packetStores[fromPacketStoreId].storedTelemetryPackets.back().first) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::CopyOfPacketsFailed);
@@ -126,7 +126,7 @@ bool StorageAndRetrievalService::noTimestampInTimeWindow(const String<ECSSPacket
 
 bool StorageAndRetrievalService::failedFromTagToTag(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
                                                     const String<ECSSPacketStoreIdSize>& toPacketStoreId,
-                                                    Time::DefaultCUC startTime, Time::DefaultCUC endTime, const Message& request) {
+                                                    const Time::DefaultCUC& startTime, const Time::DefaultCUC& endTime, const Message& request) {
 	return (not checkPacketStores(fromPacketStoreId, toPacketStoreId, request) or
 	        checkTimeWindow(startTime, endTime, request) or checkDestinationPacketStore(toPacketStoreId, request) or
 	        noTimestampInTimeWindow(fromPacketStoreId, startTime, endTime, request));
@@ -134,7 +134,7 @@ bool StorageAndRetrievalService::failedFromTagToTag(const String<ECSSPacketStore
 
 bool StorageAndRetrievalService::failedAfterTimeTag(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
                                                     const String<ECSSPacketStoreIdSize>& toPacketStoreId,
-                                                    Time::DefaultCUC startTime, const Message& request) {
+                                                    const Time::DefaultCUC& startTime, const Message& request) {
 	return (not checkPacketStores(fromPacketStoreId, toPacketStoreId, request) or
 	        checkDestinationPacketStore(toPacketStoreId, request) or
 	        noTimestampInTimeWindow(fromPacketStoreId, startTime, request, true));
@@ -142,7 +142,7 @@ bool StorageAndRetrievalService::failedAfterTimeTag(const String<ECSSPacketStore
 
 bool StorageAndRetrievalService::failedBeforeTimeTag(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
                                                      const String<ECSSPacketStoreIdSize>& toPacketStoreId,
-                                                     Time::DefaultCUC endTime, const Message& request) {
+                                                     const Time::DefaultCUC& endTime, const Message& request) {
 	return (not checkPacketStores(fromPacketStoreId, toPacketStoreId, request) or
 	        checkDestinationPacketStore(toPacketStoreId, request) or
 	        noTimestampInTimeWindow(fromPacketStoreId, endTime, request, false));
@@ -164,7 +164,7 @@ void StorageAndRetrievalService::createContentSummary(Message& report,
 
 	const uint16_t numOfPacketsToBeTransferred = std::count_if( // NOLINT(cppcoreguidelines-init-variables)
 	    std::begin(packetStores[packetStoreId].storedTelemetryPackets),
-	    std::end(packetStores[packetStoreId].storedTelemetryPackets), [this, &packetStoreId](auto packet) {
+	    std::end(packetStores[packetStoreId].storedTelemetryPackets), [this, &packetStoreId](const auto& packet) {
 		    return packet.first >= packetStores[packetStoreId].openRetrievalStartTimeTag;
 	    });
 	auto filledPercentage2 = static_cast<uint16_t>(static_cast<float>(numOfPacketsToBeTransferred) * 100 / ECSSMaxPacketStoreSize); // NOLINT(cppcoreguidelines-avoid-magic-numbers)
@@ -196,13 +196,31 @@ bool StorageAndRetrievalService::failedStartOfByTimeRangeRetrieval(
 
 void StorageAndRetrievalService::addPacketStore(const String<ECSSPacketStoreIdSize>& packetStoreId,
                                                 const PacketStore& packetStore) {
-	packetStores.insert({packetStoreId, packetStore});
+	if (packetStoreExists(packetStoreId)) {
+		return;
+	}
+	if (not ASSERT_INTERNAL(not packetStores.full(), ErrorHandler::InternalErrorType::MapFull)) {
+		return;
+	}
+	packetStores.emplace(packetStoreId, packetStore);
 }
 
 void StorageAndRetrievalService::addTelemetryToPacketStore(const String<ECSSPacketStoreIdSize>& packetStoreId,
-                                                           Time::DefaultCUC timestamp) {
+                                                           const Time::DefaultCUC& timestamp) {
+	auto packetStore = packetStores.find(packetStoreId);
+	if (not ASSERT_INTERNAL(packetStore != packetStores.end(), ErrorHandler::InternalErrorType::ElementNotInArray)) {
+		return;
+	}
+	auto& telemetryPackets = packetStore->second.storedTelemetryPackets;
+	if (telemetryPackets.full()) {
+		if (packetStore->second.packetStoreType == PacketStore::Bounded) {
+			ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
+			return;
+		}
+		telemetryPackets.pop_front();
+	}
 	Message tmPacket; // NOLINT(misc-const-correctness) as we might need to change
-	packetStores[packetStoreId].storedTelemetryPackets.push_back({timestamp, tmPacket});
+	telemetryPackets.push_back({timestamp, tmPacket});
 }
 
 void StorageAndRetrievalService::resetPacketStores() {
@@ -215,7 +233,9 @@ NumOfPacketStores StorageAndRetrievalService::currentNumberOfPacketStores() {
 
 PacketStore& StorageAndRetrievalService::getPacketStore(const String<ECSSPacketStoreIdSize>& packetStoreId) {
 	auto packetStore = packetStores.find(packetStoreId);
-	ASSERT_INTERNAL(packetStore != packetStores.end(), ErrorHandler::InternalErrorType::ElementNotInArray);
+	if (not ASSERT_INTERNAL(packetStore != packetStores.end(), ErrorHandler::InternalErrorType::ElementNotInArray)) {
+		// TODO(#59): Proper error handling if assert fails
+	}
 	return packetStore->second;
 }
 
@@ -534,14 +554,10 @@ void StorageAndRetrievalService::createPacketStores(Message& request) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidVirtualChannel);
 			continue;
 		}
-		PacketStore newPacketStore;
+		auto& newPacketStore = packetStores[idToCreate];
 		newPacketStore.sizeInBytes = packetStoreSize;
 		newPacketStore.packetStoreType = packetStoreType;
-		newPacketStore.storageStatus = false;
-		newPacketStore.byTimeRangeRetrievalStatus = false;
-		newPacketStore.openRetrievalStatus = PacketStore::Suspended;
 		newPacketStore.virtualChannel = virtualChannel;
-		packetStores.insert({idToCreate, newPacketStore});
 	}
 }
 

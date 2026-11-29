@@ -1,3 +1,4 @@
+#include <chrono>
 #include <iostream>
 #include "Message.hpp"
 #include "ServiceTests.hpp"
@@ -189,6 +190,62 @@ TEST_CASE("Create housekeeping structure") {
 			CHECK(std::find(std::begin(existingParameterIds), std::end(existingParameterIds), parameterId) !=
 			      std::end(existingParameterIds));
 		}
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Simply commutated parameter IDs above 255") {
+		Message request(HousekeepingService::ServiceType,
+		                HousekeepingService::MessageType::CreateHousekeepingReportStructure, Message::TC, 1);
+		ParameterReportStructureId idToCreate = 2;
+		CollectionInterval interval = 7;
+		const ParameterId parameterId = 300;
+		const ParameterId parameterIdLowByte = static_cast<uint8_t>(parameterId);
+		uint16_t numOfSimplyCommutatedParams = 3;
+		etl::array<ParameterId, 3> simplyCommutatedIds = {parameterIdLowByte, parameterId, parameterId};
+
+		request.append<ParameterReportStructureId>(idToCreate);
+		request.append<CollectionInterval>(interval);
+		request.appendUint16(numOfSimplyCommutatedParams);
+		for (auto& id: simplyCommutatedIds) {
+			request.append<ParameterId>(id);
+		}
+
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::count() == 1);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::AlreadyExistingParameter) == 1);
+		HousekeepingStructure newStruct = housekeepingService.housekeepingStructures[idToCreate];
+
+		REQUIRE(newStruct.simplyCommutatedParameterIds.size() == 2);
+		CHECK(newStruct.simplyCommutatedParameterIds[0] == parameterIdLowByte);
+		CHECK(newStruct.simplyCommutatedParameterIds[1] == parameterId);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Exceeding max number of simply commutated parameters") {
+		Message request(HousekeepingService::ServiceType,
+		                HousekeepingService::MessageType::CreateHousekeepingReportStructure, Message::TC, 1);
+		ParameterReportStructureId idToCreate = 2;
+		CollectionInterval interval = 7;
+		uint16_t numOfSimplyCommutatedParams = 34;
+
+		request.append<ParameterReportStructureId>(idToCreate);
+		request.append<CollectionInterval>(interval);
+		request.appendUint16(numOfSimplyCommutatedParams);
+		for (uint16_t i = 0; i < numOfSimplyCommutatedParams; i++) {
+			request.append<ParameterId>(i);
+		}
+
+		MessageParser::execute(request);
+
+		CHECK(housekeepingService.housekeepingStructures.find(idToCreate) ==
+		      housekeepingService.housekeepingStructures.end());
+		CHECK(ServiceTests::countThrownErrors(
+		          ErrorHandler::ExecutionStartErrorType::ExceededMaxNumberOfSimplyCommutatedParameters) == 1);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -644,6 +701,7 @@ TEST_CASE("Periodically reporting Housekeeping Structures") {
 		CHECK(nextCollection == Time::DefaultCUC((std::numeric_limits<uint32_t>::max()) * Time::DefaultCUC::Ratio::num / Time::DefaultCUC::Ratio ::den)); // NOLINT(misc-const-correctness)
 	}
 	SECTION("Calculating properly defined collection intervals") {
+		auto asMilliseconds = [](const Time::DefaultCUC& time) { return time.asDuration<std::chrono::milliseconds>().count(); };
 		housekeepingService.housekeepingStructures.at(0).collectionInterval = 900;
 		housekeepingService.housekeepingStructures.at(4).collectionInterval = 1000;
 		housekeepingService.housekeepingStructures.at(6).collectionInterval = 2700;
@@ -653,36 +711,36 @@ TEST_CASE("Periodically reporting Housekeeping Structures") {
 
 		nextCollection = housekeepingService.reportPendingStructures(currentTime, previousTime, nextCollection);
 		previousTime = currentTime;
-		currentTime = Time::DefaultCUC(currentTime.asTAIseconds() + nextCollection.asTAIseconds());
-		CHECK(currentTime.asTAIseconds() == 900);
-		CHECK(ServiceTests::count() == 0);
-		nextCollection = housekeepingService.reportPendingStructures(currentTime, previousTime, nextCollection);
-		previousTime = currentTime;
-		currentTime = Time::DefaultCUC(currentTime.asTAIseconds() + nextCollection.asTAIseconds());
-		CHECK(currentTime.asTAIseconds() == 1000);
-		CHECK(ServiceTests::count() == 1);
-		currentTime = Time::DefaultCUC(currentTime.asTAIseconds() + 6);
-		nextCollection = housekeepingService.reportPendingStructures(currentTime, previousTime, nextCollection);
-		previousTime = currentTime;
-		currentTime = Time::DefaultCUC(currentTime.asTAIseconds() + nextCollection.asTAIseconds());
-		CHECK(currentTime.asTAIseconds() == 1800);
-		CHECK(ServiceTests::count() == 2);
-		nextCollection = housekeepingService.reportPendingStructures(currentTime, previousTime, nextCollection);
-		previousTime = currentTime;
-		currentTime = Time::DefaultCUC(currentTime.asTAIseconds() + nextCollection.asTAIseconds());
+		currentTime += nextCollection.asDuration<std::chrono::milliseconds>();
+		CHECK(asMilliseconds(currentTime) == 900);
 		CHECK(ServiceTests::count() == 3);
-		CHECK(currentTime.asTAIseconds() == 2000);
-		currentTime = Time::DefaultCUC(currentTime.asTAIseconds() + 15);
 		nextCollection = housekeepingService.reportPendingStructures(currentTime, previousTime, nextCollection);
 		previousTime = currentTime;
-		currentTime = Time::DefaultCUC(currentTime.asTAIseconds() + nextCollection.asTAIseconds());
+		currentTime += nextCollection.asDuration<std::chrono::milliseconds>();
+		CHECK(asMilliseconds(currentTime) == 1000);
 		CHECK(ServiceTests::count() == 4);
-		CHECK(currentTime.asTAIseconds() == 2700);
+		currentTime += std::chrono::milliseconds(100);
 		nextCollection = housekeepingService.reportPendingStructures(currentTime, previousTime, nextCollection);
 		previousTime = currentTime;
-		currentTime = Time::DefaultCUC(currentTime.asTAIseconds() + nextCollection.asTAIseconds());
+		currentTime += nextCollection.asDuration<std::chrono::milliseconds>();
+		CHECK(asMilliseconds(currentTime) == 1800);
+		CHECK(ServiceTests::count() == 5);
+		nextCollection = housekeepingService.reportPendingStructures(currentTime, previousTime, nextCollection);
+		previousTime = currentTime;
+		currentTime += nextCollection.asDuration<std::chrono::milliseconds>();
 		CHECK(ServiceTests::count() == 6);
-		CHECK(currentTime.asTAIseconds() == 3000);
+		CHECK(asMilliseconds(currentTime) == 2000);
+		currentTime += std::chrono::milliseconds(100);
+		nextCollection = housekeepingService.reportPendingStructures(currentTime, previousTime, nextCollection);
+		previousTime = currentTime;
+		currentTime += nextCollection.asDuration<std::chrono::milliseconds>();
+		CHECK(ServiceTests::count() == 7);
+		CHECK(asMilliseconds(currentTime) == 2700);
+		nextCollection = housekeepingService.reportPendingStructures(currentTime, previousTime, nextCollection);
+		previousTime = currentTime;
+		currentTime += nextCollection.asDuration<std::chrono::milliseconds>();
+		CHECK(ServiceTests::count() == 9);
+		CHECK(asMilliseconds(currentTime) == 3000);
 	}
 	SECTION("Collection Intervals set to 0") {
 		for (auto& housekeepingStructure: housekeepingService.housekeepingStructures) {
