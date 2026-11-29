@@ -276,6 +276,7 @@ TEST_CASE("File attributes report TM[23,4]", "[service][st23]") {
 
 	// Checking the contents of the report
 	Message report = ServiceTests::get(0);
+	CHECK(report.serviceType == FileManagementService::ServiceType);
 
 	CHECK(report.readUint16() == 4);
 	CHECK(report.readByte() == 's');
