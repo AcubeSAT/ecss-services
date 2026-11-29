@@ -214,6 +214,9 @@ protected:
 	 */
 	bool monitoringEnabled = false;
 
+	/**
+	 * The established checking status of this monitoring definition (6.12.3.4d of ECSS-E-ST-70-41C).
+	 */
 	CheckingStatus currentCheckingStatus = Unchecked;
 
 	/**
