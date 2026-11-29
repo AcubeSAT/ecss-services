@@ -55,7 +55,8 @@ private:
 	 * A bounded packet store reports PacketStoreFull once, with the packet that fills it.
 	 *
 	 * If the open retrieval of the packet store is in progress, the newly stored packet is also released to the
-	 * ground station, as per requirement 6.15.3.4.1b of the standard.
+	 * ground station, as per requirement 6.15.3.4.1b of the standard. The same holds for a packet stored inside the
+	 * time window of an enabled by-time-range retrieval (requirement 6.15.3.5.1c).
 	 */
 	void pushTelemetryToPacketStore(PacketStore& packetStore, const Message& message, Time::DefaultCUC timestamp);
 
@@ -81,6 +82,12 @@ private:
 	 * @return true if the open retrieval of the packet store was resumed, false if the instruction was rejected.
 	 */
 	bool resumeOpenRetrieval(PacketStore& packetStore, const Message& request);
+
+	/**
+	 * Sets the by-time-range retrieval status of a packet store to "disabled" once the end retrieval time is reached,
+	 * as per requirement 6.15.3.5.1c(3).
+	 */
+	static void endByTimeRangeRetrieval(PacketStore& packetStore);
 
 	/**
 	 * Helper function that reads the packet store ID string from a TM[15] message
@@ -271,6 +278,9 @@ public:
 	 * application process storage-control configuration (@ref PacketSelectionSubservice) contains the message's
 	 * (application process, service type, message type). Messages that no packet store is interested in are
 	 * silently ignored, as per the packet selection concept of ECSS-E-ST-70-41C 6.15.
+	 *
+	 * A message stored after the end retrieval time of a packet store ends its by-time-range retrieval, whether that
+	 * packet store stores the message or not.
 	 */
 	void storeTelemetry(const Message& message, Time::DefaultCUC timestamp);
 

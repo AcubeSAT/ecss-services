@@ -226,6 +226,9 @@ void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetS
 	    timestamp >= packetStore.openRetrievalStartTimeTag) {
 		releaseOpenRetrievalPacket(packetStore, storedPacket);
 	}
+	if (packetStore.byTimeRangeRetrievalStatusEnabled and timestamp >= packetStore.retrievalStartTime) {
+		releaseMessage(storedPacket.second);
+	}
 }
 
 void StorageAndRetrievalService::removeOldestPacket(PacketStore& packetStore) {
@@ -248,8 +251,17 @@ void StorageAndRetrievalService::releaseOpenRetrievalPacket(PacketStore& packetS
 	}
 }
 
+void StorageAndRetrievalService::endByTimeRangeRetrieval(PacketStore& packetStore) {
+	packetStore.byTimeRangeRetrievalStatusEnabled = false;
+	packetStore.retrievalStartTime = Time::DefaultCUC(0);
+	packetStore.retrievalEndTime = Time::DefaultCUC(0);
+}
+
 void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::DefaultCUC timestamp) {
 	for (auto& packetStore: packetStores) {
+		if (packetStore.second.byTimeRangeRetrievalStatusEnabled and timestamp > packetStore.second.retrievalEndTime) {
+			endByTimeRangeRetrieval(packetStore.second);
+		}
 		if (not packetStore.second.storageEnabled) {
 			continue;
 		}
@@ -352,7 +364,8 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 		                [retrievalStartTime, retrievalEndTime](const auto& storedPacket) {
 			                return storedPacket.first >= retrievalStartTime and storedPacket.first <= retrievalEndTime;
 		                });
-		if (retrievalEndTime < TimeGetter::getCurrentTimeDefaultCUC() and not timeWindowContainsPackets) {
+		const bool timeWindowInThePast = retrievalEndTime < TimeGetter::getCurrentTimeDefaultCUC();
+		if (timeWindowInThePast and not timeWindowContainsPackets) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::ByTimeRangeRetrievalTimeWindowInThePast);
 			continue;
 		}
@@ -361,9 +374,9 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 		packetStore.retrievalStartTime = retrievalStartTime;
 		packetStore.retrievalEndTime = retrievalEndTime;
 
-		// The by-time-range retrieval is executed synchronously: every packet stored within the requested time
-		// window is released at once. Packets are stored chronologically, so the iteration skips the packets that
-		// are older than the window and stops at the first packet beyond it.
+		// Every packet already stored within the requested time window is released at once. Packets are stored
+		// chronologically, so the iteration skips the packets that are older than the window and stops at the first
+		// packet beyond it.
 		for (auto& storedPacket: packetStore.storedTelemetryPackets) {
 			if (storedPacket.first > retrievalEndTime) {
 				break;
@@ -374,11 +387,9 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 			releaseMessage(storedPacket.second);
 		}
 
-		// The retrieval process has completed, so the by-time-range retrieval status returns to "disabled", as per
-		// requirement 6.15.3.5.1c(3).
-		packetStore.byTimeRangeRetrievalStatusEnabled = false;
-		packetStore.retrievalStartTime = Time::DefaultCUC(0);
-		packetStore.retrievalEndTime = Time::DefaultCUC(0);
+		if (timeWindowInThePast) {
+			endByTimeRangeRetrieval(packetStore);
+		}
 	}
 }
 

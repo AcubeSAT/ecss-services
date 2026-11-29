@@ -178,6 +178,17 @@ void executeForPacketStore(StorageAndRetrievalService::MessageType messageType, 
 	MessageParser::execute(request);
 }
 
+constexpr auto RetrievalTimeLeft = std::chrono::seconds(60);
+
+// A by-time-range retrieval that is enabled directly needs a time window that has not ended, or the next stored
+// message ends it.
+void setByTimeRangeRetrievalStatus(PacketStore& packetStore, bool enabled) {
+	packetStore.byTimeRangeRetrievalStatusEnabled = enabled;
+	if (enabled) {
+		packetStore.retrievalEndTime = TimeGetter::getCurrentTimeDefaultCUC() + RetrievalTimeLeft;
+	}
+}
+
 void executeForPacketStore(StorageAndRetrievalService::MessageType messageType, const Time::DefaultCUC& timeTag,
                            const PacketStoreId& packetStoreId) {
 	constexpr NumOfPacketStores singlePacketStore = 1;
@@ -440,7 +451,7 @@ TEST_CASE("Deleting packet stores") {
 		}
 
 		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageEnabled = true;
-		storageAndRetrieval.getPacketStore(packetStoreIds[1]).byTimeRangeRetrievalStatusEnabled = true;
+		setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreIds[1]), true);
 		storageAndRetrieval.getPacketStore(packetStoreIds[2]).openRetrievalStatus = PacketStore::InProgress;
 		storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageEnabled = true;
 
@@ -500,7 +511,7 @@ TEST_CASE("Deleting packet stores") {
 		}
 
 		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageEnabled = true;
-		storageAndRetrieval.getPacketStore(packetStoreIds[1]).byTimeRangeRetrievalStatusEnabled = true;
+		setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreIds[1]), true);
 		storageAndRetrieval.getPacketStore(packetStoreIds[2]).openRetrievalStatus = PacketStore::InProgress;
 		storageAndRetrieval.getPacketStore(packetStoreIds[3]).openRetrievalStatus = PacketStore::InProgress;
 
@@ -542,7 +553,7 @@ TEST_CASE("Deleting packet stores") {
 		}
 
 		storageAndRetrieval.getPacketStore(correctPacketStoreIds[0]).storageEnabled = true;
-		storageAndRetrieval.getPacketStore(correctPacketStoreIds[1]).byTimeRangeRetrievalStatusEnabled = true;
+		setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(correctPacketStoreIds[1]), true);
 
 		MessageParser::execute(request);
 
@@ -926,7 +937,7 @@ TEST_CASE("Resuming the open retrieval process") {
 
 		for (int i = 0; i < numOfPacketStores / 2; i++) {
 			auto packetStoreId = correctPacketStoreIds[i];
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = true;
+			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), true);
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus = PacketStore::Suspended;
 			request.appendString(packetStoreId);
 		}
@@ -976,8 +987,8 @@ TEST_CASE("Resuming the open retrieval process") {
 			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = false;
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus = PacketStore::Suspended;
 		}
-		storageAndRetrieval.getPacketStore(packetStoreIds[2]).byTimeRangeRetrievalStatusEnabled = true;
-		storageAndRetrieval.getPacketStore(packetStoreIds[3]).byTimeRangeRetrievalStatusEnabled = true;
+		setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreIds[2]), true);
+		setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreIds[3]), true);
 
 		MessageParser::execute(request);
 
@@ -1251,7 +1262,7 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 			auto packetStoreId = correctPacketStoreIds[i];
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus =
 			    (i % 2 == 0) ? PacketStore::Suspended : PacketStore::InProgress;
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = i % 2 == 0;
+			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), i % 2 == 0);
 
 			request.appendString(packetStoreId);
 			Time::DefaultCUC timeTag1(20);
@@ -1278,11 +1289,12 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ByTimeRangeRetrievalAlreadyEnabled) == 2);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::GetPacketStoreWithOpenRetrievalInProgress) == 1);
 
+		const Time::DefaultCUC enabledRetrievalEndTime = TimeGetter::getCurrentTimeDefaultCUC() + RetrievalTimeLeft;
 		for (int i = 0; i < numOfPacketStores / 2; i++) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(correctPacketStoreIds[i]);
 			REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled == (i % 2 == 0));
 			REQUIRE(packetStore.retrievalStartTime == Time::DefaultCUC(0));
-			REQUIRE(packetStore.retrievalEndTime == Time::DefaultCUC(0));
+			REQUIRE(packetStore.retrievalEndTime == ((i % 2 == 0) ? enabledRetrievalEndTime : Time::DefaultCUC(0)));
 		}
 		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[3]).byTimeRangeRetrievalStatusEnabled == false);
 		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[3]).retrievalStartTime == Time::DefaultCUC(0));
@@ -1332,6 +1344,10 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 	}
 
 	SECTION("Time window in the past with no packets stored inside it") {
+		constexpr uint64_t windowStartTime = 20;
+		constexpr uint64_t pastWindowEndTime = 60;
+		constexpr auto timeBeyondCurrentTime = std::chrono::seconds(100);
+		constexpr uint64_t rejectedInstructions = 1;
 		initializePacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
 		auto packetStoreIds = validPacketStoreIds();
@@ -1345,20 +1361,65 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 
 		// The packet stores are empty, so a time window that lies entirely in the past cannot yield any packet
 		request.appendString(packetStoreIds[0]);
-		request.append<Time::DefaultCUC>(Time::DefaultCUC(20));
-		request.append<Time::DefaultCUC>(Time::DefaultCUC(60));
+		request.append<Time::DefaultCUC>(Time::DefaultCUC(windowStartTime));
+		request.append<Time::DefaultCUC>(Time::DefaultCUC(pastWindowEndTime));
 
 		// A time window that extends beyond the current time is accepted, since packets can still be stored in it
 		request.appendString(packetStoreIds[1]);
-		request.append<Time::DefaultCUC>(Time::DefaultCUC(20));
-		request.append<Time::DefaultCUC>(TimeGetter::getCurrentTimeDefaultCUC() + std::chrono::seconds(100));
+		request.append<Time::DefaultCUC>(Time::DefaultCUC(windowStartTime));
+		request.append<Time::DefaultCUC>(TimeGetter::getCurrentTimeDefaultCUC() + timeBeyondCurrentTime);
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 1);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ByTimeRangeRetrievalTimeWindowInThePast) == 1);
+		CHECK(ServiceTests::count() == rejectedInstructions);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ByTimeRangeRetrievalTimeWindowInThePast) == rejectedInstructions);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).byTimeRangeRetrievalStatusEnabled == false);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).byTimeRangeRetrievalStatusEnabled == false);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).byTimeRangeRetrievalStatusEnabled);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Time window that ends in the future") {
+		constexpr NumOfPacketStores numOfPacketStores = 2;
+		constexpr auto windowLength = std::chrono::seconds(10);
+		constexpr auto storageDelay = std::chrono::seconds(1);
+		constexpr uint64_t packetsInsideWindow = 1;
+		initializePacketStores();
+		const auto packetStoreIds = validPacketStoreIds();
+		Message telemetry(StorageAndRetrievalService::ServiceType,
+		                  StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM,
+		                  ApplicationId);
+		selectReportInPacketStore(telemetry, packetStoreIds[0]);
+
+		const Time::DefaultCUC windowStart = TimeGetter::getCurrentTimeDefaultCUC();
+		const Time::DefaultCUC windowEnd = windowStart + windowLength;
+		Message request(StorageAndRetrievalService::ServiceType,
+		                StorageAndRetrievalService::MessageType::StartByTimeRangeRetrieval, Message::TC, 1);
+		request.appendUint16(numOfPacketStores);
+		for (int i = 0; i < numOfPacketStores; i++) {
+			request.appendString(packetStoreIds[i]);
+			request.append<Time::DefaultCUC>(windowStart);
+			request.append<Time::DefaultCUC>(windowEnd);
+		}
+		MessageParser::execute(request);
+
+		// Only the first packet store selects the report
+		storageAndRetrieval.storeTelemetry(telemetry, windowStart + storageDelay);
+		CHECK(ServiceTests::count() == packetsInsideWindow);
+		for (int i = 0; i < numOfPacketStores; i++) {
+			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[i]).byTimeRangeRetrievalStatusEnabled);
+		}
+
+		// A message stored after the end retrieval time ends the by-time-range retrieval of every packet store
+		storageAndRetrieval.storeTelemetry(telemetry, windowEnd + storageDelay);
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == packetsInsideWindow);
+		for (int i = 0; i < numOfPacketStores; i++) {
+			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreIds[i]);
+			REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled == false);
+			REQUIRE(packetStore.retrievalEndTime == Time::DefaultCUC());
+		}
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1380,7 +1441,7 @@ TEST_CASE("Aborting the by-time-range retrieval of packet stores") {
 
 		for (auto& packetStoreId: packetStoreIds) {
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus = PacketStore::Suspended;
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = true;
+			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), true);
 			request.appendString(packetStoreId);
 		}
 
@@ -1410,7 +1471,7 @@ TEST_CASE("Aborting the by-time-range retrieval of packet stores") {
 		request.appendUint16(numOfPacketStores);
 
 		for (auto& packetStoreId: correctPacketStoreIds) {
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = true;
+			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), true);
 		}
 
 		for (int i = 0; i < numOfPacketStores; i++) {
@@ -1444,7 +1505,7 @@ TEST_CASE("Aborting the by-time-range retrieval of packet stores") {
 		request.appendUint16(numOfPacketStores);
 
 		for (auto& packetStoreId: packetStoreIds) {
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = true;
+			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), true);
 		}
 
 		MessageParser::execute(request);
@@ -1477,7 +1538,7 @@ TEST_CASE("Reporting the status of packet stores") {
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
 			packetStore.storageEnabled = (count % 2 == 0);
-			packetStore.byTimeRangeRetrievalStatusEnabled = (count % 2 != 0);
+			setByTimeRangeRetrievalStatus(packetStore, count % 2 != 0);
 			packetStore.openRetrievalStatus = (count % 2 == 0) ? PacketStore::InProgress : PacketStore::Suspended;
 			count++;
 		}
@@ -1640,7 +1701,7 @@ TEST_CASE("Resizing the packet stores") {
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
 			packetStore.storageEnabled = (index % 2 == 0);
-			packetStore.byTimeRangeRetrievalStatusEnabled = (index == 1);
+			setByTimeRangeRetrievalStatus(packetStore, index == 1);
 			packetStore.openRetrievalStatus = (index == 3) ? PacketStore::InProgress : PacketStore::Suspended;
 
 			request.appendString(packetStoreId);
@@ -1785,7 +1846,7 @@ TEST_CASE("Changing the packet store type to circular") {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
 			packetStore.packetStoreType = PacketStore::Bounded;
 			packetStore.storageEnabled = (count == 0);
-			packetStore.byTimeRangeRetrievalStatusEnabled = (count == 1);
+			setByTimeRangeRetrievalStatus(packetStore, count == 1);
 			packetStore.openRetrievalStatus = (count == 2) ? PacketStore::InProgress : PacketStore::Suspended;
 			count++;
 		}
@@ -1872,7 +1933,7 @@ TEST_CASE("Changing the packet store type to bounded") {
 		for (auto& packetStoreId: correctPacketStoreIds) {
 			storageAndRetrieval.getPacketStore(packetStoreId).packetStoreType = PacketStore::Circular;
 			storageAndRetrieval.getPacketStore(packetStoreId).storageEnabled = (count == 0);
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = (count == 1);
+			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), count == 1);
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus =
 			    (count == 2) ? PacketStore::InProgress : PacketStore::Suspended;
 			count++;
@@ -1964,7 +2025,7 @@ TEST_CASE("Changing the virtual channel of packet stores") {
 
 		int count = 0;
 		for (auto& packetStoreId: correctPacketStoreIds) {
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = (count == 0);
+			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), count == 0);
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus =
 			    (count == 1) ? PacketStore::InProgress : PacketStore::Suspended;
 			count++;
@@ -2367,7 +2428,7 @@ TEST_CASE("Deleting packet store content") {
 
 		int count = 0;
 		for (auto& packetStoreId: packetStoreIds) {
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = (count == 0);
+			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), count == 0);
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus =
 			    (count == 1) ? PacketStore::InProgress : PacketStore::Suspended;
 			count++;
@@ -2449,7 +2510,7 @@ TEST_CASE("Deleting packet store content") {
 
 		for (int i = 3; i < 7; i++) {
 			auto packetStoreId = finalIds[i];
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = (i == 4 || i == 6);
+			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), i == 4 || i == 6);
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus =
 			    (i == 3 || i == 5) ? PacketStore::InProgress : PacketStore::Suspended;
 			request.appendString(packetStoreId);
