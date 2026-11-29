@@ -9,6 +9,29 @@
 
 OnBoardMonitoringService& onBoardMonitoringService = Services.onBoardMonitoringService;
 
+/**
+ * The number of consecutive checks that the tests run to establish a new checking status with the
+ * repetition number of the fixtures.
+ */
+constexpr int TestCheckCount = 6;
+
+/**
+ * The time between two consecutive checks in the delta check tests.
+ */
+constexpr auto CheckInterval = std::chrono::seconds(15);
+
+/**
+ * Mock times of consecutive checks, CheckInterval apart.
+ */
+const etl::array<UTCTimestamp, TestCheckCount> CheckMockTimes = {
+	UTCTimestamp(2024, 4, 10, 10, 15, 15),
+	UTCTimestamp(2024, 4, 10, 10, 15, 30),
+	UTCTimestamp(2024, 4, 10, 10, 15, 45),
+	UTCTimestamp(2024, 4, 10, 10, 16, 0),
+	UTCTimestamp(2024, 4, 10, 10, 16, 15),
+	UTCTimestamp(2024, 4, 10, 10, 16, 30),
+};
+
 struct Fixtures {
 	PMONExpectedValueCheck monitoringDefinition1 =
 	    PMONExpectedValueCheck(8, 5, 10, 8, EventReportService::Event::ParameterOutOfLimits);
@@ -794,14 +817,14 @@ TEST_CASE("Limit Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		pmon.performCheck();
-		CHECK(pmon.getRepetitionCounter() == 7);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount + 1);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -815,11 +838,11 @@ TEST_CASE("Limit Check Behavior") {
 		param.setValue(1);
 		REQUIRE(param.getValue() == 1);
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -833,11 +856,11 @@ TEST_CASE("Limit Check Behavior") {
 		param.setValue(10);
 		REQUIRE(param.getValue() == 10);
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -849,44 +872,44 @@ TEST_CASE("Limit Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(5);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
-		CHECK(pmon.getRepetitionCounter() == 12);
+		CHECK(pmon.getRepetitionCounter() == 2 * TestCheckCount);
 
 		param.setValue(1);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(1);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
-		CHECK(pmon.getRepetitionCounter() == 12);
+		CHECK(pmon.getRepetitionCounter() == 2 * TestCheckCount);
 
 		param.setValue(10);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(5);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -950,14 +973,14 @@ TEST_CASE("Expected Value Check Behavior") {
 		param.setValue(10);
 		pmon.setMask(0xFF);
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		pmon.performCheck();
-		CHECK(pmon.getRepetitionCounter() == 7);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount + 1);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -971,14 +994,14 @@ TEST_CASE("Expected Value Check Behavior") {
 		param.setValue(5);
 		pmon.setMask(0xFF);
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		pmon.performCheck();
-		CHECK(pmon.getRepetitionCounter() == 7);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount + 1);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -992,18 +1015,18 @@ TEST_CASE("Expected Value Check Behavior") {
 		param.setValue(5);
 		pmon.setMask(0xFF);
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(10);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 		ServiceTests::reset();
 		Services.reset();
 	}
@@ -1016,25 +1039,25 @@ TEST_CASE("Expected Value Check Behavior") {
 		param.setValue(10);
 		pmon.setMask(0xFF);
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(5);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(10);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1048,18 +1071,18 @@ TEST_CASE("Expected Value Check Behavior") {
 		param.setValue(0);
 		pmon.setMask(0xFF);
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(255);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 12);
+		CHECK(pmon.getRepetitionCounter() == 2 * TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1073,18 +1096,18 @@ TEST_CASE("Expected Value Check Behavior") {
 		param.setValue(10);
 		pmon.setMask(0x00);
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(5);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 12);
+		CHECK(pmon.getRepetitionCounter() == 2 * TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1099,18 +1122,18 @@ TEST_CASE("Expected Value Check Behavior") {
 		pmon.setMask(0b1111'0000);
 		pmon.setExpectedValue(0b1111'0000);
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(0b0000'1111);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1118,8 +1141,6 @@ TEST_CASE("Expected Value Check Behavior") {
 }
 
 TEST_CASE("Delta Check Perform Check") {
-	constexpr auto checkInterval = std::chrono::seconds(15);
-
 	SECTION("Delta threshold checks including negative delta") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
@@ -1131,37 +1152,29 @@ TEST_CASE("Delta Check Perform Check") {
 
 		CHECK(pmon.getCheckingStatus() == PMON::Invalid);
 		CHECK(pmon.getRepetitionCounter() == 1);
-		UTCTimestamp sixMockTimes[6] = {
-		    UTCTimestamp(2024, 4, 10, 10, 15, 15),
-		    UTCTimestamp(2024, 4, 10, 10, 15, 30),
-		    UTCTimestamp(2024, 4, 10, 10, 15, 45),
-		    UTCTimestamp(2024, 4, 10, 10, 16, 0),
-		    UTCTimestamp(2024, 4, 10, 10, 16, 15),
-		    UTCTimestamp(2024, 4, 10, 10, 16, 30),
-		};
 
 		uint16_t prevValue = 0;
-		for (int i = 0; i < 6; i++) {
-			ServiceTests::setMockTime(sixMockTimes[i]);
+		for (int i = 0; i < TestCheckCount; i++) {
+			ServiceTests::setMockTime(CheckMockTimes[i]);
 			prevValue += 180;
 			param.setValue(prevValue);
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighThreshold);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 30));
 		param.setValue(5);
-		UTCTimestamp mockTime = sixMockTimes[std::size(sixMockTimes) - 1];
-		for (int i = 0; i < 6; i++) {
-			mockTime += checkInterval;
+		UTCTimestamp mockTime = CheckMockTimes.back();
+		for (int i = 0; i < TestCheckCount; i++) {
+			mockTime += CheckInterval;
 			ServiceTests::setMockTime(mockTime);
 			prevValue -= 180;
 			param.setValue(prevValue);
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowThreshold);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1201,14 +1214,6 @@ TEST_CASE("Delta Check Perform Check") {
 	}
 
 	SECTION("Repetition Counter Resets on Status Change") {
-		UTCTimestamp sixMockTimes[6] = {
-			UTCTimestamp(2024, 4, 10, 10, 15, 15),
-			UTCTimestamp(2024, 4, 10, 10, 15, 30),
-			UTCTimestamp(2024, 4, 10, 10, 15, 45),
-			UTCTimestamp(2024, 4, 10, 10, 16, 0),
-			UTCTimestamp(2024, 4, 10, 10, 16, 15),
-			UTCTimestamp(2024, 4, 10, 10, 16, 30),
-		};
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
 		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
@@ -1220,16 +1225,16 @@ TEST_CASE("Delta Check Perform Check") {
 		CHECK(pmon.getRepetitionCounter() == 1);
 
 		param.setValue(20);
-		for (int i = 0; i < 6; i++) {
-			ServiceTests::setMockTime(sixMockTimes[i]);
+		for (int i = 0; i < TestCheckCount; i++) {
+			ServiceTests::setMockTime(CheckMockTimes[i]);
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowThreshold);
-		CHECK(pmon.getRepetitionCounter() == 6);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		
-		UTCTimestamp withinThresholdTime = sixMockTimes[std::size(sixMockTimes) - 1];
-		withinThresholdTime += checkInterval;
+		UTCTimestamp withinThresholdTime = CheckMockTimes.back();
+		withinThresholdTime += CheckInterval;
 		ServiceTests::setMockTime(withinThresholdTime);
 			
 		param.setValue(140);
@@ -1333,7 +1338,7 @@ TEST_CASE("Check All Behavior") {
     	CHECK(pmonLimit.getCheckingStatus() == PMON::Unchecked);
     	CHECK(pmonDelta.getCheckingStatus() == PMON::Unchecked);
 
-    	for (int i = 0; i < 6; i++) {
+    	for (int i = 0; i < TestCheckCount; i++) {
     		onBoardMonitoringService.checkAll();
     	}
 
@@ -1369,7 +1374,7 @@ TEST_CASE("Check All Behavior") {
     	pmonExpected.setMonitoringEnabled(true);
     	pmonLimit.setMonitoringEnabled(true);
 
-    	for (int i = 0; i < 6; i++) {
+    	for (int i = 0; i < TestCheckCount; i++) {
     		onBoardMonitoringService.checkAll();
     	}
 
@@ -1390,18 +1395,18 @@ TEST_CASE("Check All Behavior") {
     	param1.setValue(10);
     	pmonExpected.setMask(0xFF);
 
-    	for (int i = 0; i < 6; i++) {
+    	for (int i = 0; i < TestCheckCount; i++) {
     		onBoardMonitoringService.checkAll();
     	}    	CHECK(pmonExpected.getCheckingStatus() == PMON::ExpectedValue);
 
     	param1.setValue(5);
-    	for (int i = 0; i < 6; i++) {
+    	for (int i = 0; i < TestCheckCount; i++) {
     		onBoardMonitoringService.checkAll();
     	}
     	CHECK(pmonExpected.getCheckingStatus() == PMON::UnexpectedValue);
 
     	param1.setValue(10);
-    	for (int i = 0; i < 6; i++) {
+    	for (int i = 0; i < TestCheckCount; i++) {
     		onBoardMonitoringService.checkAll();
     	}
     	CHECK(pmonExpected.getCheckingStatus() == PMON::ExpectedValue);
@@ -1600,7 +1605,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		pmon.setMask(0xFF);
 		param.setValue(5); // Differs from the expected value of 10
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
@@ -1624,7 +1629,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		pmon.setMonitoringEnabled(true);
 		param.setValue(5); // Within the limits [2, 9]
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
@@ -1644,7 +1649,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		pmon.setMonitoringEnabled(true);
 		param.setValue(1); // Below the low limit of 2
 
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
@@ -1656,7 +1661,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		CHECK(belowLowLimitReport.read<EventDefinitionId>() == pmon.getBelowLowLimitEvent());
 
 		param.setValue(15); // Above the high limit of 9
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
@@ -1683,9 +1688,8 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 
 		// A delta of +180 per 15 seconds exceeds the high delta threshold of 11 per second
 		uint32_t value = 10;
-		for (int i = 0; i < 7; i++) {
-			const int elapsedSeconds = 15 * (i + 1);
-			ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15 + elapsedSeconds / 60, elapsedSeconds % 60));
+		for (const auto& mockTime: CheckMockTimes) {
+			ServiceTests::setMockTime(mockTime);
 			value += 180;
 			param.setValue(value);
 			pmon.performCheck();
@@ -1742,7 +1746,7 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		pmon.setMask(0xFF);
 
 		// First transition: Unchecked -> ExpectedValue
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
@@ -1750,7 +1754,7 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 
 		// Second transition: ExpectedValue -> UnexpectedValue
 		param.setValue(5);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		// Check newest transition
@@ -1773,7 +1777,7 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		param.setValue(5); // Within limits
 
 		// First transition: Unchecked -> WithinLimits
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
@@ -1781,7 +1785,7 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 
 		// Second transition: WithinLimits -> BelowLowLimit
 		param.setValue(1);
-		for (int i = 0; i < 6; i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
 		// Check newest transition
@@ -1796,15 +1800,6 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 	}
 
 	SECTION("Transition list updates correctly for Delta Check") {
-		UTCTimestamp sixMockTimes[6] = {
-			UTCTimestamp(2024, 4, 10, 10, 15, 15),
-			UTCTimestamp(2024, 4, 10, 10, 15, 30),
-			UTCTimestamp(2024, 4, 10, 10, 15, 45),
-			UTCTimestamp(2024, 4, 10, 10, 16, 0),
-			UTCTimestamp(2024, 4, 10, 10, 16, 15),
-			UTCTimestamp(2024, 4, 10, 10, 16, 30),
-		};
-		constexpr auto checkInterval = std::chrono::seconds(15);
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
 		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
@@ -1812,7 +1807,7 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		param.setValue(10);
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 30));
 		uint16_t prevValue = 0;
-		for (const auto& mockTime: sixMockTimes) {
+		for (const auto& mockTime: CheckMockTimes) {
 			ServiceTests::setMockTime(mockTime);
 			prevValue += 150;
 			param.setValue(prevValue);
@@ -1823,9 +1818,9 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 
 		// Second transition: WithinThreshold -> AboveHighThreshold
 		prevValue = 0;
-		UTCTimestamp mockTime = sixMockTimes[std::size(sixMockTimes) - 1];
-		for (size_t i = 0; i < std::size(sixMockTimes); i++) {
-			mockTime += checkInterval;
+		UTCTimestamp mockTime = CheckMockTimes.back();
+		for (size_t i = 0; i < CheckMockTimes.size(); i++) {
+			mockTime += CheckInterval;
 			ServiceTests::setMockTime(mockTime);
 			prevValue += 180;
 			param.setValue(prevValue);
