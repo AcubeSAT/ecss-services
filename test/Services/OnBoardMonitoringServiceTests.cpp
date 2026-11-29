@@ -1599,11 +1599,12 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 	SECTION("Establishing an unexpected value raises the configured event") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
-		auto& param = static_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
+		auto* param = dynamic_cast<Parameter<uint16_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
 
 		pmon.setMonitoringEnabled(true);
 		pmon.setMask(0xFF);
-		param.setValue(5); // Differs from the expected value of 10
+		param->setValue(5); // Differs from the expected value of 10
 
 		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
@@ -1624,10 +1625,11 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 	SECTION("Establishing an in-limits status does not raise an event") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = static_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
 
 		pmon.setMonitoringEnabled(true);
-		param.setValue(5); // Within the limits [2, 9]
+		param->setValue(5); // Within the limits [2, 9]
 
 		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
@@ -1644,10 +1646,11 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 	SECTION("Limit check raises the event configured for each limit") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = static_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
 
 		pmon.setMonitoringEnabled(true);
-		param.setValue(1); // Below the low limit of 2
+		param->setValue(1); // Below the low limit of 2
 
 		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
@@ -1660,7 +1663,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		CHECK(belowLowLimitReport.messageType == EventReportService::MessageType::InformativeEventReport);
 		CHECK(belowLowLimitReport.read<EventDefinitionId>() == pmon.getBelowLowLimitEvent());
 
-		param.setValue(15); // Above the high limit of 9
+		param->setValue(15); // Above the high limit of 9
 		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
@@ -1679,10 +1682,11 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 	SECTION("Delta check raises the configured event with the transition as auxiliary data") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
-		auto& param = static_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
 
 		pmon.setMonitoringEnabled(true);
-		param.setValue(10);
+		param->setValue(10);
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
 		pmon.performCheck(); // No previous value, so the Invalid status is established
 
@@ -1691,7 +1695,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		for (const auto& mockTime: CheckMockTimes) {
 			ServiceTests::setMockTime(mockTime);
 			value += 180;
-			param.setValue(value);
+			param->setValue(value);
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighThreshold);
@@ -1739,10 +1743,11 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 	SECTION("Transition list updates correctly for Expected Value Check") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
-		auto& param = static_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
+		auto* param = dynamic_cast<Parameter<uint16_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
 
 		pmon.setMonitoringEnabled(true);
-		param.setValue(10); // Expected value
+		param->setValue(10); // Expected value
 		pmon.setMask(0xFF);
 
 		// First transition: Unchecked -> ExpectedValue
@@ -1753,7 +1758,7 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		CHECK(pmon.getCheckTransitions()[0].second == PMON::ExpectedValue);
 
 		// Second transition: ExpectedValue -> UnexpectedValue
-		param.setValue(5);
+		param->setValue(5);
 		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
