@@ -58,8 +58,8 @@ void ErrorHandler::logError(ErrorType errorType) {
 	LOG_ERROR << "Error " << errorCategory << " with number " << errorNumber;
 }
 
-// Logs while testing are passed on to Catch2, if they are important enough
 void Logger::log(Logger::LogLevel level, etl::istring& message) {
+	// Logs while testing are passed on to Catch2, if they are important enough
 	if (level >= Logger::warning) {
 		ServiceTests::lastLog = message.c_str();
 		UNSCOPED_INFO(message.c_str());
@@ -85,6 +85,7 @@ struct ServiceTestsListener : Catch::EventListenerBase {
 	}
 
 	void sectionEnded(Catch::SectionStats const&) override {
+		// Make sure we don't have any errors
 		if (not ServiceTests::isExpectingErrors()) {
 			// An Error was thrown with this Message. If you expected this to happen, please call a
 			// corresponding assertion function from ServiceTests to silence this message.
