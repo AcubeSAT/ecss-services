@@ -236,6 +236,31 @@ TEST_CASE("TM spacecraft time reference status round trip", "[MessageParser]") {
 	CHECK_FALSE(message == messageWithDifferentStatus);
 }
 
+TEST_CASE("TC acknowledgement flags round trip", "[MessageParser]") {
+	Message message;
+	message.packetType = Message::TC;
+	message.applicationId = 1;
+	message.serviceType = 17;
+	message.messageType = 1;
+	message.packetSequenceCount = 22;
+	message.sourceId = 5;
+	message.acknowledgementFlags = 0x0FU;
+
+	String<CCSDSMaxMessageSize> createdPacket = MessageParser::compose(message);
+	CHECK(static_cast<uint8_t>(createdPacket[6]) == 0x2FU);
+
+	Message parsedMessage = MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket.data()), createdPacket.size());
+	CHECK(parsedMessage.acknowledgementFlags == 0x0FU);
+
+	String<CCSDSMaxMessageSize> recomposedPacket = MessageParser::compose(parsedMessage);
+	CHECK(recomposedPacket.size() == createdPacket.size());
+	CHECK(memcmp(recomposedPacket.data(), createdPacket.data(), createdPacket.size()) == 0);
+
+	Message messageWithOtherFlags = parsedMessage;
+	messageWithOtherFlags.acknowledgementFlags = 0x01U;
+	CHECK_FALSE(parsedMessage == messageWithOtherFlags);
+}
+
 TEST_CASE("TC packet too short returns empty message", "[MessageParser]") {
     uint8_t packet[] = {0x18, 0x07, 0xe0};
     Message message = MessageParser::parse(packet, sizeof(packet));

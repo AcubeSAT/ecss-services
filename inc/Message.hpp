@@ -48,7 +48,7 @@ public:
 
 		if (applicationId != message.applicationId || sourceId != message.sourceId || destinationId != message.destinationId
 			|| messageTypeCounter != message.messageTypeCounter || packetSequenceCount != message.packetSequenceCount
-			|| timeReferenceStatus != message.timeReferenceStatus) {
+			|| timeReferenceStatus != message.timeReferenceStatus || acknowledgementFlags != message.acknowledgementFlags) {
 			return false;
 		}
 
@@ -124,6 +124,13 @@ public:
 	 * - 2: Time recovered from another subsystem
 	 */
 	uint8_t timeReferenceStatus = 0;
+
+	/**
+	 * The acknowledgement flags of a TC, from the low 4 bits of the first byte of its secondary header (7.4.4.1),
+	 * so that composing the TC again, e.g. as the request of a TM[11,10], gives back the flags it was sent with.
+	 * The actual size is 4 bits, but a full byte is used with a mask for simplicity.
+	 */
+	uint8_t acknowledgementFlags = 0;
 
 	//> 7.4.3.1b
 	uint16_t messageTypeCounter = 0;

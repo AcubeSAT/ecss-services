@@ -313,6 +313,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 
 	// Individual fields of the TC header
 	uint8_t const pusVersion = data[0] >> 4;
+	uint8_t const acknowledgementFlags = data[0] & 0x0FU;
 	ServiceTypeNum const serviceType = data[1];
 	MessageTypeNum const messageType = data[2];
 	ApplicationProcessUserId const sourceId = (data[3] << 8) + data[4];
@@ -328,6 +329,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	message.serviceType = serviceType;
 	message.messageType = messageType;
 	message.sourceId = sourceId;
+	message.acknowledgementFlags = acknowledgementFlags;
 	std::copy(data + ECSSSecondaryTCHeaderSize, data + ECSSSecondaryTCHeaderSize + length, message.data.begin());
 	message.dataSize = length;
 
@@ -359,7 +361,7 @@ String<CCSDSMaxMessageSize> MessageParser::composeECSS(const Message& message, u
 
 	if (message.packetType == Message::TC) {
 		header[0] = ECSSPUSVersion << 4U; // Assign the pusVersion = 2
-		header[0] |= 0x00;                //ack flags
+		header[0] |= (message.acknowledgementFlags & 0x0FU); // Acknowledgement flags
 		header[1] = message.serviceType;
 		header[2] = message.messageType;
 		header[3] = message.sourceId >> 8U;
