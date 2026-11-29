@@ -1154,8 +1154,8 @@ TEST_CASE("Delta Check Perform Check") {
 		CHECK(pmon.getRepetitionCounter() == 1);
 
 		uint16_t prevValue = 0;
-		for (int i = 0; i < TestCheckCount; i++) {
-			ServiceTests::setMockTime(CheckMockTimes[i]);
+		for (const auto& mockTime: CheckMockTimes) {
+			ServiceTests::setMockTime(mockTime);
 			prevValue += 180;
 			param.setValue(prevValue);
 			pmon.performCheck();
@@ -1225,8 +1225,8 @@ TEST_CASE("Delta Check Perform Check") {
 		CHECK(pmon.getRepetitionCounter() == 1);
 
 		param.setValue(20);
-		for (int i = 0; i < TestCheckCount; i++) {
-			ServiceTests::setMockTime(CheckMockTimes[i]);
+		for (const auto& mockTime: CheckMockTimes) {
+			ServiceTests::setMockTime(mockTime);
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowThreshold);
@@ -1824,7 +1824,7 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		// Second transition: WithinThreshold -> AboveHighThreshold
 		prevValue = 0;
 		UTCTimestamp mockTime = CheckMockTimes.back();
-		for (size_t i = 0; i < CheckMockTimes.size(); i++) {
+		for (int i = 0; i < TestCheckCount; i++) {
 			mockTime += CheckInterval;
 			ServiceTests::setMockTime(mockTime);
 			prevValue += 180;
@@ -1854,22 +1854,17 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		const auto lowLimit = static_cast<uint32_t>(pmon.getLowLimit());
 		const auto highLimit = static_cast<uint32_t>(pmon.getHighLimit());
 
-		bool aboveHighLimit = false;
-		size_t transitionsAboveHighLimit = 0;
 		for (size_t transition = 0; transition < numberOfTransitions; transition++) {
-			aboveHighLimit = not aboveHighLimit;
+			const bool aboveHighLimit = transition % 2 == 0;
 			param->setValue(aboveHighLimit ? highLimit + 1 : lowLimit);
 			pmon.performCheck();
 			CHECK(pmon.getCheckingStatus() == (aboveHighLimit ? PMON::AboveHighLimit : PMON::WithinLimits));
-			if (aboveHighLimit) {
-				transitionsAboveHighLimit++;
-			}
 		}
 
 		CHECK(pmon.getCheckTransitions().size() == CheckTransitionListSize);
 		CHECK(static_cast<size_t>(ServiceTests::countThrownErrors(ErrorHandler::PMONCheckTransitionsFull)) ==
 		      numberOfTransitions - CheckTransitionListSize);
-		CHECK(ServiceTests::count() == transitionsAboveHighLimit);
+		CHECK(ServiceTests::count() == numberOfTransitions / 2);
 
 		ServiceTests::reset();
 		Services.reset();

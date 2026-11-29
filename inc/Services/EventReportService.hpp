@@ -28,13 +28,13 @@ private:
     static constexpr uint16_t NumberOfEvents = 6;
 
     /**
-     * A bitset with one slot per event definition, indexed by the raw event definition ID. IDs start at 1,
-     * so it holds one extra slot.
+     * One bit per event definition, indexed by the raw event definition ID. IDs start at 1, so slot 0 is
+     * unused and stays clear.
      */
     using EventStates = etl::bitset<NumberOfEvents + 1>;
 
     /**
-     * Report generation state per event definition. Slot 0 is unused and stays clear.
+     * Report generation state per event definition.
      */
     EventStates enabledEvents;
     static constexpr uint16_t LastElementID = std::numeric_limits<uint16_t>::max();
