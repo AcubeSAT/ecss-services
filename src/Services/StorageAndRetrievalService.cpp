@@ -212,7 +212,7 @@ void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetS
 		}
 		packetStore.storedTelemetryPackets.pop_front();
 	}
-	packetStore.storedTelemetryPackets.push_back({timestamp, message});
+	packetStore.storedTelemetryPackets.emplace_back(timestamp, message);
 }
 
 void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::DefaultCUC timestamp) {
