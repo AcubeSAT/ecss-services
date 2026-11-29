@@ -325,7 +325,7 @@ void FileManagementService::suspendFileCopyOperations(Message& message) {
             ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdNotFound);
             continue;
         }
-    	operation->updateOperationStateIfMatchesPath<FileCopyOperation::State::IN_PROGRESS, FileCopyOperation::State::ON_HOLD>(ObjectPath(""));
+    	operation->setState(FileCopyOperation::State::ON_HOLD);
     }
 }
 
@@ -341,7 +341,7 @@ void FileManagementService::resumeFileCopyOperations(Message& message) {
             ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdNotFound);
             continue;
         }
-    	operation->updateOperationStateIfMatchesPath<FileCopyOperation::State::ON_HOLD, FileCopyOperation::State::IN_PROGRESS>(ObjectPath(""));
+    	operation->updateOperationStateIfMatchesPath<FileCopyOperation::State::ON_HOLD, FileCopyOperation::State::PENDING>(ObjectPath(""));
     }
 }
 
@@ -361,7 +361,7 @@ void FileManagementService::abortFileCopyOperations(Message& message) {
         	ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::InvalidStateTransition);
         	continue;
         }
-        removeFileCopyOperation(operationId);
+        notifyOperationFailure(operationId, Filesystem::FileCopyError::Aborted);
     }
 }
 
@@ -371,7 +371,9 @@ void FileManagementService::suspendFileCopyOperationsInPath(Message& message) {
 	}
 	const auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
     for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-    	fileCopyOperations[i].updateOperationStateIfMatchesPath<FileCopyOperation::State::IN_PROGRESS, FileCopyOperation::State::ON_HOLD>(repositoryPath);
+    	if (fileCopyOperations[i].involvesRepositoryPath(repositoryPath)) {
+    		fileCopyOperations[i].setState(FileCopyOperation::State::ON_HOLD);
+    	}
     }
 }
 
@@ -381,7 +383,7 @@ void FileManagementService::resumeFileCopyOperationsInPath(Message& message) {
 	}
 	const auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
     for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-    	fileCopyOperations[i].updateOperationStateIfMatchesPath<FileCopyOperation::State::ON_HOLD, FileCopyOperation::State::IN_PROGRESS>(repositoryPath);
+    	fileCopyOperations[i].updateOperationStateIfMatchesPath<FileCopyOperation::State::ON_HOLD, FileCopyOperation::State::PENDING>(repositoryPath);
     }
 }
 
@@ -401,7 +403,7 @@ void FileManagementService::abortFileCopyOperationsInPath(Message& message) {
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::InvalidStateTransition);
 				continue;
 			}
-			removeFileCopyOperation(operationId);
+			notifyOperationFailure(operationId, Filesystem::FileCopyError::Aborted);
 		}
 	}
 
@@ -477,7 +479,7 @@ bool FileManagementService::validateFileCopyOperationRegistration(
         return false;
     }
 
-    if (Filesystem::FileLockStatus::Locked == Filesystem::getFileLockStatus(sourceFullPath)) {
+    if (operationType == FileCopyOperation::Type::MOVE && Filesystem::FileLockStatus::Locked == Filesystem::getFileLockStatus(sourceFullPath)) {
         ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::FileCopyOperationRequestedOnLockedFile);
         return false;
     }
@@ -588,7 +590,7 @@ void FileManagementService::execute(Message& message) {
 
 FileManagementService::FileCopyOperation* FileManagementService::findFileCopyOperation(const uint16_t operationId) {
 	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-	    if (fileCopyOperations[i].operationId == operationId) {
+	    if (fileCopyOperations[i].state != FileCopyOperation::State::IDLE && fileCopyOperations[i].operationId == operationId) {
 	        return &fileCopyOperations[i];
 	    }
 	}
@@ -638,7 +640,7 @@ bool FileManagementService::setOperationState(const uint16_t operationId, const 
 
 FileManagementService::FileCopyOperation::SuspensionStatus FileManagementService::getOperationSuspensionStatus(const uint16_t operationId) const {
 	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].operationId == operationId) {
+		if (fileCopyOperations[i].state != FileCopyOperation::State::IDLE && fileCopyOperations[i].operationId == operationId) {
 			if (fileCopyOperations[i].state == FileCopyOperation::State::ON_HOLD) {
 				return FileCopyOperation::SuspensionStatus::SUSPENDED;
 			}
@@ -652,6 +654,9 @@ etl::expected<void, FileManagementService::FileCopyOperation::OperationProgressU
                                                     const uint32_t bytesTransferred,
                                                     const uint32_t totalBytes) {
 	if (FileCopyOperation* operation = findFileCopyOperation(operationId); operation != nullptr) {
+        if (operation->state == FileCopyOperation::State::PENDING) {
+        	operation->setState(FileCopyOperation::State::IN_PROGRESS);
+        }
         operation->bytesTransferred = bytesTransferred;
         operation->totalBytes = totalBytes;
         if (bytesTransferred >= totalBytes && totalBytes > 0) {
@@ -660,6 +665,7 @@ etl::expected<void, FileManagementService::FileCopyOperation::OperationProgressU
         	}
         	return etl::unexpected(FileCopyOperation::OperationProgressUpdateError::INVALID_OPERATION_STATE_TRANSITION);
         }
+        return {};
     }
 	return etl::unexpected(FileCopyOperation::OperationProgressUpdateError::FILE_COPY_OPERATION_NOT_FOUND);
 }
@@ -700,6 +706,9 @@ void FileManagementService::notifyOperationFailure(const uint16_t operationId, c
     		break;
     	case Filesystem::FileCopyError::FailedToUpdateOperationState:
     		error = ErrorHandler::ExecutionCompletionErrorType::FailedToUpdateOperationState;
+    		break;
+    	case Filesystem::FileCopyError::Aborted:
+    		error = ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted;
     		break;
         default:
             error = ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError;

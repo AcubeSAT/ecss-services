@@ -90,6 +90,7 @@ namespace Filesystem {
 		FileCopyOperationNotFound = 5,
 		FailedToUpdateOperationState = 6,
 		FailedToDeleteMovedFile = 7,
+		Aborted = 8,
 		UnknownError = 255
 	};
 
@@ -111,17 +112,6 @@ namespace Filesystem {
 
 	enum class FileSystemInitializationError : uint8_t {
 		FileSystemListIsFull = 0
-	};
-
-	struct PersistedOperationState {
-		uint16_t operationId{};
-		uint8_t state{};
-		uint8_t type{};
-		ObjectPath sourcePath;
-		ObjectPath targetPath;
-		uint32_t bytesTransferred{};
-		uint32_t totalBytes{};
-		uint32_t startTime{};
 	};
 
 	/**
@@ -228,18 +218,9 @@ namespace Filesystem {
 	bool copyOperationInvolvesLocalPath(const Path& source, const Path& destination);
 
 	/**
-	 * Starts a thread that runs copy/move operations, emulating FreeRTOS task execution. Used for testing.
+	 * Runs the copy and move operations that copyFile() and moveFile() queued, in the place of the FreeRTOS task
+	 * that transfers files. Suspended operations stay queued. Used for testing.
 	 */
-	void initializeFileCopyTask();
-
-	/**
-	 * Stops the thread that runs copy/move operations, emulating FreeRTOS task execution. Used for testing.
-	 */
-	void shutdownFileCopyTask();
-
-	/**
-	 * Called by the Filesystem internally, on initialization, to restore all persisted file copy/move operations.
-	 */
-	void restorePersistedOperations();
+	void runFileCopyTask();
 
 } // namespace Filesystem

@@ -71,11 +71,14 @@ public:
 
 	struct FileCopyOperation {
 
+		/**
+		 * PENDING and IN_PROGRESS have the operation status values of ECSS Table 8-27, which TM[23,23] reports.
+		 */
 		enum class State : uint8_t {
-			IDLE = 0,
-			PENDING = 1,
-			IN_PROGRESS = 2,
-			ON_HOLD = 3,
+			PENDING = 0,
+			IN_PROGRESS = 1,
+			ON_HOLD = 2,
+			IDLE = 3,
 			COMPLETED = 4,
 			FAILED = 5
 		};
@@ -188,11 +191,11 @@ public:
 		static bool isValidStateTransition(const State from, const State to) {
 			switch (from) {
 				case State::PENDING:
-					return to == State::IN_PROGRESS || to == State::FAILED;
+					return to == State::IN_PROGRESS || to == State::ON_HOLD || to == State::FAILED;
 				case State::IN_PROGRESS:
 					return to == State::ON_HOLD || to == State::COMPLETED || to == State::FAILED;
 				case State::ON_HOLD:
-					return to == State::IN_PROGRESS || to == State::FAILED;
+					return to == State::PENDING || to == State::FAILED;
 				default:
 					return false;
 			}
@@ -277,7 +280,8 @@ public:
 	 * @brief Update progress information for a file copy operation.
 	 *
 	 * Updates the number of bytes transferred and the total number of bytes for the specified operation, and marks
-	 * the operation as COMPLETED when the transfer has finished.
+	 * the operation as COMPLETED when the transfer has finished. A PENDING operation, such as a resumed one, moves
+	 * to IN_PROGRESS.
 	 * If an operation with the given identifier exists, its progress fields (bytesTransferred and totalBytes) are updated.
 	 * When @p totalBytes is greater than zero and @p bytesTransferred is greater than or equal to @p totalBytes,
 	 * the operation state is set to FileCopyOperation::State::COMPLETED.
@@ -421,7 +425,7 @@ public:
 	 * TC[23,16] Suspend file copy operations.
 	 *
 	 * Reads a list of file copy operation identifiers from the telecommand and, for each one that exists, attempts to
-	 * transition the operation state from IN_PROGRESS to ON_HOLD.
+	 * transition the operation state from PENDING or IN_PROGRESS to ON_HOLD.
 	 * If an operation ID cannot be found, an execution-start error is reported for that ID, while processing of the
 	 * remaining IDs continues.
 	 */
@@ -431,7 +435,7 @@ public:
 	 * TC[23,17] Resume file copy operations.
 	 *
 	 * Reads a list of file copy operation identifiers from the telecommand and, for each one that exists, attempts to
-	 * transition the operation state from ON_HOLD back to IN_PROGRESS.
+	 * transition the operation state from ON_HOLD back to PENDING, until the file transfer handler continues it.
 	 * If an operation ID cannot be found, an execution-start error is reported for that ID, while processing of the
 	 * remaining IDs continues.
 	 */
@@ -442,6 +446,7 @@ public:
 	 *
 	 * Reads a list of file copy operation identifiers from the telecommand and, for each one that exists, attempts
 	 * to transition the operation state to FAILED and remove the corresponding operation from the internal registry.
+	 * Each aborted operation gets a failed completion of execution report for its copy or move request.
 	 * If an invalid state transition is detected for an operation, or the operation ID is not found, an execution-start
 	 * error is reported; processing then continues with the remaining IDs.
 	 */
@@ -451,7 +456,7 @@ public:
 	 * TC[23,19] Suspend all file copy operations involving a repository path.
 	 *
 	 * Reads a repository path from the telecommand and scans all registered file copy operations, transitioning any
-	 * operation that is IN_PROGRESS and involves this repository path into the ON_HOLD state.
+	 * operation that is PENDING or IN_PROGRESS and involves this repository path into the ON_HOLD state.
 	 */
 	void suspendFileCopyOperationsInPath(Message& message);
 
@@ -459,7 +464,7 @@ public:
 	 * TC[23,20] Resume all file copy operations involving a repository path.
 	 *
 	 * Reads a repository path from the telecommand and scans all registered file copy operations, transitioning any
-	 * operation that is ON_HOLD and involves this repository path back into the IN_PROGRESS state.
+	 * operation that is ON_HOLD and involves this repository path back into the PENDING state.
 	 */
 	void resumeFileCopyOperationsInPath(Message& message);
 
@@ -468,6 +473,7 @@ public:
 	 *
 	 * Reads a repository path from the telecommand and scans all registered file copy operations, attempting to:
 	 * - Mark each active operation involving the repository path as FAILED.
+	 * - Report a failed completion of execution for its copy or move request.
 	 * - Remove the corresponding operation from the internal registry.
 	 * If no active operations involving the given path are found, an execution-start error is reported to indicate
 	 * that there were no file copy operations to abort.
@@ -488,8 +494,23 @@ public:
 	 *
 	 * Generates and queues a telemetry packet summarizing the current status of active file copy operations, to be sent
 	 * periodically or on demand depending on the configured reporting policy.
+	 * The platform calls it every getFileCopyReportingIntervalMs() while getPeriodicFileCopyReportingStatus() is true.
 	 */
 	void generateFileCopyStatusReport();
+
+	/**
+	 * Returns whether TC[23,22] enabled the periodic reporting of the file copy status.
+	 */
+	bool getPeriodicFileCopyReportingStatus() const {
+		return periodicFileCopyReportingEnabled;
+	}
+
+	/**
+	 * Returns the interval of the periodic file copy status reports, in milliseconds.
+	 */
+	uint16_t getFileCopyReportingIntervalMs() const {
+		return fileCopyReportingIntervalMs;
+	}
 
 	/**
 	 * TC[23,24] Disable the periodic reporting of the file copy status.

@@ -1,12 +1,8 @@
 #include "Helpers/Filesystem.hpp"
 #include <filesystem>
 #include <fstream>
-#include <system_error>
-#include <thread>
-#include <mutex>
-#include <condition_variable>
 #include <queue>
-#include <atomic>
+#include <system_error>
 
 #include "Helpers/FileSystemRegistry.hpp"
 #include "Helpers/FilepathValidators.hpp"
@@ -19,50 +15,14 @@
  * (Un)locking is implemented by setting the _write_ permission on a file.
  */
 namespace Filesystem {
-	struct QueuedOperation;
 	namespace fs = std::filesystem;
 
 	static constexpr size_t ChunkSize = 1024;
-	static constexpr size_t DelayMs = 3;
 
 	/**
-	 * Queue of pending file copy/move operations consumed by the background worker thread.
-	 * Protected by queueMutex and signaled via queueCondition.
-	*/
-	static std::queue<QueuedOperation> operationQueue;
-
-	/**
-	 * Mutex guarding access to operationQueue and associated shared state used by the background file copy task.
+	 * The IDs of the copy and move operations that runFileCopyTask() has yet to run.
 	 */
-	static std::mutex queueMutex;
-
-	/**
-	 * Condition variable used to wake the background worker when new operations are available or when shutdown is requested.
-	*/
-	static std::condition_variable queueCondition;
-
-	/**
-	 * Flag indicating whether the background copy task should keep running;
-	 * set to false in order to trigger a clean shutdown of the worker loop.
-	*/
-	static std::atomic<bool> taskRunning{false};
-
-	/**
-	 * Background thread that processes queued file operations using fileCopyTaskFunction.
-	 * Started and joined by initialize/shutdown helpers.
-	*/
-	static std::thread backgroundTask;
-
-	struct QueuedOperation {
-		enum class Type {
-			COPY,
-			MOVE
-		};
-		Type type{};
-		uint16_t operationId{};
-		ObjectPath sourcePath;
-		ObjectPath targetPath;
-	};
+	static std::queue<uint16_t> queuedOperations;
 
 	etl::optional<FileCreationError> createFile(const Path& path) {
 		if (getNodeType(path)) {
@@ -168,22 +128,12 @@ namespace Filesystem {
 	}
 
 	void copyFile(const uint16_t operationId) {
-        {
-            std::lock_guard lock(queueMutex);
-			const auto operation = Services.fileManagement.findFileCopyOperation(operationId);
-            operationQueue.push({QueuedOperation::Type::COPY, operationId, operation->sourcePath, operation->targetPath});
-        }
-        queueCondition.notify_one();
+		queuedOperations.push(operationId);
 	}
 
-    void moveFile(const uint16_t operationId) {
-        {
-            std::lock_guard lock(queueMutex);
-        	const auto operation = Services.fileManagement.findFileCopyOperation(operationId);
-            operationQueue.push({QueuedOperation::Type::MOVE, operationId, operation->sourcePath, operation->targetPath});
-        }
-        queueCondition.notify_one();
-    }
+	void moveFile(const uint16_t operationId) {
+		queuedOperations.push(operationId);
+	}
 
 	etl::expected<Attributes, FileAttributeError> getFileAttributes(const Path& path) {
 		Attributes attributes{};
@@ -257,12 +207,12 @@ namespace Filesystem {
 			return;
 		}
 	    std::ifstream sourceStream(source, std::ios::binary);
-	    std::ofstream destinationStream(destination, std::ios::binary);
 	    if (!sourceStream.is_open()) {
     		Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
 	        Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::ReadFailure);
 	        return;
 	    }
+	    std::ofstream destinationStream(destination, std::ios::binary);
 	    if (!destinationStream.is_open()) {
     		Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
 	        Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
@@ -273,15 +223,6 @@ namespace Filesystem {
 	    size_t transferred = 0;
 	    while (sourceStream.read(buffer, ChunkSize) || sourceStream.gcount() > 0) {
 	        std::streamsize bytesRead = sourceStream.gcount();
-			if (FileManagementService::FileCopyOperation::SuspensionStatus status = Services.fileManagement.getOperationSuspensionStatus(operationId);
-				FileManagementService::FileCopyOperation::SuspensionStatus::NOT_FOUND == status) {
-	    		Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
-	    		Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::FileCopyOperationNotFound);
-	    	}
-	        while (FileManagementService::FileCopyOperation::SuspensionStatus::SUSPENDED ==
-	        	Services.fileManagement.getOperationSuspensionStatus(operationId)) {
-	            std::this_thread::sleep_for(std::chrono::milliseconds(DelayMs));
-	        }
 	        destinationStream.write(buffer, bytesRead);
 	        if (!destinationStream) {
 	            sourceStream.close();
@@ -306,7 +247,6 @@ namespace Filesystem {
 				}
 				return;
 			}
-	        std::this_thread::sleep_for(std::chrono::milliseconds(DelayMs));
 	    }
 		if constexpr (IsMove) {
 			if (!fs::remove(source)) {
@@ -320,33 +260,30 @@ namespace Filesystem {
 	    Services.fileManagement.notifyOperationSuccess(operationId);
 	}
 
-    void fileCopyTaskFunction() {
-        while (taskRunning) {
-            std::unique_lock lock(queueMutex);
-            queueCondition.wait(lock, [] {
-                return !operationQueue.empty() || !taskRunning;
-            });
-            if (!taskRunning) {
-            	break;
-            }
-            while (!operationQueue.empty()) {
-                auto [type, operationId, sourcePath, targetPath] = operationQueue.front();
-                operationQueue.pop();
-                lock.unlock();
-                try {
-                    if (type == QueuedOperation::Type::COPY) {
-                        performChunkedCopy<false>(operationId, sourcePath.data(), targetPath.data());
-                    } else {
-                    	performChunkedCopy<true>(operationId, sourcePath.data(), targetPath.data());
-                    }
-                } catch (const std::exception&) {
-                	Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
-                	Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::UnknownError);
-                }
-                lock.lock();
-            }
-        }
-    }
+	void runFileCopyTask() {
+		for (auto remaining = queuedOperations.size(); remaining > 0; remaining--) {
+			const uint16_t operationId = queuedOperations.front();
+			queuedOperations.pop();
+			const auto* operation = Services.fileManagement.findFileCopyOperation(operationId);
+			if (operation == nullptr) {
+				continue;
+			}
+			if (operation->state == FileManagementService::FileCopyOperation::State::ON_HOLD) {
+				queuedOperations.push(operationId);
+				continue;
+			}
+			try {
+				if (operation->type == FileManagementService::FileCopyOperation::Type::COPY) {
+					performChunkedCopy<false>(operationId, operation->sourcePath.data(), operation->targetPath.data());
+				} else {
+					performChunkedCopy<true>(operationId, operation->sourcePath.data(), operation->targetPath.data());
+				}
+			} catch (const std::exception&) {
+				Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
+				Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::UnknownError);
+			}
+		}
+	}
 
 	etl::expected<void, FileSystemInitializationError> initializeFileSystems() {
 		using Filesystem::FileSystemDescriptor;
@@ -370,22 +307,4 @@ namespace Filesystem {
 		return{};
 	}
 
-    void initializeFileCopyTask() {
-		if (taskRunning) {
-			return;
-		}
-		taskRunning = true;
-		backgroundTask = std::thread(fileCopyTaskFunction);
-    }
-
-    void shutdownFileCopyTask() {
-        {
-            std::lock_guard lock(queueMutex);
-            taskRunning = false;
-        }
-        queueCondition.notify_one();
-        if (backgroundTask.joinable()) {
-            backgroundTask.join();
-        }
-    }
 } // namespace Filesystem
