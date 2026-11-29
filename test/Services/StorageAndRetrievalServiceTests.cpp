@@ -136,8 +136,7 @@ void padWithZeros(etl::array<PacketStoreId, 4>& packetStoreIds) {
 
 void addTelemetryPacketsInPacketStores() {
 	auto packetStoreIds = validPacketStoreIds();
-	Message msg(StorageAndRetrievalService::ServiceType,
-	            StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
+	const Message msg;
 
 	for (auto& timestamp: timestamps1) {
 		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storedTelemetryPackets.push_back({timestamp, msg});
@@ -154,9 +153,9 @@ void addTelemetryPacketsInPacketStores() {
 }
 
 void selectReportInPacketStore(const Message& report, const PacketStoreId& packetStoreId) {
-	ApplicationProcessConfiguration configuration;
-	configuration.checkAndAddReport(report, report.applicationId, report.serviceType, report.messageType);
-	storageAndRetrieval.packetSelection.packetStoreAppProcessConfig.insert({packetStoreId, configuration});
+	storageAndRetrieval.packetSelection.packetStoreAppProcessConfig[packetStoreId]
+	    .definitions[std::make_pair(report.applicationId, report.serviceType)]
+	    .push_back(report.messageType);
 }
 
 void resetPacketStores() {
@@ -301,9 +300,9 @@ TEST_CASE("Storing telemetry in the packet stores that select it") {
 	const Message report(StorageAndRetrievalService::ServiceType,
 	                     StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
 	auto& firstStore = storageAndRetrieval.getPacketStore(packetStoreIds[firstStoreIndex]);
+	selectReportInPacketStore(report, packetStoreIds[firstStoreIndex]);
 
 	SECTION("Every enabled packet store that selects the report stores it") {
-		selectReportInPacketStore(report, packetStoreIds[firstStoreIndex]);
 		selectReportInPacketStore(report, packetStoreIds[secondStoreIndex]);
 		storageAndRetrieval.storeTelemetry(report, Time::DefaultCUC(packetTime));
 
@@ -318,7 +317,6 @@ TEST_CASE("Storing telemetry in the packet stores that select it") {
 	}
 
 	SECTION("A disabled packet store doesn't store the report") {
-		selectReportInPacketStore(report, packetStoreIds[firstStoreIndex]);
 		firstStore.storageEnabled = false;
 		storageAndRetrieval.storeTelemetry(report, Time::DefaultCUC(packetTime));
 
@@ -331,7 +329,6 @@ TEST_CASE("Storing telemetry in the packet stores that select it") {
 	SECTION("A packet store doesn't store a report that its configuration doesn't select") {
 		const Message otherReport(StorageAndRetrievalService::ServiceType,
 		                          StorageAndRetrievalService::MessageType::PacketStoresStatusReport, Message::TM, ApplicationId);
-		selectReportInPacketStore(report, packetStoreIds[firstStoreIndex]);
 		storageAndRetrieval.storeTelemetry(otherReport, Time::DefaultCUC(packetTime));
 
 		CHECK(firstStore.storedTelemetryPackets.empty());
