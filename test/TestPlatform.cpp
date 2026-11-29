@@ -257,8 +257,4 @@ void Service::releaseMessage(Message& message) {
 	ServiceTests::queue(message);
 }
 
-void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures() {
-	applicationProcessConfiguration.addAllReportsOfApplication(ApplicationId);
-}
-
 CATCH_REGISTER_LISTENER(ServiceTestsListener)

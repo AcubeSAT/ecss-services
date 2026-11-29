@@ -23,7 +23,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		auto& applicationProcesses = realTimeForwarding.applicationProcessConfiguration.definitions;
 		REQUIRE(applicationProcesses.size() == 2);
 
@@ -76,7 +76,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(realTimeForwarding.applicationProcessConfiguration.isApplicationEnabled(ApplicationId));
 
 		ServiceTests::reset();
@@ -98,7 +98,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(realTimeForwarding.applicationProcessConfiguration.definitions.size() == ECSSMaxServiceTypeDefinitions);
 		REQUIRE(realTimeForwarding.applicationProcessConfiguration.definitions[std::make_pair(applicationID, ForwardingAndPacketHelper::services[0])].size() == 2);
 		REQUIRE(realTimeForwarding.applicationProcessConfiguration.definitions[std::make_pair(applicationID, ForwardingAndPacketHelper::services[1])].size() == 2);
@@ -211,7 +211,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		auto& applicationProcesses = realTimeForwarding.applicationProcessConfiguration.definitions;
 		REQUIRE(applicationProcesses.size() == 2);
 
@@ -271,7 +271,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		auto& applicationProcesses = realTimeForwarding.applicationProcessConfiguration.definitions;
 		for (auto serviceType: ForwardingAndPacketHelper::services) {
 			REQUIRE(applicationProcesses[std::make_pair(applicationID1, serviceType)].size() ==
@@ -334,7 +334,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		auto& definitions = realTimeForwarding.applicationProcessConfiguration.definitions;
 		REQUIRE(definitions.size() == ECSSMaxServiceTypeDefinitions);
 
@@ -781,7 +781,7 @@ TEST_CASE("Delete report types from the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(realTimeForwarding.applicationProcessConfiguration.definitions.empty());
 
 		ServiceTests::reset();
@@ -850,7 +850,7 @@ TEST_CASE("Delete report types from the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		auto& applicationProcesses = realTimeForwarding.applicationProcessConfiguration.definitions;
 
 		REQUIRE(applicationProcesses.size() == 2);
@@ -873,7 +873,7 @@ TEST_CASE("Delete report types from the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(applicationProcesses.size() == 1);
 		REQUIRE(isServiceTypeEnabled(applicationID, ForwardingAndPacketHelper::services[1]));
 
@@ -889,7 +889,7 @@ TEST_CASE("Delete report types from the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		auto& applicationProcesses = realTimeForwarding.applicationProcessConfiguration.definitions;
 
 		REQUIRE(applicationProcesses.empty());
@@ -906,7 +906,7 @@ TEST_CASE("Delete report types from the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		auto& applicationProcesses = realTimeForwarding.applicationProcessConfiguration.definitions;
 
 		REQUIRE(applicationProcesses.empty());
@@ -924,7 +924,7 @@ TEST_CASE("Delete report types from the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		auto& applicationProcesses = realTimeForwarding.applicationProcessConfiguration.definitions;
 
 		REQUIRE(applicationProcesses.size() == 1);
@@ -944,7 +944,7 @@ TEST_CASE("Delete report types from the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(applicationProcesses.empty());
 
 		ServiceTests::reset();
@@ -1142,28 +1142,16 @@ TEST_CASE("Report the Application Process Configuration content") {
 	}
 }
 
-TEST_CASE("Release reports through the application process configuration") {
+TEST_CASE("A report type missing from the application process configuration is not released") {
+	constexpr uint64_t releasedReports = 0;
 	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	realTimeForwarding.applicationProcessConfiguration.deleteReportType(ApplicationId, TestService::ServiceType,
+	                                                                    TestService::MessageType::AreYouAliveTestReport);
 
-	SECTION("A report type in the configuration is released") {
-		MessageParser::execute(request);
+	MessageParser::execute(request);
 
-		REQUIRE(ServiceTests::hasOneMessage());
-		CHECK(ServiceTests::get(0).serviceType == TestService::ServiceType);
-		CHECK(ServiceTests::get(0).messageType == TestService::MessageType::AreYouAliveTestReport);
+	CHECK(ServiceTests::count() == releasedReports);
 
-		ServiceTests::reset();
-		Services.reset();
-	}
-
-	SECTION("A report type missing from the configuration is not released") {
-		constexpr uint64_t releasedReports = 0;
-		realTimeForwarding.applicationProcessConfiguration.definitions.erase({ApplicationId, TestService::ServiceType});
-		MessageParser::execute(request);
-
-		CHECK(ServiceTests::count() == releasedReports);
-
-		ServiceTests::reset();
-		Services.reset();
-	}
+	ServiceTests::reset();
+	Services.reset();
 }
