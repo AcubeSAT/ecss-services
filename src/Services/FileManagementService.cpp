@@ -675,7 +675,9 @@ void FileManagementService::notifyOperationSuccess(const uint16_t operationId) {
 	if (operation == nullptr) {
 		return;
 	}
+#ifdef SERVICE_REQUESTVERIFICATION
 	Services.requestVerification.successCompletionExecutionVerification(operation->requestMessage);
+#endif
 	removeFileCopyOperation(operationId);
 }
 

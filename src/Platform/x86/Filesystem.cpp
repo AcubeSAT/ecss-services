@@ -290,17 +290,11 @@ namespace Filesystem {
 		using Filesystem::FileSystemRole;
 		using Filesystem::FileSystemKind;
 
-		if (!registerFileSystem(FileSystemDescriptor{
-			.prefix = Path("st23"),
-			.role   = FileSystemRole::SourceAndDestination,
-			.kind   = FileSystemKind::OnboardLocal})) {
+		if (!registerFileSystem(FileSystemDescriptor{Path("st23"), FileSystemRole::SourceAndDestination, FileSystemKind::OnboardLocal})) {
 			return etl::unexpected(FileSystemInitializationError::FileSystemListIsFull);
 		}
 
-		if (!registerFileSystem(FileSystemDescriptor{
-			.prefix = Path("remote"),
-			.role   = FileSystemRole::SourceAndDestination,
-			.kind   = FileSystemKind::GroundRemote})) {
+		if (!registerFileSystem(FileSystemDescriptor{Path("remote"), FileSystemRole::SourceAndDestination, FileSystemKind::GroundRemote})) {
 			return etl::unexpected(FileSystemInitializationError::FileSystemListIsFull);
 		}
 
