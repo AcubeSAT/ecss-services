@@ -765,6 +765,24 @@ TEST_CASE("Changing the open retrieval start-time-tag") {
 		Services.reset();
 	}
 
+	SECTION("Start time tag in the future") {
+		constexpr auto timeAhead = std::chrono::seconds(1);
+		constexpr uint64_t rejectedRequests = 1;
+		initializePacketStores();
+		const auto packetStoreIds = validPacketStoreIds();
+		const PacketStoreId& packetStoreId = packetStoreIds[0];
+
+		executeForPacketStore(StorageAndRetrievalService::MessageType::ChangeOpenRetrievalStartingTime,
+		                      TimeGetter::getCurrentTimeDefaultCUC() + timeAhead, packetStoreId);
+
+		CHECK(ServiceTests::count() == rejectedRequests);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::NewStartTimeTagIsInTheFuture) == rejectedRequests);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStartTimeTag == Time::DefaultCUC());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
 	SECTION("Failed change of the start-time-tag") {
 		initializePacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
