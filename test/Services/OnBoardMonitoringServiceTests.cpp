@@ -1223,7 +1223,6 @@ void disableParameterMonitoringFunction() {
 TEST_CASE("Check All Behavior") {
     SECTION("monitoringDefinition1 and 2 enabled") {
         initialiseParameterMonitoringDefinitions();
-        enableParameterMonitoringFunction();
         auto& pmon1 = onBoardMonitoringService.getPMONDefinition(0).get();
     	auto& pmonExpected = static_cast<PMONExpectedValueCheck&>(pmon1);
         auto& pmon2 = onBoardMonitoringService.getPMONDefinition(1).get();
@@ -1257,7 +1256,6 @@ TEST_CASE("Check All Behavior") {
 
 	SECTION("Monitoring definitions initially disabled, then enabled") {
     	initialiseParameterMonitoringDefinitions();
-    	enableParameterMonitoringFunction();
     	auto& pmon1 = onBoardMonitoringService.getPMONDefinition(0).get();
     	auto& pmonExpected = static_cast<PMONExpectedValueCheck&>(pmon1);
     	auto& pmon2 = onBoardMonitoringService.getPMONDefinition(1).get();
@@ -1291,7 +1289,6 @@ TEST_CASE("Check All Behavior") {
 
 	SECTION("Multiple consecutive calls to checkAll") {
     	initialiseParameterMonitoringDefinitions();
-    	enableParameterMonitoringFunction();
     	auto& pmon1 = onBoardMonitoringService.getPMONDefinition(0).get();
     	auto& pmonExpected = static_cast<PMONExpectedValueCheck&>(pmon1);
 
@@ -1342,13 +1339,6 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
                        OnBoardMonitoringService::DisableParameterMonitoringFunctions, 
                        Message::TC, 
                        0);
-        
-        // First enable it
-        onBoardMonitoringService.enableParameterMonitoringFunction(Message(
-            OnBoardMonitoringService::ServiceType,
-            OnBoardMonitoringService::EnableParameterMonitoringFunctions,
-            Message::TC,
-            0));
         
         REQUIRE(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
         
