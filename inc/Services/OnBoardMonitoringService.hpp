@@ -64,7 +64,7 @@ private:
 	/**
 	 * If true, parameter monitoring is enabled
 	 */
-	bool parameterMonitoringFunctionStatus = false;
+	bool parameterMonitoringFunctionStatus = true;
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 12;

@@ -362,7 +362,7 @@ void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const
 }
 
 void OnBoardMonitoringService::checkAll() const {
-	// As per 6.12.3.5.1e and 6.12.3.5.2e of ECSS-E-ST-70-41C, the parameter monitoring process only runs
+	// As per 6.12.3.6.3a of ECSS-E-ST-70-41C, the parameter monitoring process only runs
 	// while the parameter monitoring function is enabled.
 	if (not parameterMonitoringFunctionStatus) {
 		return;

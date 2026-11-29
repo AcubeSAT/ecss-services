@@ -1210,6 +1210,16 @@ void enableParameterMonitoringFunction() {
 	MessageParser::execute(enableFunctionRequest);
 }
 
+/**
+ * Disables the parameter monitoring function, so that checkAll performs no checks (see 6.12.3.5.2 of the standard)
+ */
+void disableParameterMonitoringFunction() {
+	Message disableFunctionRequest(OnBoardMonitoringService::ServiceType,
+	                               OnBoardMonitoringService::DisableParameterMonitoringFunctions, Message::TC,
+	                               ApplicationId);
+	MessageParser::execute(disableFunctionRequest);
+}
+
 TEST_CASE("Check All Behavior") {
     SECTION("monitoringDefinition1 and 2 enabled") {
         initialiseParameterMonitoringDefinitions();
@@ -1313,8 +1323,10 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
                        Message::TC, 
                        0);
         
-        // Ensure function starts disabled
-        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == false);
+        // Ensure function starts enabled
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
+        disableParameterMonitoringFunction();
+        REQUIRE(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == false);
         
         MessageParser::execute(request);
         
@@ -1355,6 +1367,7 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
                        Message::TC, 
                        0);
         
+        disableParameterMonitoringFunction();
         bool initialStatus = onBoardMonitoringService.getParameterMonitoringFunctionStatus();
         
         onBoardMonitoringService.enableParameterMonitoringFunction(request);
@@ -1395,7 +1408,8 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		pmonLimit.monitoringEnabled = true;
 		param.setValue(15); // Above the high limit of 9
 
-		// The parameter monitoring function is disabled by default, so no check is performed
+		// While the parameter monitoring function is disabled, no check is performed
+		disableParameterMonitoringFunction();
 		onBoardMonitoringService.checkAll();
 		CHECK(pmonLimit.getCheckingStatus() == PMON::Unchecked);
 
@@ -1405,9 +1419,7 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		CHECK(pmonLimit.getCheckingStatus() == PMON::AboveHighLimit);
 
 		// Disabling the function stops the monitoring process, so the checking status is not updated any more
-		Message disableFunctionRequest(OnBoardMonitoringService::ServiceType,
-		                               OnBoardMonitoringService::DisableParameterMonitoringFunctions, Message::TC, 0);
-		MessageParser::execute(disableFunctionRequest);
+		disableParameterMonitoringFunction();
 		param.setValue(5); // Back within the limits
 		onBoardMonitoringService.checkAll();
 		CHECK(pmonLimit.getCheckingStatus() == PMON::AboveHighLimit);
