@@ -1391,7 +1391,7 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = onBoardMonitoringService.getPMONDefinition(1).get();
 		auto& pmonLimit = static_cast<PMONLimitCheck&>(pmon);
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 		pmonLimit.monitoringEnabled = true;
 		param.setValue(15); // Above the high limit of 9
 
