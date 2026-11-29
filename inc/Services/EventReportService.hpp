@@ -29,7 +29,7 @@ private:
 
     /**
      * One bit per event definition, indexed by the raw event definition ID. IDs start at 1, so slot 0 is
-     * unused and stays clear.
+     * unused.
      */
     using EventStates = etl::bitset<NumberOfEvents + 1>;
 
@@ -54,10 +54,11 @@ private:
     etl::array<EventReportSeverity, NumberOfEvents> eventDefinitionSeverityArray = {};
 
     /**
-     * Counts the event definitions whose report generation is disabled.
+     * Counts the event definitions whose report generation is disabled, leaving out the unused slot 0.
      */
     uint16_t countDisabledEvents() const {
-        return static_cast<uint16_t>(NumberOfEvents - enabledEvents.count());
+        const size_t enabledEventDefinitions = enabledEvents.count() - (enabledEvents.test(0) ? 1 : 0);
+        return static_cast<uint16_t>(NumberOfEvents - enabledEventDefinitions);
     }
 public:
     inline static constexpr ServiceTypeNum ServiceType = 5;
@@ -102,7 +103,6 @@ public:
     EventReportService()
     {
         enabledEvents.set();
-        enabledEvents.reset(0);
         serviceType = ServiceType;
         initializeEventDefinitionSeverityArray();
     }

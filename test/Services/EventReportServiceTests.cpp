@@ -93,8 +93,8 @@ TEST_CASE("Enable Report Generation TC[5,5]", "[service][st05]") {
 }
 TEST_CASE("Disable All Event Report Generation") {
 	auto eventStates = eventReportService.getStateOfEvents();
-	for (size_t eventID = EventReportService::UnknownEvent; eventID < eventStates.size(); eventID++) {
-		CHECK(eventStates[eventID] == true);
+	for (size_t i = 0; i < eventStates.size(); i++) {
+		CHECK(eventStates[i] == true);
 	}
 	eventReportService.disableAllEvents();
 	eventStates = eventReportService.getStateOfEvents();
