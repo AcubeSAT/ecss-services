@@ -509,7 +509,7 @@ public:
 		 */
 		AttemptedAccessModificationOnDirectory = 11,
 		/**
-		 * A delete directory command was requested on a directory that contains a locked file
+		 * A rename directory command was requested on a directory that contains a locked file
 		 */
 		AttemptedRenameOnDirectoryThatContainsLockedFile = 12
 	};

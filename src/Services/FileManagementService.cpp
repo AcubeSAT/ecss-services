@@ -317,6 +317,12 @@ void FileManagementService::renameDirectory(Message& message) {
 		return;
 	}
 
+	if (auto directoryType = Filesystem::getNodeType(oldFullPath);
+	    not directoryType || directoryType.value() != Filesystem::NodeType::Directory) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
+		return;
+	}
+
 	if (auto result = Filesystem::renameDirectory(oldFullPath, newDirectoryName.data()); !result.has_value()) {
 		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
 		switch (result.error()) {

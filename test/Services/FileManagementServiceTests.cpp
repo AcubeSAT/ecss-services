@@ -597,7 +597,7 @@ TEST_CASE("Delete a directory TC[23,10]", "[service][st23]") {
 	fs::remove_all("st23");
 }
 
-TEST_CASE("Rename a directory TC[23,11], [service][st23]") {
+TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 	fs::create_directories("st23/directory_to_rename");
 
 	SECTION("Good scenario") {
@@ -626,7 +626,7 @@ TEST_CASE("Rename a directory TC[23,11], [service][st23]") {
 
 		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectDoesNotExist));
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
 	}
 
 	SECTION("Repository name has a wildcard") {
@@ -700,10 +700,31 @@ TEST_CASE("Rename a directory TC[23,11], [service][st23]") {
 		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectoryName";
 		message.appendOctetString(repo);
 		message.appendOctetString(directory);
+		message.appendOctetString(newDirectoryName);
 
 		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == 1);
 		CHECK(ServiceTests::thrownError(ErrorHandler::AttemptedRenameOnDirectoryThatContainsLockedFile));
+	}
+
+	SECTION("Old directory name leads to a file") {
+		constexpr int expectedErrors = 1;
+		std::ofstream fileToRename("st23/file_to_rename");
+		fileToRename << "data";
+		fileToRename.close();
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
+		String<ECSSTCRequestStringSize> repo = "st23";
+		String<ECSSTCRequestStringSize> directory = "file_to_rename";
+		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectory";
+		message.appendOctetString(repo);
+		message.appendOctetString(directory);
+		message.appendOctetString(newDirectoryName);
+
+		MessageParser::execute(message);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+		CHECK(fs::is_regular_file("st23/file_to_rename"));
+		CHECK_FALSE(fs::exists("st23/newDirectory"));
 	}
 
 	fs::remove_all("st23");
