@@ -59,7 +59,7 @@ namespace ForwardingAndPacketHelper {
 
 		for (uint8_t appIndex = 0; appIndex < numOfApplications; appIndex++) {
 			request.append <ApplicationProcessId>(applications2[appIndex]);
-			uint8_t numOfServicesPerApp = (appIndex == 0) ? std::size(redundantServices) : std::size(services);
+			auto numOfServicesPerApp = static_cast<uint8_t>((appIndex == 0) ? std::size(redundantServices) : std::size(services));
 			uint8_t* servicesToPick = (appIndex == 0) ? redundantServices : services;
 			request.appendUint8(numOfServicesPerApp);
 
@@ -104,7 +104,7 @@ namespace ForwardingAndPacketHelper {
 
 		for (uint8_t appIndex = 0; appIndex < numOfApplications; appIndex++) {
 			request.append <ApplicationProcessId>(applications2[appIndex]);
-			uint8_t numOfServicesPerApp = (appIndex == 0) ? std::size(redundantServices) : std::size(services);
+			auto numOfServicesPerApp = static_cast<uint8_t>((appIndex == 0) ? std::size(redundantServices) : std::size(services));
 			uint8_t* servicesToPick = (appIndex == 0) ? redundantServices : services;
 			request.appendUint8(numOfServicesPerApp);
 
