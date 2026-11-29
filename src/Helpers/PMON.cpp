@@ -33,16 +33,16 @@ void PMON::updateAfterCheck(const CheckingStatus newCheckingStatus) {
 	currentCheckingStatus = nextCheckingStatus;
 
 	#ifdef SERVICE_EVENTREPORT
-	// 6.12.3.6.3d(b) of ECSS-E-ST-70-41C: raise the event of the new checking status, if the definition has one.
-	const etl::optional<EventDefinitionId> event = getEventDefinitionForStatus(nextCheckingStatus);
-	if (event.has_value() && (event.value() != NoEventDefinitionId)) {
+	// 6.12.3.6.3d(b) of ECSS-E-ST-70-41C
+	const EventDefinitionId eventID = getEventDefinitionForStatus(nextCheckingStatus).value_or(NoEventDefinitionId);
+	if (eventID != NoEventDefinitionId) {
 		String<ECSSEventDataAuxiliaryMaxSize> eventData("ID ");
 		etl::to_string(monitoredParameterId, eventData, true);
 		eventData.append(" from ");
 		etl::to_string(static_cast<uint16_t>(transition.first), eventData, true);
 		eventData.append(" to ");
 		etl::to_string(static_cast<uint16_t>(transition.second), eventData, true);
-		Services.eventReport.raiseEvent(event.value(), eventData);
+		Services.eventReport.raiseEvent(eventID, eventData);
 	}
 	#endif
 }

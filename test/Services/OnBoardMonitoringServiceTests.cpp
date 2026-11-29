@@ -895,24 +895,25 @@ TEST_CASE("Limit Check Behavior") {
 	SECTION("Continuous Monitoring Within Limits") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
 
 		constexpr PMONRepetitionNumber repetitionNumber = 1;
-		constexpr uint32_t belowLowLimitValue = 1;
-		constexpr uint32_t aboveHighLimitValue = 10;
 		pmon.setRepetitionNumber(repetitionNumber);
+		const auto lowLimit = static_cast<uint32_t>(pmon.getLowLimit());
+		const auto highLimit = static_cast<uint32_t>(pmon.getHighLimit());
 
-		for (auto value = static_cast<uint32_t>(pmon.getLowLimit()); value <= static_cast<uint32_t>(pmon.getHighLimit()); ++value) {
-			param.setValue(value);
+		for (auto value = lowLimit; value <= highLimit; ++value) {
+			param->setValue(value);
 			pmon.performCheck();
 			CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
 		}
 
-		param.setValue(belowLowLimitValue);
+		param->setValue(lowLimit - 1);
 		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
 
-		param.setValue(aboveHighLimitValue);
+		param->setValue(highLimit + 1);
 		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
 
@@ -1713,14 +1714,13 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
 		REQUIRE(param != nullptr);
 
-		constexpr uint32_t aboveHighLimitValue = 15;
+		constexpr PMONRepetitionNumber repetitionNumber = 1;
 		pmon.setMonitoringEnabled(true);
+		pmon.setRepetitionNumber(repetitionNumber);
 		pmon.setAboveHighLimitEvent(PMON::NoEventDefinitionId);
-		param->setValue(aboveHighLimitValue);
+		param->setValue(static_cast<uint32_t>(pmon.getHighLimit()) + 1);
 
-		for (PMONRepetitionNumber check = 0; check < pmon.getRepetitionNumber(); check++) {
-			pmon.performCheck();
-		}
+		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
 
 		CHECK(ServiceTests::count() == 0);
@@ -1849,21 +1849,19 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		REQUIRE(param != nullptr);
 
 		constexpr PMONRepetitionNumber repetitionNumber = 1;
-		constexpr uint32_t withinLimitsValue = 5;
-		constexpr uint32_t belowLowLimitValue = 1;
-		constexpr uint32_t aboveHighLimitValue = 15;
-		pmon.setMonitoringEnabled(true);
 		pmon.setRepetitionNumber(repetitionNumber);
+		const auto lowLimit = static_cast<uint32_t>(pmon.getLowLimit());
+		const auto highLimit = static_cast<uint32_t>(pmon.getHighLimit());
 
 		bool withinLimits = true;
 		for (size_t transition = 0; transition < CheckTransitionListSize; transition++) {
-			param->setValue(withinLimits ? withinLimitsValue : belowLowLimitValue);
+			param->setValue(withinLimits ? lowLimit : lowLimit - 1);
 			pmon.performCheck();
 			withinLimits = not withinLimits;
 		}
 		REQUIRE(pmon.getCheckTransitions().size() == CheckTransitionListSize);
 
-		param->setValue(aboveHighLimitValue);
+		param->setValue(highLimit + 1);
 		pmon.performCheck();
 
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
