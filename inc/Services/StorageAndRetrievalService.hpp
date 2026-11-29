@@ -1,7 +1,5 @@
 #pragma once
 
-#include <etl/optional.h>
-
 #include "ECSS_Definitions.hpp"
 #include "ErrorHandler.hpp"
 #include "Helpers/PacketStore.hpp"
