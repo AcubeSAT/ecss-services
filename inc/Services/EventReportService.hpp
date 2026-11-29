@@ -187,6 +187,13 @@ public:
     }
 
     /**
+    * Disabled report generation for all events
+    */
+    inline void disableAllEvents() {
+        enabledEvents.reset();
+    }
+
+    /**
      * Validates the parameters for an event.
      * Ensures the event ID is within the allowable range and not 0.
      *
@@ -194,6 +201,13 @@ public:
      * @return True if parameters are valid, false otherwise.
      */
     static inline bool validateParameters(Event eventID);
+
+	/**
+	 * Validates that the id corresponds to a valid event
+	 * @param eventID
+	 * @return true if eventID is in the range of NumberOfEvents if else false
+	 */
+	static bool isValid(EventDefinitionId eventID);
 
 	/**
 	 * Checks if the number of events included in a TC is larger than the number of events in this service.
