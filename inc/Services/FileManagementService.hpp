@@ -61,6 +61,10 @@ public:
 		DisablePeriodicReportingOfFileCopy = 24
 	};
 
+	FileManagementService() {
+		serviceType = ServiceType;
+	}
+
 	/**
      * TC[23,1] Create a file at the provided repository path, give it the provided file name and file size
      * Checks done prior to creating a file:
