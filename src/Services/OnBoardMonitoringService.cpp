@@ -327,6 +327,13 @@ void OnBoardMonitoringService::enableParameterMonitoringFunction(const Message& 
 		return;
 	}
 	parameterMonitoringFunctionStatus = true;
+	for (auto& entry: parameterMonitoringList) {
+		auto& pmon = entry.second.get();
+		if (pmon.isMonitoringEnabled()) {
+			pmon.checkingStatus = PMON::Unchecked;
+			pmon.repetitionCounter = 0;
+		}
+	}
 }
 
 void OnBoardMonitoringService::disableParameterMonitoringFunction(const Message& message) {

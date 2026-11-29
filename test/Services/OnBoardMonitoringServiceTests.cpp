@@ -1427,6 +1427,33 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		ServiceTests::reset();
 		Services.reset();
 	}
+
+	SECTION("Enabling the function resets the enabled definitions") {
+		constexpr ParameterId enabledPMONId = 1;
+		constexpr ParameterId disabledPMONId = 2;
+		constexpr PMONRepetitionNumber repetitionCounter = 3;
+		constexpr PMONRepetitionNumber resetRepetitionCounter = 0;
+		initialiseParameterMonitoringDefinitions();
+		auto& enabledPMON = onBoardMonitoringService.getPMONDefinition(enabledPMONId).get();
+		auto& disabledPMON = onBoardMonitoringService.getPMONDefinition(disabledPMONId).get();
+		enabledPMON.monitoringEnabled = true;
+		enabledPMON.checkingStatus = PMON::AboveHighLimit;
+		enabledPMON.repetitionCounter = repetitionCounter;
+		REQUIRE_FALSE(disabledPMON.isMonitoringEnabled());
+		disabledPMON.checkingStatus = PMON::AboveHighThreshold;
+		disabledPMON.repetitionCounter = repetitionCounter;
+
+		enableParameterMonitoringFunction();
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(enabledPMON.getCheckingStatus() == PMON::Unchecked);
+		CHECK(enabledPMON.getRepetitionCounter() == resetRepetitionCounter);
+		CHECK(disabledPMON.getCheckingStatus() == PMON::AboveHighThreshold);
+		CHECK(disabledPMON.getRepetitionCounter() == repetitionCounter);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
 }
 
 TEST_CASE("Report Status of each Parameter Monitoring Definition", "[service][st12]") {

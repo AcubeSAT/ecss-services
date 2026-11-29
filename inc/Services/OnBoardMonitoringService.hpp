@@ -229,7 +229,8 @@ public:
 
 	/**
 	 * TC[12,15] enable the parameter monitoring function. While the function is disabled, the parameter
-	 * monitoring process (checkAll) does not perform any checks.
+	 * monitoring process (checkAll) does not perform any checks. Enabling it sets the checking status of each
+	 * enabled definition to unchecked and resets its repetition counter, as per 6.12.3.5.1c.
 	 * @param message The TC message
 	 */
 	void enableParameterMonitoringFunction(const Message& message);
