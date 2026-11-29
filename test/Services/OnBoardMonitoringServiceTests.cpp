@@ -1842,5 +1842,39 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		ServiceTests::reset();
 		Services.reset();
 	}
+
+	SECTION("A full transition list does not stop new checking statuses and their events") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
+
+		constexpr PMONRepetitionNumber repetitionNumber = 1;
+		constexpr uint32_t withinLimitsValue = 5;
+		constexpr uint32_t belowLowLimitValue = 1;
+		constexpr uint32_t aboveHighLimitValue = 15;
+		pmon.setMonitoringEnabled(true);
+		pmon.setRepetitionNumber(repetitionNumber);
+
+		bool withinLimits = true;
+		for (size_t transition = 0; transition < CheckTransitionListSize; transition++) {
+			param->setValue(withinLimits ? withinLimitsValue : belowLowLimitValue);
+			pmon.performCheck();
+			withinLimits = not withinLimits;
+		}
+		REQUIRE(pmon.getCheckTransitions().size() == CheckTransitionListSize);
+
+		param->setValue(aboveHighLimitValue);
+		pmon.performCheck();
+
+		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
+		CHECK(pmon.getCheckTransitions().size() == CheckTransitionListSize);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::PMONCheckTransitionsFull) == 1);
+		Message lastReport = ServiceTests::get(ServiceTests::count() - 1);
+		CHECK(lastReport.read<EventDefinitionId>() == pmon.getAboveHighLimitEvent());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
 }
 

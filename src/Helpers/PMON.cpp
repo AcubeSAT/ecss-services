@@ -27,9 +27,9 @@ void PMON::updateAfterCheck(const CheckingStatus newCheckingStatus) {
 	const PMONTransition transition = etl::make_pair(currentCheckingStatus, nextCheckingStatus);
 	if (checkTransitions.full()) {
 		ErrorHandler::reportInternalError(ErrorHandler::PMONCheckTransitionsFull);
-		return;
+	} else {
+		checkTransitions.push_back(transition);
 	}
-	checkTransitions.push_back(transition);
 	currentCheckingStatus = nextCheckingStatus;
 
 	// As per 6.12.3.3j and 6.12.3.6.3d(b) of ECSS-E-ST-70-41C, every parameter monitoring definition
