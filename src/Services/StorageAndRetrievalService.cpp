@@ -232,27 +232,6 @@ void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::De
 	}
 }
 
-void StorageAndRetrievalService::addTelemetryToPacketStore(const PacketStoreId& packetStoreId, const Message&
-	message, const Time::DefaultCUC& timestamp) {
-	const auto packetStoreIterator = packetStores.find(packetStoreId);
-	if (packetStoreIterator == packetStores.end()) {
-		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
-		return;
-	}
-	auto& packetStore = packetStoreIterator->second;
-	if (not packetStore.storageEnabled) {
-		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::TMRejectedFromDisabledPacketStore);
-		return;
-	}
-	const auto configuration = packetSelection.packetStoreAppProcessConfig.find(packetStoreId);
-	if (configuration == packetSelection.packetStoreAppProcessConfig.end() or
-	    not configuration->second.isReportTypeAdded(message.applicationId, message.serviceType, message.messageType)) {
-		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::TMRejectedFromPacketStoreDueToAppProcessConfiguration);
-		return;
-	}
-	pushTelemetryToPacketStore(packetStore, message, timestamp);
-}
-
 void StorageAndRetrievalService::resetPacketStores() {
 	packetStores.clear();
 	packetSelection.packetStoreAppProcessConfig.clear();

@@ -139,28 +139,24 @@ void addTelemetryPacketsInPacketStores() {
 	Message msg(StorageAndRetrievalService::ServiceType,
 						StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
 
-	// The configuration deliberately contains only the message type stored below. Otherwise, reports generated
-	// by the requests under test would be auto-stored through Service::handleMessage, disturbing the expected
-	// packet store contents.
-	for (auto& packetStoreId: packetStoreIds) {
-		ApplicationProcessConfiguration config;
-		config.checkAndAddReport(msg, ApplicationId, StorageAndRetrievalService::ServiceType,
-		    StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport);
-		storageAndRetrieval.packetSelection.packetStoreAppProcessConfig.insert({packetStoreId, config});
-	}
-
 	for (auto& timestamp: timestamps1) {
-		storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[0], msg, timestamp);
+		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storedTelemetryPackets.push_back({timestamp, msg});
 	}
 	for (auto& timestamp: timestamps2) {
-		storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[1], msg, timestamp);
+		storageAndRetrieval.getPacketStore(packetStoreIds[1]).storedTelemetryPackets.push_back({timestamp, msg});
 	}
 	for (auto& timestamp: timestamps3) {
-		storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[2], msg, timestamp);
+		storageAndRetrieval.getPacketStore(packetStoreIds[2]).storedTelemetryPackets.push_back({timestamp, msg});
 	}
 	for (auto& timestamp: timestamps4) {
-		storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[3], msg, timestamp);
+		storageAndRetrieval.getPacketStore(packetStoreIds[3]).storedTelemetryPackets.push_back({timestamp, msg});
 	}
+}
+
+void selectReportInPacketStore(const Message& report, const PacketStoreId& packetStoreId) {
+	ApplicationProcessConfiguration configuration;
+	configuration.checkAndAddReport(report, report.applicationId, report.serviceType, report.messageType);
+	storageAndRetrieval.packetSelection.packetStoreAppProcessConfig.insert({packetStoreId, configuration});
 }
 
 void resetPacketStores() {
@@ -261,18 +257,6 @@ TEST_CASE("Adding packet stores and telemetry past capacity") {
 		Services.reset();
 	}
 
-	SECTION("Adding telemetry to a packet store that doesn't exist") {
-		constexpr uint64_t packetTime = 1;
-		const auto missingPacketStoreId = invalidPacketStoreIds().front();
-		storageAndRetrieval.addTelemetryToPacketStore(missingPacketStoreId, Message(), Time::DefaultCUC(packetTime));
-
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::ElementNotInArray) == expectedErrors);
-		CHECK_FALSE(storageAndRetrieval.packetStoreExists(missingPacketStoreId));
-
-		ServiceTests::reset();
-		Services.reset();
-	}
-
 	SECTION("Adding telemetry to full circular and bounded packet stores") {
 		constexpr size_t circularStoreIndex = 0;
 		constexpr size_t boundedStoreIndex = 1;
@@ -285,15 +269,10 @@ TEST_CASE("Adding packet stores and telemetry past capacity") {
 		const auto packetStoreIds = validPacketStoreIds();
 		const Message message(StorageAndRetrievalService::ServiceType,
 		                      StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
-		for (const auto storeIndex: {circularStoreIndex, boundedStoreIndex}) {
-			ApplicationProcessConfiguration config;
-			config.checkAndAddReport(message, ApplicationId, StorageAndRetrievalService::ServiceType,
-			                         StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport);
-			storageAndRetrieval.packetSelection.packetStoreAppProcessConfig.insert({packetStoreIds[storeIndex], config});
-		}
+		selectReportInPacketStore(message, packetStoreIds[circularStoreIndex]);
+		selectReportInPacketStore(message, packetStoreIds[boundedStoreIndex]);
 		for (uint64_t packetTime = firstPacketTime; packetTime <= lastPacketTime; packetTime++) {
-			storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[circularStoreIndex], message, Time::DefaultCUC(packetTime));
-			storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[boundedStoreIndex], message, Time::DefaultCUC(packetTime));
+			storageAndRetrieval.storeTelemetry(message, Time::DefaultCUC(packetTime));
 		}
 
 		auto& circularPackets = storageAndRetrieval.getPacketStore(packetStoreIds[circularStoreIndex]).storedTelemetryPackets;
@@ -305,6 +284,57 @@ TEST_CASE("Adding packet stores and telemetry past capacity") {
 		CHECK(boundedPackets.size() == ECSSMaxPacketStoreSize);
 		CHECK(boundedPackets.back().first == Time::DefaultCUC(lastBoundedPacketTime));
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == extraPackets);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+TEST_CASE("Storing telemetry in the packet stores that select it") {
+	constexpr size_t firstStoreIndex = 0;
+	constexpr size_t secondStoreIndex = 1;
+	constexpr size_t unselectedStoreIndex = 2;
+	constexpr uint64_t packetTime = 1;
+	constexpr size_t storedPackets = 1;
+	initializePacketStores();
+	const auto packetStoreIds = validPacketStoreIds();
+	const Message report(StorageAndRetrievalService::ServiceType,
+	                     StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
+	auto& firstStore = storageAndRetrieval.getPacketStore(packetStoreIds[firstStoreIndex]);
+
+	SECTION("Every enabled packet store that selects the report stores it") {
+		selectReportInPacketStore(report, packetStoreIds[firstStoreIndex]);
+		selectReportInPacketStore(report, packetStoreIds[secondStoreIndex]);
+		storageAndRetrieval.storeTelemetry(report, Time::DefaultCUC(packetTime));
+
+		REQUIRE(firstStore.storedTelemetryPackets.size() == storedPackets);
+		CHECK(firstStore.storedTelemetryPackets.front().first == Time::DefaultCUC(packetTime));
+		CHECK(firstStore.storedTelemetryPackets.front().second.messageType == report.messageType);
+		CHECK(storageAndRetrieval.getPacketStore(packetStoreIds[secondStoreIndex]).storedTelemetryPackets.size() == storedPackets);
+		CHECK(storageAndRetrieval.getPacketStore(packetStoreIds[unselectedStoreIndex]).storedTelemetryPackets.empty());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("A disabled packet store doesn't store the report") {
+		selectReportInPacketStore(report, packetStoreIds[firstStoreIndex]);
+		firstStore.storageEnabled = false;
+		storageAndRetrieval.storeTelemetry(report, Time::DefaultCUC(packetTime));
+
+		CHECK(firstStore.storedTelemetryPackets.empty());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("A packet store doesn't store a report that its configuration doesn't select") {
+		const Message otherReport(StorageAndRetrievalService::ServiceType,
+		                          StorageAndRetrievalService::MessageType::PacketStoresStatusReport, Message::TM, ApplicationId);
+		selectReportInPacketStore(report, packetStoreIds[firstStoreIndex]);
+		storageAndRetrieval.storeTelemetry(otherReport, Time::DefaultCUC(packetTime));
+
+		CHECK(firstStore.storedTelemetryPackets.empty());
 
 		ServiceTests::reset();
 		Services.reset();

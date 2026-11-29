@@ -250,13 +250,6 @@ public:
 	void storeTelemetry(const Message& message, Time::DefaultCUC timestamp);
 
 	/**
-	 * Adds telemetry to the specified packet store and timestamps it. Reports an internal error if the packet
-	 * store does not exist, its storage is disabled, or its storage-control configuration excludes the message.
-	 */
-	void addTelemetryToPacketStore(const PacketStoreId& packetStoreId, const Message&
-	message, const Time::DefaultCUC& timestamp);
-
-	/**
 	 * Deletes the content from all the packet stores.
 	 */
 	void resetPacketStores();

@@ -132,18 +132,7 @@ public:
 		/**
 		 * A full bounded packet store discarded a new packet (ST[15])
 		 */
-		PacketStoreFull = 24,
-
-		/**
-		 * TM couldn't be added in a packet store due to the packet store being disabled
-		 */
-		TMRejectedFromDisabledPacketStore = 25,
-
-		/**
-		 * TM couldn't be added in a packet store due to the app process configuration not including the
-		 * AppId <-> Service Type <-> MessageType entyr
-		 */
-		TMRejectedFromPacketStoreDueToAppProcessConfiguration = 26
+		PacketStoreFull = 24
 	};
 
 	/**
