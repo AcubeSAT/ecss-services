@@ -1301,10 +1301,19 @@ void enableParameterMonitoringFunction() {
 	MessageParser::execute(enableFunctionRequest);
 }
 
+/**
+ * Disables the parameter monitoring function, so that checkAll performs no checks (see 6.12.3.5.2 of the standard)
+ */
+void disableParameterMonitoringFunction() {
+	Message disableFunctionRequest(OnBoardMonitoringService::ServiceType,
+	                               OnBoardMonitoringService::DisableParameterMonitoringFunctions, Message::TC,
+	                               ApplicationId);
+	MessageParser::execute(disableFunctionRequest);
+}
+
 TEST_CASE("Check All Behavior") {
     SECTION("monitoringDefinition1 and 2 enabled") {
         initialiseParameterMonitoringDefinitions();
-        enableParameterMonitoringFunction();
         auto& pmon1 = onBoardMonitoringService.getPMONDefinition(0).get();
     	auto& pmonExpected = static_cast<PMONExpectedValueCheck&>(pmon1);
         auto& pmon2 = onBoardMonitoringService.getPMONDefinition(1).get();
@@ -1340,7 +1349,6 @@ TEST_CASE("Check All Behavior") {
 
 	SECTION("Monitoring definitions initially disabled, then enabled") {
     	initialiseParameterMonitoringDefinitions();
-    	enableParameterMonitoringFunction();
     	auto& pmon1 = onBoardMonitoringService.getPMONDefinition(0).get();
     	auto& pmonExpected = static_cast<PMONExpectedValueCheck&>(pmon1);
     	auto& pmon2 = onBoardMonitoringService.getPMONDefinition(1).get();
@@ -1376,7 +1384,6 @@ TEST_CASE("Check All Behavior") {
 
 	SECTION("Multiple consecutive calls to checkAll") {
     	initialiseParameterMonitoringDefinitions();
-    	enableParameterMonitoringFunction();
     	auto& pmon1 = onBoardMonitoringService.getPMONDefinition(0).get();
     	auto& pmonExpected = static_cast<PMONExpectedValueCheck&>(pmon1);
 
@@ -1413,8 +1420,10 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
                        Message::TC, 
                        0);
         
-        // Ensure function starts disabled
-        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == false);
+        // Ensure function starts enabled
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
+        disableParameterMonitoringFunction();
+        REQUIRE(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == false);
         
         MessageParser::execute(request);
         
@@ -1430,13 +1439,6 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
                        OnBoardMonitoringService::DisableParameterMonitoringFunctions, 
                        Message::TC, 
                        0);
-        
-        // First enable it
-        onBoardMonitoringService.enableParameterMonitoringFunction(Message(
-            OnBoardMonitoringService::ServiceType,
-            OnBoardMonitoringService::EnableParameterMonitoringFunctions,
-            Message::TC,
-            0));
         
         REQUIRE(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
         
@@ -1455,6 +1457,7 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
                        Message::TC, 
                        0);
         
+        disableParameterMonitoringFunction();
         bool initialStatus = onBoardMonitoringService.getParameterMonitoringFunctionStatus();
         
         onBoardMonitoringService.enableParameterMonitoringFunction(request);
@@ -1496,7 +1499,8 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		pmonLimit.setRepetitionNumber(1); // Establish a new checking status on every check
 		param.setValue(15); // Above the high limit of 9
 
-		// The parameter monitoring function is disabled by default, so no check is performed
+		// While the parameter monitoring function is disabled, no check is performed
+		disableParameterMonitoringFunction();
 		onBoardMonitoringService.checkAll();
 		CHECK(pmonLimit.getCheckingStatus() == PMON::Unchecked);
 
@@ -1506,12 +1510,37 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		CHECK(pmonLimit.getCheckingStatus() == PMON::AboveHighLimit);
 
 		// Disabling the function stops the monitoring process, so the checking status is not updated any more
-		Message disableFunctionRequest(OnBoardMonitoringService::ServiceType,
-		                               OnBoardMonitoringService::DisableParameterMonitoringFunctions, Message::TC, 0);
-		MessageParser::execute(disableFunctionRequest);
+		disableParameterMonitoringFunction();
 		param.setValue(5); // Back within the limits
 		onBoardMonitoringService.checkAll();
 		CHECK(pmonLimit.getCheckingStatus() == PMON::AboveHighLimit);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Enabling the function resets the enabled definitions") {
+		constexpr ParameterId enabledPMONId = 1;
+		constexpr ParameterId disabledPMONId = 2;
+		constexpr PMONRepetitionNumber repetitionCounter = 3;
+		constexpr PMONRepetitionNumber resetRepetitionCounter = 0;
+		initialiseParameterMonitoringDefinitions();
+		auto& enabledPMON = onBoardMonitoringService.getPMONDefinition(enabledPMONId).get();
+		auto& disabledPMON = onBoardMonitoringService.getPMONDefinition(disabledPMONId).get();
+		enabledPMON.setMonitoringEnabled(true);
+		enabledPMON.setCheckingStatus(PMON::AboveHighLimit);
+		enabledPMON.setRepetitionCounter(repetitionCounter);
+		REQUIRE_FALSE(disabledPMON.isMonitoringEnabled());
+		disabledPMON.setCheckingStatus(PMON::AboveHighThreshold);
+		disabledPMON.setRepetitionCounter(repetitionCounter);
+
+		enableParameterMonitoringFunction();
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(enabledPMON.getCheckingStatus() == PMON::Unchecked);
+		CHECK(enabledPMON.getRepetitionCounter() == resetRepetitionCounter);
+		CHECK(disabledPMON.getCheckingStatus() == PMON::AboveHighThreshold);
+		CHECK(disabledPMON.getRepetitionCounter() == repetitionCounter);
 
 		ServiceTests::reset();
 		Services.reset();
