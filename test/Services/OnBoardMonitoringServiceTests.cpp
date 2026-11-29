@@ -1120,6 +1120,8 @@ TEST_CASE("Expected Value Check Behavior") {
 }
 
 TEST_CASE("Delta Check Perform Check") {
+	constexpr auto checkInterval = std::chrono::seconds(15);
+
 	SECTION("Delta threshold checks including negative delta") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
@@ -1152,8 +1154,10 @@ TEST_CASE("Delta Check Perform Check") {
 
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 30));
 		param.setValue(5);
+		UTCTimestamp mockTime = sixMockTimes[std::size(sixMockTimes) - 1];
 		for (int i = 0; i < 6; i++) {
-			ServiceTests::setMockTime(sixMockTimes[i]);
+			mockTime += checkInterval;
+			ServiceTests::setMockTime(mockTime);
 			prevValue -= 180;
 			param.setValue(prevValue);
 			pmon.performCheck();
@@ -1217,16 +1221,18 @@ TEST_CASE("Delta Check Perform Check") {
 		CHECK(pmon.getCheckingStatus() == PMON::Invalid);
 		CHECK(pmon.getRepetitionCounter() == 1);
 
-		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 15));
 		param.setValue(20);
 		for (int i = 0; i < 6; i++) {
+			ServiceTests::setMockTime(sixMockTimes[i]);
 			pmon.performCheck();
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowThreshold);
 		CHECK(pmon.getRepetitionCounter() == 6);
 
 		
-		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 30));
+		UTCTimestamp withinThresholdTime = sixMockTimes[std::size(sixMockTimes) - 1];
+		withinThresholdTime += checkInterval;
+		ServiceTests::setMockTime(withinThresholdTime);
 			
 		param.setValue(140);
 		pmon.performCheck();
@@ -1733,7 +1739,7 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 	SECTION("Transition list updates correctly for Limit Check") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		pmon.setMonitoringEnabled(true);
 		param.setValue(5); // Within limits
@@ -1770,15 +1776,16 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 			UTCTimestamp(2024, 4, 10, 10, 16, 15),
 			UTCTimestamp(2024, 4, 10, 10, 16, 30),
 		};
+		constexpr auto checkInterval = std::chrono::seconds(15);
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
-		auto& param = static_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 30));
 		uint16_t prevValue = 0;
-		for (int i = 0; i < 7; i++) {
-			ServiceTests::setMockTime(sixMockTimes[i]);
+		for (const auto& mockTime: sixMockTimes) {
+			ServiceTests::setMockTime(mockTime);
 			prevValue += 150;
 			param.setValue(prevValue);
 			pmon.performCheck();
@@ -1788,8 +1795,10 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 
 		// Second transition: WithinThreshold -> AboveHighThreshold
 		prevValue = 0;
-		for (int i = 0; i < 7; i++) {
-			ServiceTests::setMockTime(sixMockTimes[i]);
+		UTCTimestamp mockTime = sixMockTimes[std::size(sixMockTimes) - 1];
+		for (size_t i = 0; i < std::size(sixMockTimes); i++) {
+			mockTime += checkInterval;
+			ServiceTests::setMockTime(mockTime);
 			prevValue += 180;
 			param.setValue(prevValue);
 			pmon.performCheck();
