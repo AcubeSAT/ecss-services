@@ -896,27 +896,24 @@ TEST_CASE("Limit Check Behavior") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
 		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
-		pmon.performCheck();
-		for (int i = 0; i < 6; i++) {
-			pmon.performCheck();
-		}
 
-		for (unsigned char i = 2; i <= 8; ++i) {
-			param.setValue(i);
+		constexpr PMONRepetitionNumber repetitionNumber = 1;
+		constexpr uint32_t belowLowLimitValue = 1;
+		constexpr uint32_t aboveHighLimitValue = 10;
+		pmon.setRepetitionNumber(repetitionNumber);
+
+		for (auto value = static_cast<uint32_t>(pmon.getLowLimit()); value <= static_cast<uint32_t>(pmon.getHighLimit()); ++value) {
+			param.setValue(value);
 			pmon.performCheck();
 			CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
 		}
 
-		param.setValue(1);
-		for (int i = 0; i < 6; i++) {
-			pmon.performCheck();
-		}
+		param.setValue(belowLowLimitValue);
+		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
 
-		param.setValue(10);
-		for (int i = 0; i < 6; i++) {
-			pmon.performCheck();
-		}
+		param.setValue(aboveHighLimitValue);
+		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
 
 		ServiceTests::reset();
