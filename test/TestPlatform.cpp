@@ -36,7 +36,6 @@ template void ErrorHandler::logError(ErrorHandler::InternalErrorType);
 
 // Initialisation of ServiceTests properties
 std::vector<Message> ServiceTests::queuedMessages = std::vector<Message>();
-std::vector<Message> ServiceTests::releasedMessages = std::vector<Message>();
 std::multimap<std::pair<ErrorHandler::ErrorSource, uint16_t>, bool> ServiceTests::thrownErrors =
     std::multimap<std::pair<ErrorHandler::ErrorSource, uint16_t>, bool>();
 std::string ServiceTests::lastLog;

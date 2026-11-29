@@ -811,6 +811,8 @@ TEST_CASE("Changing the open retrieval start-time-tag") {
 
 TEST_CASE("Resuming the open retrieval process") {
 	SECTION("Successful resuming of the open retrieval") {
+		constexpr uint64_t resumedPackets = 11;
+		constexpr uint64_t newlyStoredPackets = 1;
 		initializePacketStores();
 		addTelemetryPacketsInPacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
@@ -835,9 +837,9 @@ TEST_CASE("Resuming the open retrieval process") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		// ps2 releases {5,7,9,11}, ps25 releases {4,15,22} and ps799 releases {4,7,9,14}
-		CHECK(ServiceTests::releasedCount() == 11);
+		CHECK(ServiceTests::count() == resumedPackets);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).openRetrievalStatus == PacketStore::InProgress);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).openRetrievalStatus == PacketStore::InProgress);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[2]).openRetrievalStatus == PacketStore::InProgress);
@@ -854,7 +856,7 @@ TEST_CASE("Resuming the open retrieval process") {
 		                     ApplicationId);
 		selectReportInPacketStore(newTelemetry, packetStoreIds[0]);
 		storageAndRetrieval.storeTelemetry(newTelemetry, Time::DefaultCUC(60));
-		CHECK(ServiceTests::releasedCount() == 12);
+		CHECK(ServiceTests::count() == resumedPackets + newlyStoredPackets);
 
 		// Consecutive suspend and resume operations cause no gap or overlap: no packet is released twice
 		Message suspendRequest(StorageAndRetrievalService::ServiceType,
@@ -872,8 +874,8 @@ TEST_CASE("Resuming the open retrieval process") {
 		}
 		MessageParser::execute(secondResumeRequest);
 
-		CHECK(ServiceTests::count() == 0);
-		CHECK(ServiceTests::releasedCount() == 12);
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == resumedPackets + newlyStoredPackets);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -926,6 +928,8 @@ TEST_CASE("Resuming the open retrieval process") {
 	}
 
 	SECTION("Both successful and failed attempts to resume the open retrieval of all packet stores") {
+		constexpr uint64_t rejectedPacketStores = 2;
+		constexpr uint64_t resumedPackets = 11;
 		initializePacketStores();
 		addTelemetryPacketsInPacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
@@ -947,10 +951,9 @@ TEST_CASE("Resuming the open retrieval process") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 2);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::SetPacketStoreWithByTimeRangeRetrieval) == 2);
-		// ps2 releases all 6 stored packets and ps25 all 5; the rejected ps799 and ps5555 release nothing
-		CHECK(ServiceTests::releasedCount() == 11);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::SetPacketStoreWithByTimeRangeRetrieval) == rejectedPacketStores);
+		// One failure report per rejected packet store, plus the 6 stored packets of ps2 and the 5 of ps25
+		CHECK(ServiceTests::count() == rejectedPacketStores + resumedPackets);
 
 		// After the packets stored before the request execution have been released, the open retrieval status of
 		// each packet store returns to "suspended", per requirement 6.15.3.4.3h
@@ -1070,6 +1073,7 @@ TEST_CASE("Suspending the open retrieval process") {
 
 TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 	SECTION("Successful starting of the by-time-range retrieval") {
+		constexpr uint64_t retrievedPackets = 9;
 		initializePacketStores();
 		addTelemetryPacketsInPacketStores();
 		INFO("Actual number of packet stores: " << storageAndRetrieval.currentNumberOfPacketStores());
@@ -1098,9 +1102,9 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 		// ps2 releases {4,5,7,9}, ps25 releases {1,4,15} and ps799 releases {9,14}
-		CHECK(ServiceTests::releasedCount() == 9);
+		CHECK(ServiceTests::count() == retrievedPackets);
 
 		// The synchronous retrieval has completed, so the by-time-range retrieval status is back to "disabled"
 		for (int i = 0; i < numOfPacketStores; i++) {
@@ -1241,7 +1245,6 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 
 		CHECK(ServiceTests::count() == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ByTimeRangeRetrievalTimeWindowInThePast) == 1);
-		CHECK(ServiceTests::releasedCount() == 0);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).byTimeRangeRetrievalStatusEnabled == false);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).byTimeRangeRetrievalStatusEnabled == false);
 
