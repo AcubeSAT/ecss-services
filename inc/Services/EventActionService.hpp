@@ -26,13 +26,10 @@ private:
 	bool eventActionFunctionStatus = false;
 
 	/**
-	 * Finds the size of the request of the TC[19,1] instruction at the read position of @p message, from the packet
-	 * data length field of the request's primary header
-	 *
-	 * @return The size of the request, or 0 if the instruction runs past the end of @p message, in which case a
-	 * @ref ErrorHandler::MessageTooShort error is reported
+	 * Checks whether @p numberOfInstructions TC[19,1] instructions, starting at the read position of @p message, end
+	 * within its data, taking the size of each request from the packet data length field of its primary header
 	 */
-	static uint16_t instructionRequestSize(const Message& message);
+	static bool instructionsFit(const Message& message, uint8_t numberOfInstructions);
 
 	/**
 	 * Checks whether the request of a TC[19,1] instruction, as a TC packet, can be held by an event-action definition
@@ -91,8 +88,8 @@ public:
 	 * If the request fails any of these checks, the instruction gets a @ref ErrorHandler::InstructionExecutionStartError,
 	 * as ECSS 6.19.8.1f requires, and the request gets no report of its own. A request whose primary header or CRC fails
 	 * is also logged as an internal error. An instruction that refers to an enabled event-action definition is rejected
-	 * with an @ref ErrorHandler::EventActionEnabledError before its request is checked. If an instruction runs past the
-	 * end of the TC[19,1], a single @ref ErrorHandler::MessageTooShort is issued and the rest of the TC[19,1] is not read.
+	 * with an @ref ErrorHandler::EventActionEnabledError before its request is checked. If the instructions run past the
+	 * end of the TC[19,1], a single @ref ErrorHandler::MessageTooShort is issued and no event-action definition is added.
 	 */
 	void addEventActionDefinitions(Message& message);
 

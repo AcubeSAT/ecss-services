@@ -13,15 +13,14 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 		return;
 	}
 	uint8_t numberOfEventActionDefinitions = message.readUint8();
+	if (not ErrorHandler::assertRequest(instructionsFit(message, numberOfEventActionDefinitions), message, ErrorHandler::MessageTooShort)) {
+		return;
+	}
 	while (numberOfEventActionDefinitions-- != 0) {
-		const uint16_t requestSize = instructionRequestSize(message);
-		if (requestSize == 0) {
-			return;
-		}
-
 		const ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
 		EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
 		const uint8_t* const request = message.data.data() + message.readPosition;
+		const auto requestSize = static_cast<uint16_t>(MessageParser::packetSize(request));
 		message.skipBytes(requestSize);
 
 		const auto existingDefinition = eventActionDefinitionMap.find(eventDefinitionID);
@@ -44,16 +43,16 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 	}
 }
 
-uint16_t EventActionService::instructionRequestSize(const Message& message) {
-	const uint32_t requestPosition = message.readPosition + sizeof(ApplicationProcessId) + sizeof(EventDefinitionId);
-	if (not ErrorHandler::assertRequest((requestPosition + CCSDSPrimaryHeaderSize) <= message.dataSize, message, ErrorHandler::MessageTooShort)) {
-		return 0;
+bool EventActionService::instructionsFit(const Message& message, uint8_t numberOfInstructions) {
+	uint32_t instructionPosition = message.readPosition;
+	for (uint8_t instruction = 0; instruction < numberOfInstructions; instruction++) {
+		const uint32_t requestPosition = instructionPosition + sizeof(ApplicationProcessId) + sizeof(EventDefinitionId);
+		if ((requestPosition + CCSDSPrimaryHeaderSize) > message.dataSize) {
+			return false;
+		}
+		instructionPosition = requestPosition + MessageParser::packetSize(message.data.data() + requestPosition);
 	}
-	const uint32_t requestSize = MessageParser::packetSize(message.data.data() + requestPosition);
-	if (not ErrorHandler::assertRequest((requestPosition + requestSize) <= message.dataSize, message, ErrorHandler::MessageTooShort)) {
-		return 0;
-	}
-	return static_cast<uint16_t>(requestSize);
+	return instructionPosition <= message.dataSize;
 }
 
 bool EventActionService::isValidRequest(const uint8_t* request, uint16_t requestSize) {

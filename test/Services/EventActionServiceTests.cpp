@@ -207,6 +207,8 @@ TEST_CASE("Add event-action definitions with more instructions than their data h
 	String<CCSDSMaxMessageSize> truncatedRequest = MessageParser::compose(action);
 	Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
 
+	SECTION("The count of instructions is missing") {}
+
 	SECTION("The count is larger than the number of instructions") {
 		constexpr uint8_t numberOfEventActionDefinitions = std::numeric_limits<uint8_t>::max();
 		addDefinitions.appendUint8(numberOfEventActionDefinitions);
@@ -232,8 +234,7 @@ TEST_CASE("Add event-action definitions with more instructions than their data h
 	MessageParser::execute(addDefinitions);
 	CHECK(ServiceTests::countErrors() == SingleError);
 	CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
-	CHECK(eventActionService.eventActionDefinitionMap.size() == SingleDefinition);
-	CHECK(eventActionService.eventActionDefinitionMap.count(eventDefinitionID) == SingleDefinition);
+	CHECK(eventActionService.eventActionDefinitionMap.empty());
 }
 
 TEST_CASE("Add event-action definitions with a request that cannot be executed TC[19,1]", "[service][st19]") {
