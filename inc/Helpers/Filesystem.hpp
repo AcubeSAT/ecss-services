@@ -4,8 +4,7 @@
 #include "etl/String.hpp"
 #include "etl/expected.h"
 #include "etl/result.h"
-
-#include <etl/vector.h>
+#include "etl/vector.h"
 
 namespace Filesystem {
 	enum class NodeType : uint8_t;

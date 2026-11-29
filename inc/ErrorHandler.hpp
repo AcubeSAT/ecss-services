@@ -444,6 +444,10 @@ public:
 		 * Attempt to load, dump, or check a memory area whose data length exceeds the transfer buffer (ST[06])
 		 */
 		UnableToHandleMemoryDataLength = 64,
+		/**
+		 * The files or directories that a request reports don't fit in one report (ST[23])
+		 */
+		ObjectsDoNotFitInReport = 66,
 	};
 
 	/**

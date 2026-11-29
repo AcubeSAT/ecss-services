@@ -680,10 +680,16 @@ TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
 		CHECK(report.readPosition == report.dataSize);
 	}
 
+	fs::remove_all("st23");
+}
+
+TEST_CASE("Summary-report beyond the report limits TC[23,12]", "[service][st23]") {
+	const String<ECSSTCRequestStringSize> repo = "st23/directory";
+	fs::create_directories("st23/directory");
+
 	SECTION("More objects than the filesystem returns") {
 		constexpr size_t extraFiles = 1;
 		constexpr int expectedErrors = 1;
-		fs::create_directories("st23/directory");
 		for (size_t file = 0; file < ECSSMaxDirectoryNotifications + extraFiles; file++) {
 			std::ofstream("st23/directory/file" + std::to_string(file)).close();
 		}
@@ -692,18 +698,16 @@ TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
 		message.appendOctetString(repo);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooLarge) == expectedErrors);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
 		REQUIRE(ServiceTests::hasOneMessage());
-		Message report = ServiceTests::get(0);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
-		CHECK(report.readUint8() == ECSSMaxDirectoryNotifications);
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
 	}
 
 	SECTION("Objects don't fit in one report") {
 		constexpr size_t fileNameSize = 60;
 		constexpr size_t firstFileIndex = 10;
 		constexpr int expectedErrors = 1;
-		fs::create_directories("st23/directory");
 		const std::string fileName(fileNameSize, 'f');
 		size_t objectNameSize = 0;
 		for (size_t file = firstFileIndex; file < firstFileIndex + ECSSMaxDirectoryNotifications; file++) {
@@ -711,25 +715,52 @@ TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
 			std::ofstream("st23/directory/" + objectName).close();
 			objectNameSize = objectName.size();
 		}
+		const size_t objectSize = sizeof(Filesystem::NodeType) + sizeof(uint16_t) + objectNameSize;
+		REQUIRE(ECSSMaxDirectoryNotifications * objectSize >= ECSSMaxMessageSize);
 
 		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
 		message.appendOctetString(repo);
 
 		MessageParser::execute(message);
-		const size_t headerSize = sizeof(uint16_t) + repo.size() + sizeof(uint8_t);
-		const size_t objectSize = sizeof(Filesystem::NodeType) + sizeof(uint16_t) + objectNameSize;
-		const size_t expectedObjects = (ECSSMaxMessageSize - 1 - headerSize) / objectSize;
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooLarge) == expectedErrors);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
 		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	}
 
-		Message report = ServiceTests::get(0);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
-		REQUIRE(report.readUint8() == expectedObjects);
-		for (size_t object = 0; object < expectedObjects; object++) {
-			CHECK(static_cast<Filesystem::NodeType>(report.readUint8()) == Filesystem::NodeType::File);
-			CHECK(report.readOctetString<Filesystem::ObjectPathSize>().size() == objectNameSize);
+	SECTION("Objects that fill the report") {
+		const std::string directory = "st23/directory/";
+		constexpr size_t objectCount = 8;
+		constexpr int expectedErrors = 1;
+		static_assert(objectCount <= ECSSMaxDirectoryNotifications);
+		const size_t headerSize = sizeof(uint16_t) + repo.size() + sizeof(uint8_t);
+		const size_t largestReportSize = ECSSMaxMessageSize - 1;
+		const size_t namesSize = largestReportSize - headerSize - objectCount * (sizeof(Filesystem::NodeType) + sizeof(uint16_t));
+		const size_t nameSize = (namesSize + objectCount - 1) / objectCount;
+		REQUIRE(nameSize < Filesystem::ObjectPathSize);
+		std::string lastPath;
+		for (size_t object = 0; object < objectCount; object++) {
+			const size_t size = (object + 1 < objectCount) ? nameSize : namesSize - nameSize * (objectCount - 1);
+			lastPath = directory + static_cast<char>('a' + object) + std::string(size - 1, 'f');
+			std::ofstream(lastPath).close();
 		}
-		CHECK(report.readPosition == report.dataSize);
+		auto reportSummary = [&]() {
+			Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
+			message.appendOctetString(repo);
+			MessageParser::execute(message);
+		};
+
+		reportSummary();
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == FileManagementService::MessageType::SummaryDirectoryReport);
+		CHECK(ServiceTests::get(0).dataSize == largestReportSize);
+
+		ServiceTests::reset();
+		fs::rename(lastPath, lastPath + "f");
+		reportSummary();
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
 	}
 
 	fs::remove_all("st23");

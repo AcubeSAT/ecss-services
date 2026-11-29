@@ -129,12 +129,13 @@ public:
 	/**
 	 * TC[23,12] Summary-report the content of a repository/directory.
 	 * Only reports direct children.
+	 * A repository with more objects than one TM[23,13] report or ECSSMaxDirectoryNotifications can hold is rejected,
+	 * as ECSS 5.4.11.3.2b does for responses longer than a packet.
 	 */
 	void reportSummaryDirectory(Message& message);
 
 	/**
 	 * TM[23,13] Create a report with the content of a repository/directory.
-	 * Objects that the filesystem or the report can't hold are left out and raise a MessageTooLarge internal error.
 	 * @param repositoryPath The repository path of the originating TC[23,12] request.
 	 * @param summary The objects that the filesystem found in the repository.
 	 */

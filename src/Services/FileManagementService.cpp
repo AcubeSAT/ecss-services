@@ -1,4 +1,5 @@
 #include "Services/FileManagementService.hpp"
+#include <numeric>
 #include "ErrorHandler.hpp"
 #include "Helpers/FilepathValidators.hpp"
 #include "Helpers/Filesystem.hpp"
@@ -336,33 +337,27 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 		ErrorHandler::reportError(message, error);
 		return;
 	}
-	summaryDirectoryReport(repositoryPath, result.value());
 
+	const size_t headerSize = sizeof(uint16_t) + repositoryPath.size() + sizeof(uint8_t);
+	const auto& notifications = result.value().notifications;
+	const size_t reportSize = std::accumulate(notifications.begin(), notifications.end(), headerSize, [](size_t size, const auto& notification) {
+		return size + sizeof(notification.nodeType) + sizeof(uint16_t) + notification.objectName.size();
+	});
+	if (result.value().isTruncated || reportSize >= ECSSMaxMessageSize) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectsDoNotFitInReport);
+		return;
+	}
+
+	summaryDirectoryReport(repositoryPath, result.value());
 }
 
 void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary) {
 	Message report = createTM(SummaryDirectoryReport);
 	report.appendOctetString(repositoryPath);
-
-	if (summary.isTruncated) {
-		ErrorHandler::reportInternalError(ErrorHandler::MessageTooLarge);
-	}
-
-	uint8_t numberOfObjects = 0;
-	size_t reportSize = report.dataSize + sizeof(numberOfObjects);
+	report.appendUint8(static_cast<uint8_t>(summary.notifications.size()));
 	for (const auto& notification: summary.notifications) {
-		reportSize += sizeof(notification.nodeType) + sizeof(uint16_t) + notification.objectName.size();
-		if (reportSize >= ECSSMaxMessageSize) {
-			ErrorHandler::reportInternalError(ErrorHandler::MessageTooLarge);
-			break;
-		}
-		numberOfObjects++;
-	}
-
-	report.appendUint8(numberOfObjects);
-	for (uint8_t object = 0; object < numberOfObjects; object++) {
-		report.appendUint8(static_cast<uint8_t>(summary.notifications[object].nodeType));
-		report.appendOctetString(summary.notifications[object].objectName);
+		report.appendUint8(static_cast<uint8_t>(notification.nodeType));
+		report.appendOctetString(notification.objectName);
 	}
 
 	storeMessage(report);
