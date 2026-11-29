@@ -1,5 +1,4 @@
-#ifndef ECSS_SERVICES_ONBOARDMONITORINGSERVICE_HPP
-#define ECSS_SERVICES_ONBOARDMONITORINGSERVICE_HPP
+#pragma once
 #include <cstdint>
 #include "ECSS_Definitions.hpp"
 #include "Helpers/PMON.hpp"
@@ -15,7 +14,9 @@
 /**
  * Implementation of the ST[12] parameter statistics reporting service, as defined in ECSS-E-ST-70-41C.
  * @ingroup Services
- * @author Konstantinos Michopoulos <konstantinos.michopoulos@gmail.com> and Thomas Pravinos <tompravi99@gmail.com>
+ * @author Konstantinos Michopoulos <konstantinos.michopoulos@gmail.com>
+ * @author Thomas Pravinos <tompravi99@gmail.com>
+ * @author Athanasios Theocharis <athatheoc@gmail.com>
  */
 class OnBoardMonitoringService : public Service {
 private:
@@ -60,8 +61,14 @@ private:
 	 */
 	etl::vector<PMONDeltaCheck, MaximumNumberOfChecksDeltaCheck> deltaChecks;
 
+	/**
+	 * If true, parameter monitoring is enabled
+	 */
+	bool parameterMonitoringFunctionStatus = true;
+
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 12;
+
 	enum MessageType : uint8_t {
 		EnableParameterMonitoringDefinitions = 1,
 		DisableParameterMonitoringDefinitions = 2,
@@ -76,10 +83,17 @@ public:
 		OutOfLimitsReport = 11,
 		CheckTransitionReport = 12,
 		ReportStatusOfParameterMonitoringDefinition = 13,
-		ParameterMonitoringDefinitionStatusReport = 14
+		ParameterMonitoringDefinitionStatusReport = 14,
+		EnableParameterMonitoringFunctions = 15,
+		DisableParameterMonitoringFunctions = 16,
 	};
 
 	OnBoardMonitoringService() {
+		serviceType = ServiceType;
+	}
+
+	explicit OnBoardMonitoringService(const bool initialParameterMonitoringFunctionStatus)
+	    : parameterMonitoringFunctionStatus(initialParameterMonitoringFunctionStatus) {
 		serviceType = ServiceType;
 	}
 
@@ -90,16 +104,12 @@ public:
 	uint16_t maximumTransitionReportingDelay = 0;
 
 	/**
-	 * If true, parameter monitoring is enabled
-	 */
-	bool parameterMonitoringFunctionStatus = false;
-
-	/**
 	 * Adds a new Parameter Monitoring Limit Check to the parameter monitoring list.
 	 */
 	void addPMONLimitCheck(ParameterId PMONId, PMONLimitCheck& limitCheck) {
 		limitChecks.push_back(limitCheck);
-		parameterMonitoringList.insert(etl::pair<const ParameterId, etl::reference_wrapper<PMON>>(PMONId, etl::ref(limitChecks.back())));
+		parameterMonitoringList.insert(
+			etl::pair<const ParameterId, etl::reference_wrapper<PMON>>(PMONId, etl::ref(limitChecks.back())));
 	}
 
 
@@ -108,7 +118,9 @@ public:
 	 */
 	void addPMONExpectedValueCheck(ParameterId PMONId, PMONExpectedValueCheck& expectedValueCheck) {
 		expectedValueChecks.push_back(expectedValueCheck);
-		parameterMonitoringList.insert(etl::pair<const ParameterId, etl::reference_wrapper<PMON>>(PMONId, etl::ref(expectedValueChecks.back())));
+		parameterMonitoringList.insert(
+			etl::pair<const ParameterId, etl::reference_wrapper<PMON>>(PMONId,
+				etl::ref(expectedValueChecks.back())));
 	}
 
 	/**
@@ -116,7 +128,8 @@ public:
 	 */
 	void addPMONDeltaCheck(ParameterId PMONId, PMONDeltaCheck& deltaCheck) {
 		deltaChecks.push_back(deltaCheck);
-		parameterMonitoringList.insert(etl::pair<const ParameterId, etl::reference_wrapper<PMON>>(PMONId, etl::ref(deltaChecks.back())));
+		parameterMonitoringList.insert(
+			etl::pair<const ParameterId, etl::reference_wrapper<PMON>>(PMONId, etl::ref(deltaChecks.back())));
 	}
 
 	/**
@@ -198,36 +211,50 @@ public:
 	void reportParameterMonitoringDefinitions(Message& message);
 
 	/**
-	 * TM[12,9]
+	 * TC[12,10] report the out-of-limits
+	 *
+	 * @note The generation of the TM[12,11] out-of-limits report requires the check transition list, which is
+	 * not implemented yet. Until then, this function only validates the request.
+	 * @param message The TC message
 	 */
-	void parameterMonitoringDefinitionReport(Message& message);
+	void reportOutOfLimits(const Message& message);
 
 	/**
-	 * TC[12,10]
+	 * TC[12,13] report the status of each parameter monitoring definition, generating a TM[12,14] parameter
+	 * monitoring definition status report that contains the identifier and the PMON status (enabled/disabled)
+	 * of every definition in the parameter monitoring list.
+	 * @param message The TC message
 	 */
-	void reportOutOfLimits(Message& message);
+	void reportStatusOfParameterMonitoringDefinition(const Message& message);
 
 	/**
-	 * TM[12,11]
+	 * TC[12,15] enable the parameter monitoring function. While the function is disabled, the parameter
+	 * monitoring process (checkAll) does not perform any checks. Enabling it sets the checking status of each
+	 * enabled definition to unchecked and resets its repetition counter, as per 6.12.3.5.1c.
+	 * @param message The TC message
 	 */
-	void outOfLimitsReport();
+	void enableParameterMonitoringFunction(const Message& message);
 
 	/**
-	 * TM[12,12]
+	 * TC[12,16] disable the parameter monitoring function.
+	 * @param message The TC message
 	 */
-	void checkTransitionReport();
+	void disableParameterMonitoringFunction(const Message& message);
 
 	/**
-	 * TC[12,13]
+	 * It is responsible to call the suitable function that executes a telecommand packet. The source of that packet
+	 * is the ground station.
+	 *
+	 * @note This function is called from the main execute() that is defined in the file MessageParser.hpp
+	 * @param message Contains the necessary parameters to call the suitable subservice
 	 */
-	void reportStatusOfParameterMonitoringDefinition(Message& message);
-
-	/**
-	 * TM[12,14]
-	 */
-	void parameterMonitoringDefinitionStatusReport();
-
 	void execute(Message& message);
+
+	/**
+	 * @return The current status of parameter monitoring function
+	 */
+	bool getParameterMonitoringFunctionStatus() const {
+		return parameterMonitoringFunctionStatus;
+	}
 };
 
-#endif // ECSS_SERVICES_ONBOARDMONITORINGSERVICE_HPP
