@@ -2,6 +2,7 @@
 #include <iterator>
 #include "ECSS_Configuration.hpp"
 #include "Helpers/AllReportTypes.hpp"
+#include "Services/DummyService.hpp"
 #include "Services/EventActionService.hpp"
 #include "Services/EventReportService.hpp"
 #include "Services/FileManagementService.hpp"
@@ -91,6 +92,9 @@ namespace AllReportTypes {
 		    FileManagementService::MessageType::SummaryDirectoryReport,
 		    FileManagementService::MessageType::FileCopyStatusReport};
 
+		[[maybe_unused]] constexpr MessageTypeNum ST128Reports[] = {
+		    DummyService::MessageType::LogString};
+
 		/**
 		 * The report-generating services enabled in this build, with their report types.
 		 */
@@ -136,6 +140,9 @@ namespace AllReportTypes {
 #endif
 #ifdef SERVICE_FILE_MANAGEMENT
 		    {FileManagementService::ServiceType, ST23Reports},
+#endif
+#ifdef SERVICE_DUMMY
+		    {DummyService::ServiceType, ST128Reports},
 #endif
 		};
 
