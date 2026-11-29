@@ -134,7 +134,7 @@ void Service::releaseMessage(Message& message) {
 
 The @ref ErrorHandler::logError is responsible for logging errors for debugging purposes.
 
-@note Any generated errors are already transmitted to the ground segment via @ref Service::storeMessage. The @ref
+@note Any generated errors are already transmitted to the ground segment via @ref Service::handleMessage. The @ref
 ErrorHandler::logError function is used strictly for debugging purposes, and can be left empty if desired.
 
 An example definition can be as follows:
