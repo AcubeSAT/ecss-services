@@ -5,6 +5,7 @@
 #include <etl/String.hpp>
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include "ServiceTests.hpp"
 
 namespace fs = std::filesystem;
@@ -473,6 +474,7 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		String<ECSSTCRequestStringSize> repo = "directory";
 		String<ECSSTCRequestStringSize> searchPattern = "*file*";
 		message.appendOctetString(repo);
+		message.appendOctetString(searchPattern);
 
 		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == 1);
@@ -484,9 +486,25 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		String<ECSSTCRequestStringSize> repo = "st23";
 		String<ECSSTCRequestStringSize> searchPattern = "^file/?";
 		message.appendOctetString(repo);
+		message.appendOctetString(searchPattern);
 
 		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidSearchPattern));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	}
+
+	SECTION("Search pattern is empty") {
+		constexpr int expectedErrors = 1;
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
+		String<ECSSTCRequestStringSize> repo = "st23";
+		String<ECSSTCRequestStringSize> searchPattern = "";
+		message.appendOctetString(repo);
+		message.appendOctetString(searchPattern);
+
+		MessageParser::execute(message);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidSearchPattern));
 	}
 
@@ -494,61 +512,88 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 }
 
 TEST_CASE("Find files report TM[23,8]", "[service][st23]") {
-	fs::create_directory("st23");
-	std::ofstream file1("st23/testfile1.png");
+	const String<ECSSTCRequestStringSize> repo = "st23";
+	const String<ECSSTCRequestStringSize> searchPattern = "test*.png";
+	const String<Filesystem::FullPathSize> foundFile = "st23/testfile1.png";
+	constexpr uint8_t expectedFiles = 1;
+	fs::create_directory(repo.c_str());
+	std::ofstream file1(foundFile.c_str());
 	file1.close();
 
 	Message message(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
-	String<ECSSTCRequestStringSize> repo = "st23";
-	String<ECSSTCRequestStringSize> searchPattern = "test*.png";
 	message.appendOctetString(repo);
 	message.appendOctetString(searchPattern);
 
 	MessageParser::execute(message);
-	CHECK(ServiceTests::countErrors() == 0);
+	CHECK(ServiceTests::hasNoErrors());
 	REQUIRE(ServiceTests::hasOneMessage());
 
-	// Checking the contents of the report
 	Message report = ServiceTests::get(0);
-	//repository path and search pattern
-	CHECK(report.readUint16() == 4);
-	CHECK(report.readByte() == 's');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == '2');
-	CHECK(report.readByte() == '3');
-	CHECK(report.readUint16() == 1);
-	CHECK(report.readByte() == '/');
-	CHECK(report.readUint16() == 9);
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == 'e');
-	CHECK(report.readByte() == 's');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == '*');
-	CHECK(report.readByte() == '.');
-	CHECK(report.readByte() == 'p');
-	CHECK(report.readByte() == 'n');
-	CHECK(report.readByte() == 'g');
-	//file1
-	CHECK(report.readUint16() == 18);
-	CHECK(report.readByte() == 's');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == '2');
-	CHECK(report.readByte() == '3');
-	CHECK(report.readByte() == '/');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == 'e');
-	CHECK(report.readByte() == 's');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == 'f');
-	CHECK(report.readByte() == 'i');
-	CHECK(report.readByte() == 'l');
-	CHECK(report.readByte() == 'e');
-	CHECK(report.readByte() == '1');
-	CHECK(report.readByte() == '.');
-	CHECK(report.readByte() == 'p');
-	CHECK(report.readByte() == 'n');
-	CHECK(report.readByte() == 'g');
-	fs::remove_all("st23");
+	CHECK(report.serviceType == FileManagementService::ServiceType);
+	CHECK(report.messageType == FileManagementService::MessageType::FoundFilesReport);
+	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
+	CHECK(report.readUint8() == expectedFiles);
+	CHECK(report.readOctetString<Filesystem::FullPathSize>() == foundFile);
+	CHECK(report.readPosition == report.dataSize);
+	fs::remove_all(repo.c_str());
+}
+
+TEST_CASE("Find files beyond the report limits TM[23,8]", "[service][st23]") {
+	const String<ECSSTCRequestStringSize> repo = "st23";
+	fs::create_directory(repo.c_str());
+
+	SECTION("More files match than the filesystem returns") {
+		const String<ECSSTCRequestStringSize> searchPattern = "file*";
+		constexpr size_t extraFiles = 1;
+		constexpr int expectedErrors = 1;
+		for (size_t file = 0; file < Filesystem::MaxFoundFiles + extraFiles; file++) {
+			std::ofstream("st23/file" + std::to_string(file)).close();
+		}
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
+		message.appendOctetString(repo);
+		message.appendOctetString(searchPattern);
+
+		MessageParser::execute(message);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooLarge) == expectedErrors);
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		report.readOctetString<Filesystem::ObjectPathSize>();
+		report.readOctetString<Filesystem::ObjectPathSize>();
+		CHECK(report.readUint8() == Filesystem::MaxFoundFiles);
+	}
+
+	SECTION("Found paths don't fit in one report") {
+		const String<ECSSTCRequestStringSize> searchPattern = "*";
+		constexpr size_t fileNameSize = 100;
+		constexpr int expectedErrors = 1;
+		const std::string fileName(fileNameSize, 'f');
+		size_t pathSize = 0;
+		for (char index = 'a'; index < static_cast<char>('a' + Filesystem::MaxFoundFiles); index++) {
+			const std::string path = std::string("st23/") + index + fileName;
+			std::ofstream(path).close();
+			pathSize = path.size();
+		}
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
+		message.appendOctetString(repo);
+		message.appendOctetString(searchPattern);
+
+		MessageParser::execute(message);
+		const size_t headerSize = sizeof(uint16_t) + repo.size() + sizeof(uint16_t) + searchPattern.size() + sizeof(uint8_t);
+		const size_t expectedPaths = (ECSSMaxMessageSize - 1 - headerSize) / (sizeof(uint16_t) + pathSize);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooLarge) == expectedErrors);
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		report.readOctetString<Filesystem::ObjectPathSize>();
+		report.readOctetString<Filesystem::ObjectPathSize>();
+		REQUIRE(report.readUint8() == expectedPaths);
+		for (size_t path = 0; path < expectedPaths; path++) {
+			CHECK(report.readOctetString<Filesystem::FullPathSize>().size() == pathSize);
+		}
+		CHECK(report.readPosition == report.dataSize);
+	}
+
+	fs::remove_all(repo.c_str());
 }
 
 TEST_CASE("Create a directory TC[23,9]", "[service][st23]") {

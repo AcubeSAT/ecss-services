@@ -233,6 +233,7 @@ void FileManagementService::findFiles(Message& message) {
 
 	if (not validateSearchPattern(searchPattern).has_value()) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::InvalidSearchPattern);
+		return;
 	}
 
 	const auto result = Filesystem::findFiles(fullPath);
@@ -250,10 +251,26 @@ void FileManagementService::findFiles(Message& message) {
 void FileManagementService::foundFilesReport(const ObjectPath& repositoryPath, const ObjectPath& searchPattern, const Filesystem::FoundFiles& foundFiles) {
 	Message report = createTM(FoundFilesReport);
 	report.appendOctetString(repositoryPath);
-	report.appendOctetString(etl::string<Filesystem::ObjectPathSize>("/"));
 	report.appendOctetString(searchPattern);
+
+	if (foundFiles.isTruncated) {
+		ErrorHandler::reportInternalError(ErrorHandler::MessageTooLarge);
+	}
+
+	uint8_t numberOfPaths = 0;
+	size_t reportSize = report.dataSize + sizeof(numberOfPaths);
 	for (const auto& path: foundFiles.paths) {
-		report.appendOctetString(path);
+		reportSize += sizeof(uint16_t) + path.size();
+		if (reportSize >= ECSSMaxMessageSize) {
+			ErrorHandler::reportInternalError(ErrorHandler::MessageTooLarge);
+			break;
+		}
+		numberOfPaths++;
+	}
+
+	report.appendUint8(numberOfPaths);
+	for (uint8_t path = 0; path < numberOfPaths; path++) {
+		report.appendOctetString(foundFiles.paths[path]);
 	}
 
 	storeMessage(report);

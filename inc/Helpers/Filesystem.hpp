@@ -25,13 +25,17 @@ namespace Filesystem {
 		bool isLocked;
 	};
 
-	constexpr size_t MaxFoundFiles = 128;
+	constexpr size_t MaxFoundFiles = 16;
 
 	/**
 	 * Holds the paths of files found by a TC[23,7] find-file search
 	 */
 	struct FoundFiles {
 		etl::vector<Path, MaxFoundFiles> paths;
+		/**
+		 * Set when more files matched than paths can hold
+		 */
+		bool isTruncated = false;
 	};
 
 	/**

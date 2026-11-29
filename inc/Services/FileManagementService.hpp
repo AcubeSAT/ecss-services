@@ -131,6 +131,7 @@ public:
 
 	/**
 	 * TM[23,8] Create a report containing the full paths of all files found by TC[23,7] find a file.
+	 * Paths that the filesystem or the report can't hold are left out and raise a MessageTooLarge internal error.
 	 * @param repositoryPath The repository path used in the originating TC[23,7] request.
 	 * @param searchPattern The search pattern used in the originating TC[23,7] request.
 	 * @param foundFile Collection of absolute paths for every file that matched the search pattern.

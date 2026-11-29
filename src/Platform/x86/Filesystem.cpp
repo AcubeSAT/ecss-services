@@ -143,6 +143,10 @@ namespace Filesystem {
 			if (is_regular_file(entry.path())) {
 				std::string full_file_path = entry.path().string();
 				if (const std::string filename = entry.path().filename().string(); matchesPattern(filename, pattern)) {
+					if (files.paths.full()) {
+						files.isTruncated = true;
+						break;
+					}
 					files.paths.emplace_back(full_file_path.data());
 				}
 			}
