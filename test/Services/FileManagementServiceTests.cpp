@@ -5,6 +5,8 @@
 #include <etl/String.hpp>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <string>
 #include "ServiceTests.hpp"
 
 namespace fs = std::filesystem;
@@ -598,163 +600,137 @@ TEST_CASE("Delete a directory TC[23,10]", "[service][st23]") {
 }
 
 TEST_CASE("Summary-report the content of a repository TC[23,12]", "[service][st23]") {
+	constexpr int expectedErrors = 1;
 	fs::create_directories("st23/directory");
 
 	SECTION("Good scenario") {
 		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "directory";
+		String<ECSSTCRequestStringSize> repo = "st23/directory";
 		message.appendOctetString(repo);
-		message.appendOctetString(directory);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::hasOneMessage());
 	}
 
-	SECTION("Directory is invalid") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC,0);
-		String<ECSSTCRequestStringSize> repo = "a-3412--a";
-		String<ECSSTCRequestStringSize> directory = "test2*";
+	SECTION("Repository does not exist") {
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
+		String<ECSSTCRequestStringSize> repo = "st23/test";
 		message.appendOctetString(repo);
-		message.appendOctetString(directory);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid));
 	}
 
-	SECTION("Directory does not exist") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC,0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "test";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectDoesNotExist));
-	}
-
-	SECTION("Path leads to file") {
+	SECTION("Repository leads to a file") {
 		std::ofstream file("st23/file");
 		file.close();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC,0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "file";
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
+		String<ECSSTCRequestStringSize> repo = "st23/file";
 		message.appendOctetString(repo);
-		message.appendOctetString(directory);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionCompletionErrorType::AttemptedContentSummaryReportOnFile));
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::RepositoryPathLeadsToFile));
 	}
 
-	SECTION("Directory name has a wildcard") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC,0);
-		String<1024> repo = "st23";
-		String<1024> directory = "test2*";
+	SECTION("Repository has a wildcard") {
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
+		String<ECSSTCRequestStringSize> repo = "st23/test2*";
 		message.appendOctetString(repo);
-		message.appendOctetString(directory);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
 	}
 
 	fs::remove_all("st23");
 }
 
-TEST_CASE("Directory summary report TM[23,13]", "[service][st23]") {
-	fs::create_directories("st23/directory/directory2");
-	std::ofstream file1("st23/directory/file1");
-	file1.close();
-	std::ofstream file2("st23/directory/file2");
-	file2.close();
+TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
+	const String<ECSSTCRequestStringSize> repo = "st23/directory";
 
-	Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory,Message::TC, 0);
-	String<ECSSTCRequestStringSize> repo = "st23";
-	String<ECSSTCRequestStringSize> directory = "directory";
-	message.appendOctetString(repo);
-	message.appendOctetString(directory);
+	SECTION("Files and directories") {
+		const std::map<std::string, Filesystem::NodeType> expectedObjects = {
+		    {"directory2", Filesystem::NodeType::Directory},
+		    {"file1", Filesystem::NodeType::File},
+		    {"file2", Filesystem::NodeType::File}};
+		fs::create_directories("st23/directory/directory2");
+		std::ofstream("st23/directory/file1").close();
+		std::ofstream("st23/directory/file2").close();
 
-	MessageParser::execute(message);
-	CHECK(ServiceTests::countErrors() == 0);
-	REQUIRE(ServiceTests::hasOneMessage());
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
+		message.appendOctetString(repo);
 
-	// Checking the contents of the report
-	Message report = ServiceTests::get(0);
+		MessageParser::execute(message);
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
 
-	CHECK(report.readUint16() == 14);
-	CHECK(report.readByte() == 's');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == '2');
-	CHECK(report.readByte() == '3');
-	CHECK(report.readByte() == '/');
-	CHECK(report.readByte() == 'd');
-	CHECK(report.readByte() == 'i');
-	CHECK(report.readByte() == 'r');
-	CHECK(report.readByte() == 'e');
-	CHECK(report.readByte() == 'c');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == 'o');
-	CHECK(report.readByte() == 'r');
-	CHECK(report.readByte() == 'y');
-	CHECK(report.readUint8() == 0);
-	CHECK(report.readUint16() == 10);
-	CHECK(report.readByte() == 'd');
-	CHECK(report.readByte() == 'i');
-	CHECK(report.readByte() == 'r');
-	CHECK(report.readByte() == 'e');
-	CHECK(report.readByte() == 'c');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == 'o');
-	CHECK(report.readByte() == 'r');
-	CHECK(report.readByte() == 'y');
-	CHECK(report.readByte() == '2');
-	CHECK(report.readUint16() == 14);
-	CHECK(report.readByte() == 's');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == '2');
-	CHECK(report.readByte() == '3');
-	CHECK(report.readByte() == '/');
-	CHECK(report.readByte() == 'd');
-	CHECK(report.readByte() == 'i');
-	CHECK(report.readByte() == 'r');
-	CHECK(report.readByte() == 'e');
-	CHECK(report.readByte() == 'c');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == 'o');
-	CHECK(report.readByte() == 'r');
-	CHECK(report.readByte() == 'y');
-	CHECK(report.readUint8() == 1);
-	CHECK(report.readUint16() == 5);
-	CHECK(report.readByte() == 'f');
-	CHECK(report.readByte() == 'i');
-	CHECK(report.readByte() == 'l');
-	CHECK(report.readByte() == 'e');
-	CHECK(report.readByte() == '2');
-	CHECK(report.readUint16() == 14);
-	CHECK(report.readByte() == 's');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == '2');
-	CHECK(report.readByte() == '3');
-	CHECK(report.readByte() == '/');
-	CHECK(report.readByte() == 'd');
-	CHECK(report.readByte() == 'i');
-	CHECK(report.readByte() == 'r');
-	CHECK(report.readByte() == 'e');
-	CHECK(report.readByte() == 'c');
-	CHECK(report.readByte() == 't');
-	CHECK(report.readByte() == 'o');
-	CHECK(report.readByte() == 'r');
-	CHECK(report.readByte() == 'y');
-	CHECK(report.readUint8() == 1);
-	CHECK(report.readUint16() == 5);
-	CHECK(report.readByte() == 'f');
-	CHECK(report.readByte() == 'i');
-	CHECK(report.readByte() == 'l');
-	CHECK(report.readByte() == 'e');
-	CHECK(report.readByte() == '1');
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == FileManagementService::MessageType::SummaryDirectoryReport);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+		REQUIRE(report.readUint8() == expectedObjects.size());
+		std::map<std::string, Filesystem::NodeType> reportedObjects;
+		for (size_t object = 0; object < expectedObjects.size(); object++) {
+			const auto objectType = static_cast<Filesystem::NodeType>(report.readUint8());
+			reportedObjects[report.readOctetString<Filesystem::ObjectPathSize>().c_str()] = objectType;
+		}
+		CHECK(reportedObjects == expectedObjects);
+		CHECK(report.readPosition == report.dataSize);
+	}
+
+	SECTION("More objects than the filesystem returns") {
+		constexpr size_t extraFiles = 1;
+		constexpr int expectedErrors = 1;
+		fs::create_directories("st23/directory");
+		for (size_t file = 0; file < ECSSMaxDirectoryNotifications + extraFiles; file++) {
+			std::ofstream("st23/directory/file" + std::to_string(file)).close();
+		}
+
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
+		message.appendOctetString(repo);
+
+		MessageParser::execute(message);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooLarge) == expectedErrors);
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+		CHECK(report.readUint8() == ECSSMaxDirectoryNotifications);
+	}
+
+	SECTION("Objects don't fit in one report") {
+		constexpr size_t fileNameSize = 60;
+		constexpr size_t firstFileIndex = 10;
+		constexpr int expectedErrors = 1;
+		fs::create_directories("st23/directory");
+		const std::string fileName(fileNameSize, 'f');
+		size_t objectNameSize = 0;
+		for (size_t file = firstFileIndex; file < firstFileIndex + ECSSMaxDirectoryNotifications; file++) {
+			const std::string objectName = std::to_string(file) + fileName;
+			std::ofstream("st23/directory/" + objectName).close();
+			objectNameSize = objectName.size();
+		}
+
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
+		message.appendOctetString(repo);
+
+		MessageParser::execute(message);
+		const size_t headerSize = sizeof(uint16_t) + repo.size() + sizeof(uint8_t);
+		const size_t objectSize = sizeof(Filesystem::NodeType) + sizeof(uint16_t) + objectNameSize;
+		const size_t expectedObjects = (ECSSMaxMessageSize - 1 - headerSize) / objectSize;
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooLarge) == expectedErrors);
+		REQUIRE(ServiceTests::hasOneMessage());
+
+		Message report = ServiceTests::get(0);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+		REQUIRE(report.readUint8() == expectedObjects);
+		for (size_t object = 0; object < expectedObjects; object++) {
+			CHECK(static_cast<Filesystem::NodeType>(report.readUint8()) == Filesystem::NodeType::File);
+			CHECK(report.readOctetString<Filesystem::ObjectPathSize>().size() == objectNameSize);
+		}
+		CHECK(report.readPosition == report.dataSize);
+	}
 
 	fs::remove_all("st23");
 }

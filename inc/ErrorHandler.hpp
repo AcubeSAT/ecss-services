@@ -511,7 +511,7 @@ public:
 		/**
 		 * A content summary report was requested on a file
 		 */
-		AttemptedContentSummaryReportOnFile = 12,
+		AttemptedContentSummaryReportOnFile = 13,
 	};
 
 	/**

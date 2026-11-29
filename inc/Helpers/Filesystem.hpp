@@ -1,7 +1,6 @@
 #pragma once
 
 #include "ECSS_Definitions.hpp"
-#include <utility>
 #include "etl/String.hpp"
 #include "etl/expected.h"
 #include "etl/result.h"
@@ -29,12 +28,8 @@ namespace Filesystem {
 	};
 
 	struct DirectoryContentSummaryNotification {
-		Path directoryPath;
 		NodeType nodeType{};
-		Path objectName;
-
-		DirectoryContentSummaryNotification(Path  dir, const NodeType type, Path  name)
-		: directoryPath(std::move(dir)), nodeType(type), objectName(std::move(name)) {}
+		ObjectPath objectName;
 	};
 
 	/**
@@ -42,15 +37,19 @@ namespace Filesystem {
 	 */
 	struct DirectoryContentSummary {
 		etl::vector<DirectoryContentSummaryNotification, ECSSMaxDirectoryNotifications> notifications;
+		/**
+		 * Set when the repository holds more objects than notifications can hold
+		 */
+		bool isTruncated = false;
 	};
 
 
 	/**
-	 * The type of a node in the file system
+	 * The type of a node in the file system, with the object type values of ECSS Table 8-28
 	 */
 	enum class NodeType : uint8_t {
-		Directory = 0,
-		File = 1
+		File = 0,
+		Directory = 1
 	};
 
 	/**
@@ -101,7 +100,6 @@ namespace Filesystem {
 	enum class ReportDirectorySummaryError : uint8_t {
 		DirectoryDoesNotExist = 0,
 		PathLeadsToFile = 1,
-		MaximumAllowedDirectoryNotificationsReached = 2,
 		UnknownError = 255
 	};
 

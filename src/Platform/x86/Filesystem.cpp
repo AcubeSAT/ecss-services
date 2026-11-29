@@ -179,7 +179,6 @@ namespace Filesystem {
 		try {
 			for (const auto& entry : fs::directory_iterator(dir)) {
 				DirectoryContentSummaryNotification notification {
-					path.data(),
 					NodeType::File,
 					entry.path().filename().string().data()
 				};
@@ -187,11 +186,11 @@ namespace Filesystem {
 					notification.nodeType = NodeType::Directory;
 				}
 
-				if (!contentSummary.notifications.full()) {
-					contentSummary.notifications.push_back(notification);
-				} else {
-					return etl::unexpected(ReportDirectorySummaryError::MaximumAllowedDirectoryNotificationsReached);
+				if (contentSummary.notifications.full()) {
+					contentSummary.isTruncated = true;
+					break;
 				}
+				contentSummary.notifications.push_back(notification);
 			}
 		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
 			return etl::unexpected(ReportDirectorySummaryError::UnknownError);

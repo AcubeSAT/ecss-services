@@ -298,16 +298,21 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 	}
 
 	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
-	auto directoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
-	const auto fullPath = getFullPath(repositoryPath, directoryPath);
+	const auto fullPath = getRepositoryPath(repositoryPath);
 
-	if (const auto repositoryType = Filesystem::getNodeType(repositoryPath); not repositoryType) {
+	if (findWildcardPosition(fullPath)) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
+		return;
+	}
+
+	const auto repositoryType = Filesystem::getNodeType(fullPath);
+	if (not repositoryType) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
 	}
 
-	if (findWildcardPosition(fullPath)) {
-		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
+	if (repositoryType.value() != Filesystem::NodeType::Directory) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::RepositoryPathLeadsToFile);
 		return;
 	}
 
@@ -331,17 +336,33 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 		ErrorHandler::reportError(message, error);
 		return;
 	}
-	summaryDirectoryReport(result.value());
+	summaryDirectoryReport(repositoryPath, result.value());
 
 }
 
-void FileManagementService::summaryDirectoryReport(const Filesystem::DirectoryContentSummary& summary) {
+void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary) {
 	Message report = createTM(SummaryDirectoryReport);
+	report.appendOctetString(repositoryPath);
 
+	if (summary.isTruncated) {
+		ErrorHandler::reportInternalError(ErrorHandler::MessageTooLarge);
+	}
+
+	uint8_t numberOfObjects = 0;
+	size_t reportSize = report.dataSize + sizeof(numberOfObjects);
 	for (const auto& notification: summary.notifications) {
-		report.appendOctetString(notification.directoryPath);
-		report.appendUint8(static_cast<uint8_t>(notification.nodeType));
-		report.appendOctetString(notification.objectName);
+		reportSize += sizeof(notification.nodeType) + sizeof(uint16_t) + notification.objectName.size();
+		if (reportSize >= ECSSMaxMessageSize) {
+			ErrorHandler::reportInternalError(ErrorHandler::MessageTooLarge);
+			break;
+		}
+		numberOfObjects++;
+	}
+
+	report.appendUint8(numberOfObjects);
+	for (uint8_t object = 0; object < numberOfObjects; object++) {
+		report.appendUint8(static_cast<uint8_t>(summary.notifications[object].nodeType));
+		report.appendOctetString(summary.notifications[object].objectName);
 	}
 
 	storeMessage(report);

@@ -133,9 +133,12 @@ public:
 	void reportSummaryDirectory(Message& message);
 
 	/**
-	 * TM[23,13] Create a report with the content of a repository/directory
+	 * TM[23,13] Create a report with the content of a repository/directory.
+	 * Objects that the filesystem or the report can't hold are left out and raise a MessageTooLarge internal error.
+	 * @param repositoryPath The repository path of the originating TC[23,12] request.
+	 * @param summary The objects that the filesystem found in the repository.
 	 */
-	void summaryDirectoryReport(const Filesystem::DirectoryContentSummary& summary);
+	void summaryDirectoryReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary);
 
 	/**
 	 * Ask the FS for the available unallocated memory and return it.
@@ -177,6 +180,19 @@ private:
 		fullPath.append("/");
 		fullPath.append(filePath);
 		return fullPath;
+	}
+
+	/**
+	 * Returns the trimmed filesystem path for a repository.
+	 * @param repositoryPath The repository path; leading and trailing slashes are removed in-place.
+	 * @return The trimmed repository path as a full Path string.
+	 */
+	static Path getRepositoryPath(ObjectPath& repositoryPath) {
+		trim_from_left(repositoryPath, "/");
+		trim_from_right(repositoryPath, "/");
+		Path path = ("");
+		path.append(repositoryPath);
+		return path;
 	}
 };
 
