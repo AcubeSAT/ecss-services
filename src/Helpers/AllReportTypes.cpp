@@ -4,7 +4,6 @@
 #include "Services/HousekeepingService.hpp"
 #include "Services/LargePacketTransferService.hpp"
 #include "Services/MemoryManagementService.hpp"
-#include "Services/OnBoardMonitoringService.hpp"
 #include "Services/ParameterService.hpp"
 #include "Services/ParameterStatisticsService.hpp"
 #include "Services/RealTimeForwardingControlService.hpp"
@@ -47,12 +46,6 @@ namespace AllReportTypes {
 
 	const ServiceDefinitionsVector ST11Reports = {TimeBasedSchedulingService::MessageType::TimeBasedScheduledSummaryReport};
 
-
-	const ServiceDefinitionsVector ST12Reports = {OnBoardMonitoringService::MessageType::ParameterMonitoringDefinitionReport,
-													OnBoardMonitoringService::MessageType::ParameterMonitoringDefinitionStatusReport,
-													OnBoardMonitoringService::MessageType::OutOfLimitsReport,
-													OnBoardMonitoringService::MessageType::CheckTransitionReport};
-													
 	const ServiceDefinitionsVector ST13Reports = {LargePacketTransferService::MessageType::FirstDownlinkPartReport,
 	                                                                         LargePacketTransferService::MessageType::InternalDownlinkPartReport,
 	                                                                         LargePacketTransferService::MessageType::LastDownlinkPartReport};
