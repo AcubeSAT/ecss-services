@@ -6,6 +6,7 @@
 #include "MessageParser.hpp"
 #include "Service.hpp"
 #include "etl/list.h"
+#include "etl/reference_flat_multiset.h"
 
 // Include platform specific files
 #include "Helpers/TimeGetter.hpp"
@@ -63,7 +64,7 @@ private:
 	struct RequestID {
 		ApplicationProcessId applicationID = 0; ///< Application process ID
 		SequenceCount sequenceCount = 0; ///< Packet sequence count
-		SourceId sourceID = 0;       ///< Packet source ID
+		ApplicationProcessUserId sourceID = 0;       ///< Packet source ID
 
 		bool operator!=(const RequestID& rightSide) const {
 			return (sequenceCount != rightSide.sequenceCount) or (applicationID != rightSide.applicationID) or
@@ -84,6 +85,10 @@ private:
 		Message request;                         ///< Hold the received command request
 		RequestID requestID;                     ///< Request ID, characteristic of the definition
 		Time::DefaultCUC requestReleaseTime{0}; ///< Keep the command release time
+
+		bool operator<(const ScheduledActivity& rightSide) const {
+			return requestReleaseTime < rightSide.requestReleaseTime;
+		}
 	};
 
 	/**
@@ -94,19 +99,7 @@ private:
 	 */
 	etl::list<ScheduledActivity, ECSSMaxNumberOfTimeSchedActivities> scheduledActivities;
 
-	/**
-	 * @brief Sort the activities by their release time
-	 *
-	 * @details The ECSS standard requires that the activities are sorted in the TM message
-	 * response. Also it is better to have the activities sorted.
-	 */
-	inline static void
-	sortActivitiesReleaseTime(etl::list<ScheduledActivity, ECSSMaxNumberOfTimeSchedActivities>& schedActivities) {
-		schedActivities.sort([](ScheduledActivity const& leftSide, ScheduledActivity const& rightSide) {
-			// cppcheck-suppress
-			return leftSide.requestReleaseTime < rightSide.requestReleaseTime;
-		});
-	}
+	using ScheduledActivityReferences = etl::reference_flat_multiset<const ScheduledActivity, ECSSMaxNumberOfTimeSchedActivities>;
 
 	/**
 	 * @brief Define a friend in order to be able to access private members during testing
@@ -150,7 +143,7 @@ public:
 	 * This function executes the next activity and removes it from the list.
 	 * @return the requestReleaseTime of next activity to be executed after this time
 	 */
-	Time::DefaultCUC executeScheduledActivity(Time::DefaultCUC currentTime);
+	Time::DefaultCUC executeScheduledActivity(const Time::DefaultCUC& currentTime);
 
 	/**
 	 * @brief TC[11,1] enable the time-based schedule execution function
@@ -190,7 +183,8 @@ public:
 	 * number of activities in the current schedule has been reached, then an @ref
 	 * ErrorHandler::ExecutionStartErrorType is being issued.  Also if the release time of the
 	 * request is less than a set time margin, defined in @ref ECSS_TIME_MARGIN_FOR_ACTIVATION,
-	 * from the current time a @ref ErrorHandler::ExecutionStartErrorType is also issued.
+	 * from the current time a @ref ErrorHandler::ExecutionStartErrorType is also issued. If the
+	 * request fails to parse, a @ref ErrorHandler::ExecutionStartErrorType is also issued.
 	 */
 	void insertActivities(Message& request);
 
@@ -224,7 +218,7 @@ public:
 	 * on the provided list. Generates a TM[11,10] response.
 	 * @param listOfActivities Provide the list of activities that need to be reported on
 	 */
-	void timeBasedScheduleDetailReport(const etl::list<ScheduledActivity, ECSSMaxNumberOfTimeSchedActivities>& listOfActivities);
+	void timeBasedScheduleDetailReport(const ScheduledActivityReferences& listOfActivities);
 
 	/**
 	 * @brief TC[11,9] detail-report activities identified by request identifier
@@ -260,7 +254,7 @@ public:
 	 * on the provided list. Generates a TM[11,13] response.
 	 * @param listOfActivities Provide the list of activities that need to be reported on
 	 */
-	void timeBasedScheduleSummaryReport(const etl::list<ScheduledActivity, ECSSMaxNumberOfTimeSchedActivities>& listOfActivities);
+	void timeBasedScheduleSummaryReport(const ScheduledActivityReferences& listOfActivities);
 
 	/**
 	 * @brief TC[11,5] delete time-based scheduled activities identified by a request identifier
@@ -276,7 +270,8 @@ public:
 	/**
 	 * @brief TC[11,7] time-shift scheduled activities identified by a request identifier
 	 *
-	 * @details Time-shift certain activities by using the unique request identifier
+	 * @details Time-shift certain activities by using the unique request identifier. An activity
+	 * identified by more than one instruction is shifted once.
 	 * @param request Provide the received message as a parameter
 	 * @todo (#234) Definition of the time format is required
 	 * @throws ExecutionStartError If the requested time offset is less than the earliest
