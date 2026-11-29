@@ -26,11 +26,17 @@ public:
 
 private:
     static constexpr uint16_t NumberOfEvents = 6;
+
     /**
-     * Report generation state per event definition. The bitset is indexed by the raw event definition ID
-     * (IDs start at 1), so it holds one extra slot; slot 0 is unused.
+     * A bitset with one slot per event definition, indexed by the raw event definition ID. IDs start at 1,
+     * so it holds one extra slot.
      */
-    etl::bitset<NumberOfEvents + 1> enabledEvents;
+    using EventStates = etl::bitset<NumberOfEvents + 1>;
+
+    /**
+     * Report generation state per event definition. Slot 0 is unused and stays clear.
+     */
+    EventStates enabledEvents;
     static constexpr uint16_t LastElementID = std::numeric_limits<uint16_t>::max();
 	/**
     * Initializes the Event Severity array by setting the default value for each event
@@ -48,17 +54,10 @@ private:
     etl::array<EventReportSeverity, NumberOfEvents> eventDefinitionSeverityArray = {};
 
     /**
-     * Counts the event definitions whose report generation is disabled, ignoring the unused slot 0
-     * of the enabledEvents bitset.
+     * Counts the event definitions whose report generation is disabled.
      */
     uint16_t countDisabledEvents() const {
-        uint16_t disabledEvents = 0;
-        for (size_t i = 1; i < enabledEvents.size(); i++) {
-            if (not enabledEvents[i]) {
-                disabledEvents++;
-            }
-        }
-        return disabledEvents;
+        return static_cast<uint16_t>(NumberOfEvents - enabledEvents.count());
     }
 public:
     inline static constexpr ServiceTypeNum ServiceType = 5;
@@ -103,6 +102,7 @@ public:
     EventReportService()
     {
         enabledEvents.set();
+        enabledEvents.reset(0);
         serviceType = ServiceType;
         initializeEventDefinitionSeverityArray();
     }
@@ -228,7 +228,7 @@ public:
      * Getter for enabledEvents bitset
      * @return enabledEvents, just in case the whole bitset is needed
      */
-    etl::bitset<NumberOfEvents + 1> getStateOfEvents()
+    EventStates getStateOfEvents()
     {
         return enabledEvents;
     }
