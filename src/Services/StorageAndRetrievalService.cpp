@@ -207,12 +207,14 @@ void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetS
                                                             Time::DefaultCUC timestamp) {
 	if (packetStore.storedTelemetryPackets.full()) {
 		if (packetStore.packetStoreType == PacketStore::Bounded) {
-			ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
 			return;
 		}
 		packetStore.storedTelemetryPackets.pop_front();
 	}
 	packetStore.storedTelemetryPackets.emplace_back(timestamp, message);
+	if (packetStore.packetStoreType == PacketStore::Bounded and packetStore.storedTelemetryPackets.full()) {
+		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
+	}
 }
 
 void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::DefaultCUC timestamp) {

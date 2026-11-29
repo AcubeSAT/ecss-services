@@ -52,6 +52,7 @@ private:
 	/**
 	 * Appends a telemetry packet to the packet store, respecting the packet store type: when a circular packet
 	 * store is full, the oldest packet is overwritten; when a bounded packet store is full, the packet is discarded.
+	 * A bounded packet store reports PacketStoreFull once, with the packet that fills it.
 	 */
 	static void pushTelemetryToPacketStore(PacketStore& packetStore, const Message& message, Time::DefaultCUC timestamp);
 

@@ -282,7 +282,7 @@ TEST_CASE("Adding packet stores and telemetry past capacity") {
 		auto& boundedPackets = storageAndRetrieval.getPacketStore(packetStoreIds[boundedStoreIndex]).storedTelemetryPackets;
 		CHECK(boundedPackets.size() == ECSSMaxPacketStoreSize);
 		CHECK(boundedPackets.back().first == Time::DefaultCUC(lastBoundedPacketTime));
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == extraPackets);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == expectedErrors);
 
 		ServiceTests::reset();
 		Services.reset();
