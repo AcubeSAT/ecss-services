@@ -425,7 +425,7 @@ void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const
 	Message pmonStatusReport{ServiceType, MessageType::ParameterMonitoringDefinitionStatusReport, Message::TM, ApplicationId};
 	pmonStatusReport.appendUint16(parameterMonitoringList.size());
 	for (const auto& pmon: parameterMonitoringList) {
-		pmonStatusReport.append<ParameterId>(pmon.first);
+		pmonStatusReport.append<PMONDefinitionId>(pmon.first);
 		pmonStatusReport.appendBoolean(pmon.second.get().isMonitoringEnabled());
 	}
 	storeMessage(pmonStatusReport);

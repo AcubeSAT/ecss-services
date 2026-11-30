@@ -1822,8 +1822,8 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 	}
 
 	SECTION("Enabling the function resets the enabled definitions") {
-		constexpr ParameterId enabledPMONId = 1;
-		constexpr ParameterId disabledPMONId = 2;
+		constexpr PMONDefinitionId enabledPMONId = 1;
+		constexpr PMONDefinitionId disabledPMONId = 2;
 		constexpr PMONRepetitionNumber repetitionCounter = 3;
 		constexpr PMONRepetitionNumber resetRepetitionCounter = 0;
 		initialiseParameterMonitoringDefinitions();
@@ -1863,13 +1863,13 @@ TEST_CASE("Report Status of each Parameter Monitoring Definition", "[service][st
 		CHECK(report.serviceType == OnBoardMonitoringService::ServiceType);
 		CHECK(report.messageType == OnBoardMonitoringService::ParameterMonitoringDefinitionStatusReport);
 		CHECK(report.readUint16() == 4);
-		CHECK(report.read<ParameterId>() == 0);
+		CHECK(report.read<PMONDefinitionId>() == 0);
 		CHECK(report.readBoolean() == true); // Enabled by the fixture
-		CHECK(report.read<ParameterId>() == 1);
+		CHECK(report.read<PMONDefinitionId>() == 1);
 		CHECK(report.readBoolean() == true); // Enabled above
-		CHECK(report.read<ParameterId>() == 2);
+		CHECK(report.read<PMONDefinitionId>() == 2);
 		CHECK(report.readBoolean() == false);
-		CHECK(report.read<ParameterId>() == 3);
+		CHECK(report.read<PMONDefinitionId>() == 3);
 		CHECK(report.readBoolean() == false);
 
 		ServiceTests::reset();
