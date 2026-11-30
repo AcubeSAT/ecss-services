@@ -43,7 +43,17 @@ private:
 	etl::vector<PMONDeltaCheck, ECSSMaxMonitoringDefinitions> deltaChecks;
 
 	/**
-	 * The size of the fields that start each TC[12,5] and TC[12,7] instruction.
+	 * The fields that start each TC[12,5] and TC[12,7] instruction.
+	 */
+	struct InstructionHeader {
+		PMONDefinitionId PMONId;
+		ParameterId monitoredParameterId;
+		PMONRepetitionNumber repetitionNumber;
+		PMON::CheckType checkType;
+	};
+
+	/**
+	 * The size of an InstructionHeader in a request.
 	 */
 	static constexpr uint16_t InstructionHeaderSize = sizeof(PMONDefinitionId) + sizeof(ParameterId) + sizeof(PMONRepetitionNumber) + sizeof(PMON::CheckType);
 
@@ -86,6 +96,14 @@ private:
 	 * @return True: if the criteria of the instruction can be read.
 	 */
 	static bool canReadCriteria(const Message& message, PMON::CheckType checkType);
+
+	/**
+	 * Reads the fields that start a TC[12,5] or TC[12,7] instruction, and checks that the request contains the rest of
+	 * the instruction.
+	 *
+	 * @return The fields, if the request contains the whole instruction and its check type is known.
+	 */
+	static etl::optional<InstructionHeader> readInstructionHeader(Message& message);
 
 	/**
 	 * Performs the error checking of a TC[12,5] instruction that does not depend on its check type.
