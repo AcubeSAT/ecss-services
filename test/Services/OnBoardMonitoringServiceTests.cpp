@@ -52,13 +52,13 @@ struct Fixtures {
 
 	std::optional<Fixtures> Fixtures::instance{};
 
-void initialiseParameterMonitoringDefinitions() {
+void initialiseParameterMonitoringDefinitions(OnBoardMonitoringService& service = onBoardMonitoringService) {
 	// Reset fixtures to the defaults set up by the constructor
 	Fixtures::reset();
-	onBoardMonitoringService.addPMONExpectedValueCheck(ExpectedValueCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition1));
-	onBoardMonitoringService.addPMONLimitCheck(LimitCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition2));
-	onBoardMonitoringService.addPMONDeltaCheck(DeltaCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition3));
-	onBoardMonitoringService.addPMONDeltaCheck(3, etl::ref(Fixtures::getInstance().monitoringDefinition4));
+	service.addPMONExpectedValueCheck(ExpectedValueCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition1));
+	service.addPMONLimitCheck(LimitCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition2));
+	service.addPMONDeltaCheck(DeltaCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition3));
+	service.addPMONDeltaCheck(3, etl::ref(Fixtures::getInstance().monitoringDefinition4));
 }
 
 TEST_CASE("Enable Parameter Monitoring Definitions") {
@@ -213,30 +213,30 @@ TEST_CASE("Change Maximum Transition Reporting Delay") {
 
 TEST_CASE("Delete all Parameter Monitoring Definitions") {
 	SECTION("Valid request to delete all Parameter Monitoring Definitions") {
-		initialiseParameterMonitoringDefinitions();
-		onBoardMonitoringService.parameterMonitoringFunctionStatus = false;
+		OnBoardMonitoringService oBMService = OnBoardMonitoringService(false);
+		initialiseParameterMonitoringDefinitions(oBMService);
 		Message request =
 		    Message(OnBoardMonitoringService::ServiceType,
 		            OnBoardMonitoringService::MessageType::DeleteAllParameterMonitoringDefinitions, Message::TC, 0);
-		MessageParser::execute(request);
+		oBMService.deleteAllParameterMonitoringDefinitions(request);
 		CHECK(ServiceTests::count() == 0);
-		CHECK(onBoardMonitoringService.isPMONListEmpty());
+		CHECK(oBMService.isPMONListEmpty());
 
 		ServiceTests::reset();
 		Services.reset();
 	}
 	SECTION("Invalid request to delete all Parameter Monitoring Definitions") {
-		initialiseParameterMonitoringDefinitions();
-		onBoardMonitoringService.parameterMonitoringFunctionStatus = true;
+		OnBoardMonitoringService oBMService = OnBoardMonitoringService(true);
+		initialiseParameterMonitoringDefinitions(oBMService);
 		Message request =
 		    Message(OnBoardMonitoringService::ServiceType,
 		            OnBoardMonitoringService::MessageType::DeleteAllParameterMonitoringDefinitions, Message::TC, 0);
-		MessageParser::execute(request);
+		oBMService.deleteAllParameterMonitoringDefinitions(request);
 		CHECK(ServiceTests::count() == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidRequestToDeleteAllParameterMonitoringDefinitions) ==
 		      1);
 
-		CHECK(!onBoardMonitoringService.isPMONListEmpty());
+		CHECK(!oBMService.isPMONListEmpty());
 
 		ServiceTests::reset();
 		Services.reset();
@@ -641,6 +641,9 @@ TEST_CASE("Deleted Parameter Monitoring Definitions free their check storage") {
 		constexpr PMONLimit firstLowLimit = 0;
 		constexpr PMONLimit additions = 40;
 		constexpr uint16_t oneDefinition = 1;
+		Message disableFunctionRequest(OnBoardMonitoringService::ServiceType,
+		                               OnBoardMonitoringService::MessageType::DisableParameterMonitoringFunctions, Message::TC, ApplicationId);
+		MessageParser::execute(disableFunctionRequest);
 		for (PMONLimit lowLimit = firstLowLimit; lowLimit < firstLowLimit + additions; lowLimit++) {
 			Message addRequest = addLimitCheckRequest(PMONId, lowLimit, lowLimit + limitRange);
 			MessageParser::execute(addRequest);
@@ -1601,6 +1604,25 @@ TEST_CASE("Delta Check Perform Check") {
 	}
 }
 
+/**
+ * Enables the parameter monitoring function, so that checkAll performs the checks (see 6.12.3.5.1 of the standard)
+ */
+void enableParameterMonitoringFunction() {
+	Message enableFunctionRequest(OnBoardMonitoringService::ServiceType,
+	                              OnBoardMonitoringService::EnableParameterMonitoringFunctions, Message::TC, 0);
+	MessageParser::execute(enableFunctionRequest);
+}
+
+/**
+ * Disables the parameter monitoring function, so that checkAll performs no checks (see 6.12.3.5.2 of the standard)
+ */
+void disableParameterMonitoringFunction() {
+	Message disableFunctionRequest(OnBoardMonitoringService::ServiceType,
+	                               OnBoardMonitoringService::DisableParameterMonitoringFunctions, Message::TC,
+	                               ApplicationId);
+	MessageParser::execute(disableFunctionRequest);
+}
+
 TEST_CASE("Check All Behavior") {
     SECTION("monitoringDefinition1 and 2 enabled") {
         initialiseParameterMonitoringDefinitions();
@@ -1692,5 +1714,183 @@ TEST_CASE("Check All Behavior") {
     	ServiceTests::reset();
     	Services.reset();
     }
+}
+
+TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
+    SECTION("Enable Parameter Monitoring Function") {
+        Message request(OnBoardMonitoringService::ServiceType, 
+                       OnBoardMonitoringService::EnableParameterMonitoringFunctions, 
+                       Message::TC, 
+                       0);
+        
+        // Ensure function starts enabled
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
+        disableParameterMonitoringFunction();
+        REQUIRE(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == false);
+        
+        MessageParser::execute(request);
+        
+        CHECK(ServiceTests::count() == 0);
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
+        
+        ServiceTests::reset();
+        Services.reset();
+    }
+
+    SECTION("Disable Parameter Monitoring Function") {
+        Message request(OnBoardMonitoringService::ServiceType, 
+                       OnBoardMonitoringService::DisableParameterMonitoringFunctions, 
+                       Message::TC, 
+                       0);
+        
+        REQUIRE(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
+        
+        MessageParser::execute(request);
+        
+        CHECK(ServiceTests::count() == 0);
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == false);
+        
+        ServiceTests::reset();
+        Services.reset();
+    }
+
+    SECTION("Invalid Message Type TC[12,15]") {
+        Message request(OnBoardMonitoringService::ServiceType, 
+                       OnBoardMonitoringService::CheckTransitionReport, // Invalid message type
+                       Message::TC, 
+                       0);
+        
+        disableParameterMonitoringFunction();
+        bool initialStatus = onBoardMonitoringService.getParameterMonitoringFunctionStatus();
+        
+        onBoardMonitoringService.enableParameterMonitoringFunction(request);
+        
+        // Status should remain unchanged
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == initialStatus);
+        CHECK(ServiceTests::count() == 0);
+        CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::OtherMessageType) == 1);
+        
+        ServiceTests::reset();
+        Services.reset();
+    }
+
+	SECTION("Invalid Message Type TC[12,16]") {
+    	Message request(OnBoardMonitoringService::ServiceType,
+					   OnBoardMonitoringService::CheckTransitionReport, // Invalid message type
+					   Message::TC,
+					   0);
+
+    	bool initialStatus = onBoardMonitoringService.getParameterMonitoringFunctionStatus();
+
+    	onBoardMonitoringService.disableParameterMonitoringFunction(request);
+
+    	// Status should remain unchanged
+    	CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == initialStatus);
+    	CHECK(ServiceTests::count() == 0);
+    	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::OtherMessageType) == 1);
+
+    	ServiceTests::reset();
+    	Services.reset();
+    }
+
+	SECTION("Monitoring function status gates the parameter monitoring process") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = onBoardMonitoringService.getPMONDefinition(1).get();
+		auto& pmonLimit = dynamic_cast<PMONLimitCheck&>(pmon);
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+		pmonLimit.monitoringEnabled = true;
+		param.setValue(15); // Above the high limit of 9
+
+		// While the parameter monitoring function is disabled, no check is performed
+		disableParameterMonitoringFunction();
+		onBoardMonitoringService.checkAll();
+		CHECK(pmonLimit.getCheckingStatus() == PMON::Unchecked);
+
+		// Once the function is enabled, the out-of-limit value is detected
+		enableParameterMonitoringFunction();
+		onBoardMonitoringService.checkAll();
+		CHECK(pmonLimit.getCheckingStatus() == PMON::AboveHighLimit);
+
+		// Disabling the function stops the monitoring process, so the checking status is not updated any more
+		disableParameterMonitoringFunction();
+		param.setValue(5); // Back within the limits
+		onBoardMonitoringService.checkAll();
+		CHECK(pmonLimit.getCheckingStatus() == PMON::AboveHighLimit);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Enabling the function resets the enabled definitions") {
+		constexpr ParameterId enabledPMONId = 1;
+		constexpr ParameterId disabledPMONId = 2;
+		constexpr PMONRepetitionNumber repetitionCounter = 3;
+		constexpr PMONRepetitionNumber resetRepetitionCounter = 0;
+		initialiseParameterMonitoringDefinitions();
+		auto& enabledPMON = onBoardMonitoringService.getPMONDefinition(enabledPMONId).get();
+		auto& disabledPMON = onBoardMonitoringService.getPMONDefinition(disabledPMONId).get();
+		enabledPMON.monitoringEnabled = true;
+		enabledPMON.checkingStatus = PMON::AboveHighLimit;
+		enabledPMON.repetitionCounter = repetitionCounter;
+		REQUIRE_FALSE(disabledPMON.isMonitoringEnabled());
+		disabledPMON.checkingStatus = PMON::AboveHighThreshold;
+		disabledPMON.repetitionCounter = repetitionCounter;
+
+		enableParameterMonitoringFunction();
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(enabledPMON.getCheckingStatus() == PMON::Unchecked);
+		CHECK(enabledPMON.getRepetitionCounter() == resetRepetitionCounter);
+		CHECK(disabledPMON.getCheckingStatus() == PMON::AboveHighThreshold);
+		CHECK(disabledPMON.getRepetitionCounter() == repetitionCounter);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+TEST_CASE("Report Status of each Parameter Monitoring Definition", "[service][st12]") {
+	SECTION("Valid request produces a TM[12,14] status report") {
+		initialiseParameterMonitoringDefinitions();
+		onBoardMonitoringService.getPMONDefinition(1).get().monitoringEnabled = true;
+
+		Message request(OnBoardMonitoringService::ServiceType,
+		                OnBoardMonitoringService::ReportStatusOfParameterMonitoringDefinition, Message::TC, 0);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.serviceType == OnBoardMonitoringService::ServiceType);
+		CHECK(report.messageType == OnBoardMonitoringService::ParameterMonitoringDefinitionStatusReport);
+		CHECK(report.readUint16() == 4);
+		CHECK(report.read<ParameterId>() == 0);
+		CHECK(report.readBoolean() == true); // Enabled by the fixture
+		CHECK(report.read<ParameterId>() == 1);
+		CHECK(report.readBoolean() == true); // Enabled above
+		CHECK(report.read<ParameterId>() == 2);
+		CHECK(report.readBoolean() == false);
+		CHECK(report.read<ParameterId>() == 3);
+		CHECK(report.readBoolean() == false);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+TEST_CASE("Report Out Of Limits", "[service][st12]") {
+	SECTION("Valid request is accepted without generating a report yet") {
+		initialiseParameterMonitoringDefinitions();
+
+		Message request(OnBoardMonitoringService::ServiceType, OnBoardMonitoringService::ReportOutOfLimits,
+		                Message::TC, 0);
+		MessageParser::execute(request);
+
+		// The TM[12,11] out-of-limits report requires the check transition list, which is not implemented yet
+		CHECK(ServiceTests::count() == 0);
+		CHECK(ServiceTests::hasNoErrors());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
 }
 

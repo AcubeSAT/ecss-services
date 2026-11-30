@@ -98,7 +98,9 @@ bool OnBoardMonitoringService::canAddDefinition(const Message& message, PMONDefi
 }
 
 void OnBoardMonitoringService::addParameterMonitoringDefinitions(Message& message) {
-	message.assertTC(ServiceType, AddParameterMonitoringDefinitions);
+	if (!message.assertTC(ServiceType, AddParameterMonitoringDefinitions)) {
+		return;
+	}
 
 	uint16_t numberOfIds = message.readUint16();
 
@@ -314,7 +316,9 @@ void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& mes
 }
 
 void OnBoardMonitoringService::reportParameterMonitoringDefinitions(Message& message) {
-	message.assertTC(ServiceType, ReportParameterMonitoringDefinitions);
+	if (!message.assertTC(ServiceType, ReportParameterMonitoringDefinitions)) {
+		return;
+	}
 	Message pmonDefinitionReport(ServiceType, MessageType::ParameterMonitoringDefinitionReport, Message::TM, ApplicationId);
 	pmonDefinitionReport.appendUint16(maximumTransitionReportingDelay);
 	uint16_t numberOfIds = message.readUint16();
@@ -381,8 +385,59 @@ void OnBoardMonitoringService::reportParameterMonitoringDefinitions(Message& mes
 	storeMessage(pmonDefinitionReport);
 }
 
+void OnBoardMonitoringService::enableParameterMonitoringFunction(const Message& message) {
+	if (not message.assertTC(ServiceType, EnableParameterMonitoringFunctions)) {
+		return;
+	}
+	parameterMonitoringFunctionStatus = true;
+	for (auto& entry: parameterMonitoringList) {
+		auto& pmon = entry.second.get();
+		if (pmon.isMonitoringEnabled()) {
+			pmon.checkingStatus = PMON::Unchecked;
+			pmon.repetitionCounter = 0;
+		}
+	}
+}
+
+void OnBoardMonitoringService::disableParameterMonitoringFunction(const Message& message) {
+	if (not message.assertTC(ServiceType, DisableParameterMonitoringFunctions)) {
+		return;
+	}
+	parameterMonitoringFunctionStatus = false;
+}
+
+void OnBoardMonitoringService::reportOutOfLimits(const Message& message) {
+	if (not message.assertTC(ServiceType, ReportOutOfLimits)) {
+		return;
+	}
+	// TODO(#334): Generate the TM[12,11] out-of-limits report once the check transition list is available.
+	// The report contents are defined by requirement 6.12.3.12f of ECSS-E-ST-70-41C and require the
+	// transitions recorded by the check transition list, which is introduced together with the ST[12]
+	// event support.
+}
+
+void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const Message& message) {
+	if (not message.assertTC(ServiceType, ReportStatusOfParameterMonitoringDefinition)) {
+		return;
+	}
+	// As per 6.12.3.11c of ECSS-E-ST-70-41C, each notification contains the identifier of the parameter
+	// monitoring definition and its PMON status (enabled/disabled).
+	Message pmonStatusReport{ServiceType, MessageType::ParameterMonitoringDefinitionStatusReport, Message::TM, ApplicationId};
+	pmonStatusReport.appendUint16(parameterMonitoringList.size());
+	for (const auto& pmon: parameterMonitoringList) {
+		pmonStatusReport.append<ParameterId>(pmon.first);
+		pmonStatusReport.appendBoolean(pmon.second.get().isMonitoringEnabled());
+	}
+	storeMessage(pmonStatusReport);
+}
+
 void OnBoardMonitoringService::checkAll() const {
-	for (const auto& entry : parameterMonitoringList) {
+	// As per 6.12.3.6.3a of ECSS-E-ST-70-41C, the parameter monitoring process only runs
+	// while the parameter monitoring function is enabled.
+	if (not parameterMonitoringFunctionStatus) {
+		return;
+	}
+	for (const auto& entry: parameterMonitoringList) {
 		auto& pmon = entry.second.get();
 		if (pmon.isMonitoringEnabled()) {
 			pmon.performCheck();
@@ -415,6 +470,18 @@ void OnBoardMonitoringService::execute(Message& message) {
 			break;
 		case ReportParameterMonitoringDefinitions:
 			reportParameterMonitoringDefinitions(message);
+			break;
+		case ReportOutOfLimits:
+			reportOutOfLimits(message);
+			break;
+		case ReportStatusOfParameterMonitoringDefinition:
+			reportStatusOfParameterMonitoringDefinition(message);
+			break;
+		case EnableParameterMonitoringFunctions:
+			enableParameterMonitoringFunction(message);
+			break;
+		case DisableParameterMonitoringFunctions:
+			disableParameterMonitoringFunction(message);
 			break;
 		default:
 			ErrorHandler::reportInternalError(ErrorHandler::OtherMessageType);
