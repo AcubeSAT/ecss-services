@@ -2,6 +2,7 @@
 #include <ServicePool.hpp>
 #include <catch2/catch_all.hpp>
 #include "Services/EventReportService.hpp"
+#include "Services/ServiceTests.hpp"
 #include "etl/String.hpp"
 
 TEST_CASE("Message is usable", "[message]") {
@@ -225,6 +226,48 @@ TEST_CASE("Requirement 7.3.8 (Octet-string)", "[message][ecss]") {
 
 	auto output = message.readOctetString<10>();
 	CHECK_THAT(output.c_str(), Catch::Matchers::Equals("gaus"));
+}
+
+TEST_CASE("Test string reading", "[message][ecss]") {
+    Message message(0, 0, Message::TC, 0);
+
+    SECTION("Test readString") {
+        message.appendString(String<4>("test"));
+        message.appendString(String<6>("string"));
+		char string1[5];
+		uint8_t string2[7];
+        message.readString(string1, 4);
+        message.readString(string2, 6);
+
+        CHECK_THAT(string1, Catch::Matchers::Equals("test"));
+        CHECK_THAT(reinterpret_cast<const char*>(string2), Catch::Matchers::Equals("string"));
+    }
+
+    SECTION("Test readFixedString") {
+        constexpr size_t FixedStringSize = 8;
+        message.appendUint16(0xCAFE);
+        message.appendFixedString(String<FixedStringSize>("fixed123"));
+        message.appendUint32(0xDEADBEEF);
+
+        CHECK(message.readUint16() == 0xCAFE);
+        const String<FixedStringSize> result = message.readFixedString<FixedStringSize>();
+        CHECK_THAT(result.c_str(), Catch::Matchers::Equals("fixed123"));
+        CHECK(message.readUint32() == 0xDEADBEEF);
+    }
+
+    SECTION("Test readFixedString with insufficient data") {
+        constexpr size_t FixedStringSize = 8;
+        message.appendUint16(0xCAFE);
+
+        const String<FixedStringSize> result = message.readFixedString<FixedStringSize>();
+        CHECK(result.empty());
+        CHECK(ServiceTests::thrownError(ErrorHandler::AcceptanceErrorType::MessageTooShort));
+
+        // The failed read must not consume any bytes
+        CHECK(message.readUint16() == 0xCAFE);
+        ServiceTests::reset();
+    }
+
 }
 
 TEST_CASE("Requirement 7.3.13 (Packet)", "[message][ecss]") {

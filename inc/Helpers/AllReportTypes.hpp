@@ -1,15 +1,8 @@
 #pragma once
-#include "Services/EventActionService.hpp"
-#include "Services/EventReportService.hpp"
-#include "Services/HousekeepingService.hpp"
-#include "Services/LargePacketTransferService.hpp"
-#include "Services/MemoryManagementService.hpp"
-#include "Services/ParameterService.hpp"
-#include "Services/ParameterStatisticsService.hpp"
-#include "Services/RealTimeForwardingControlService.hpp"
-#include "Services/RequestVerificationService.hpp"
-#include "Services/TestService.hpp"
-#include "Services/TimeBasedSchedulingService.hpp"
+#include "etl/vector.h"
+#include "etl/flat_map.h"
+#include "ECSS_Definitions.hpp"
+#include "Helpers/TypeDefinitions.hpp"
 
 /**
  * Namespace containing all the report types for every service type.
@@ -36,6 +29,6 @@ namespace AllReportTypes {
 	 * Flat map containing all the report types, per service. The key is the ServiceType and the value
 	 * is an etl vector containing the report types.
 	 */
-	extern const etl::flat_map<uint8_t, const ServiceDefinitionsVector&, ECSSMaxServiceTypeDefinitions> MessagesOfService;
+	extern const etl::flat_map<ServiceTypeNum, const ServiceDefinitionsVector&, ECSSMaxServiceTypeDefinitions> MessagesOfService;
 
 } // namespace AllReportTypes
