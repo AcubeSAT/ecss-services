@@ -230,47 +230,48 @@ TEST_CASE("Requirement 7.3.8 (Octet-string)", "[message][ecss]") {
 }
 
 TEST_CASE("Test string reading", "[message][ecss]") {
-    Message message(0, 0, Message::TC, 0);
+	Message message(0, 0, Message::TC, 0);
+	constexpr uint16_t LeadingValue = 0xCAFE;
 
-    SECTION("Test readString") {
-        constexpr std::string_view Word1 = "test";
-        constexpr std::string_view Word2 = "string";
-        message.appendString(String<Word1.size()>(Word1.data()));
-        message.appendString(String<Word2.size()>(Word2.data()));
-        char string1[Word1.size() + 1] = {};
-        uint8_t string2[Word2.size() + 1] = {};
-        message.readString(string1, Word1.size());
-        message.readString(string2, Word2.size());
+	SECTION("Test readString") {
+		constexpr std::string_view Word1 = "test";
+		constexpr std::string_view Word2 = "string";
+		message.appendString(String<Word1.size()>(Word1.data()));
+		message.appendString(String<Word2.size()>(Word2.data()));
+		char string1[Word1.size() + 1] = {};
+		uint8_t string2[Word2.size() + 1] = {};
+		message.readString(string1, Word1.size());
+		message.readString(string2, Word2.size());
 
-        CHECK_THAT(string1, Catch::Matchers::Equals(Word1.data()));
-        CHECK_THAT(reinterpret_cast<const char*>(string2), Catch::Matchers::Equals(Word2.data()));
-    }
+		CHECK_THAT(string1, Catch::Matchers::Equals(Word1.data()));
+		CHECK_THAT(reinterpret_cast<const char*>(string2), Catch::Matchers::Equals(Word2.data()));
+	}
 
-    SECTION("Test readFixedString") {
-        constexpr std::string_view Word = "fixed123";
-        message.appendUint16(0xCAFE);
-        message.appendFixedString(String<Word.size()>(Word.data()));
-        message.appendUint32(0xDEADBEEF);
+	SECTION("Test readFixedString") {
+		constexpr std::string_view Word = "fixed123";
+		constexpr uint32_t TrailingValue = 0xDEADBEEF;
+		message.appendUint16(LeadingValue);
+		message.appendFixedString(String<Word.size()>(Word.data()));
+		message.appendUint32(TrailingValue);
 
-        CHECK(message.readUint16() == 0xCAFE);
-        const String<Word.size()> result = message.readFixedString<Word.size()>();
-        CHECK_THAT(result.c_str(), Catch::Matchers::Equals(Word.data()));
-        CHECK(message.readUint32() == 0xDEADBEEF);
-    }
+		CHECK(message.readUint16() == LeadingValue);
+		const String<Word.size()> result = message.readFixedString<Word.size()>();
+		CHECK_THAT(result.c_str(), Catch::Matchers::Equals(Word.data()));
+		CHECK(message.readUint32() == TrailingValue);
+	}
 
-    SECTION("Test readFixedString with insufficient data") {
-        constexpr size_t FixedStringSize = sizeof(uint16_t) + 1;
-        message.appendUint16(0xCAFE);
+	SECTION("Test readFixedString with insufficient data") {
+		constexpr size_t FixedStringSize = sizeof(uint16_t) + 1;
+		message.appendUint16(LeadingValue);
 
-        const String<FixedStringSize> result = message.readFixedString<FixedStringSize>();
-        CHECK(result.empty());
-        CHECK(ServiceTests::thrownError(ErrorHandler::AcceptanceErrorType::MessageTooShort));
+		const String<FixedStringSize> result = message.readFixedString<FixedStringSize>();
+		CHECK(result.empty());
+		CHECK(ServiceTests::thrownError(ErrorHandler::AcceptanceErrorType::MessageTooShort));
 
-        // The failed read must not consume any bytes
-        CHECK(message.readUint16() == 0xCAFE);
-        ServiceTests::reset();
-    }
-
+		// The failed read must not consume any bytes
+		CHECK(message.readUint16() == LeadingValue);
+		ServiceTests::reset();
+	}
 }
 
 TEST_CASE("Requirement 7.3.13 (Packet)", "[message][ecss]") {
