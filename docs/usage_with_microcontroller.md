@@ -154,6 +154,18 @@ void ErrorHandler::logError(ErrorType errorType) {
 }
 ```
 
+To log failed ETL checks, such as a push onto a full container, call @ref ErrorHandler::registerEtlErrorLogger. For
+example, you can add this to your `ErrorHandler.cpp`:
+
+```cpp
+[[maybe_unused]] const int etlErrorLoggerRegistered = (ErrorHandler::registerEtlErrorLogger(), 0);
+```
+
+If an ETL check can fail in an interrupt handler, your `Logger::log` must be safe to call there.
+
+ETL does not call `assert()` on a failed check, even in builds that define `DEBUG`. If you want the program to halt,
+register your own callback in place of the error logger.
+
 ### Using the Timer
 
 A significant portion of the PUS functionalities uses timestamps, for example in order to compare message reception times,

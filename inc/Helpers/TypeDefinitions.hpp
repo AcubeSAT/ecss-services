@@ -8,6 +8,7 @@ using ParameterReportStructureId = uint8_t;
 using EventDefinitionId = uint16_t;
 using NumberOfEventActionDefinitions = uint8_t;
 using ParameterId = uint16_t;
+using PMONDefinitionId = uint16_t;
 using ParameterSampleCount = uint16_t;
 using SamplingInterval = uint16_t;
 using MemoryAddress = uint32_t;
