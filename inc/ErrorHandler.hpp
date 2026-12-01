@@ -141,9 +141,13 @@ public:
 		PacketStoreFull = 24,
 
 		/**
+		 * Attempt to insert an element whose key is already in a map
+		 */
+		DuplicateMapKey = 25,
+		/**
 		 * PMON Check transition cannot be stored because the internal buffer is full
 		 */
-		PMONCheckTransitionsFull = 25,
+		PMONCheckTransitionsFull = 26,
 	};
 
 	/**
@@ -167,7 +171,7 @@ public:
 		 */
 		StringTooShort = 4,
 		/**
-		 * Cannot parse a Message, because there is an error in its secondary header
+		 * Cannot parse a Message, because there is an error in its secondary header or its data does not fit in a Message
 		 */
 		UnacceptableMessage = 5
 	};
@@ -448,13 +452,24 @@ public:
 		 */
 		RepositoryPathLeadsToFile = 62,
 		/**
-		 * PMON Check Type is requested, but it is missing (ST[12])
+		 * Attempt to add or modify a parameter monitoring definition, but the instruction refers to an unknown check
+		 * type (ST[12])
 		 */
-		 PMONCheckTypeMissing = 63,
+		PMONCheckTypeInvalid = 63,
 		/**
 		 * Attempt to load, dump, or check a memory area whose data length exceeds the transfer buffer (ST[06])
 		 */
 		UnableToHandleMemoryDataLength = 64,
+		/**
+		 * Attempt to modify a parameter monitoring definition, but the instruction refers to a check type that is not
+		 * the one used in that parameter monitoring definition (ST[12]).
+		 */
+		DifferentParameterMonitoringDefinitionAndCheckType = 65,
+		/**
+		 * Attempt to report more scheduled activities than a time-based schedule detail or summary report can hold
+		 * (ST[11])
+		 */
+		TimeBasedScheduleReportIsFull = 66,
 	};
 
 	/**

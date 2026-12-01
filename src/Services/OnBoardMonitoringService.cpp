@@ -11,7 +11,7 @@ void OnBoardMonitoringService::enableParameterMonitoringDefinitions(Message& mes
 
 	uint16_t const numberOfPMONDefinitions = message.readUint16();
 	for (uint16_t i = 0; i < numberOfPMONDefinitions; i++) {
-		const ParameterId currentId = message.read<ParameterId>();
+		const PMONDefinitionId currentId = message.read<PMONDefinitionId>();
 		auto definition = parameterMonitoringList.find(currentId);
 		if (definition == parameterMonitoringList.end()) {
 			ErrorHandler::reportError(
@@ -32,7 +32,7 @@ void OnBoardMonitoringService::disableParameterMonitoringDefinitions(Message& me
 
 	uint16_t const numberOfPMONDefinitions = message.readUint16();
 	for (uint16_t i = 0; i < numberOfPMONDefinitions; i++) {
-		const ParameterId currentId = message.read<ParameterId>();
+		const PMONDefinitionId currentId = message.read<PMONDefinitionId>();
 		auto definition = parameterMonitoringList.find(currentId);
 		if (definition == parameterMonitoringList.end()) {
 			ErrorHandler::reportError(
@@ -64,6 +64,57 @@ void OnBoardMonitoringService::deleteAllParameterMonitoringDefinitions(const Mes
 	parameterMonitoringList.clear();
 }
 
+bool OnBoardMonitoringService::canReadCriteria(const Message& message, PMON::CheckType checkType) {
+	uint16_t criteriaSize = 0;
+	switch (checkType) {
+		case PMON::CheckType::Limit:
+			criteriaSize = 2 * (sizeof(PMONLimit) + sizeof(EventDefinitionId));
+			break;
+		case PMON::CheckType::ExpectedValue:
+			criteriaSize = sizeof(PMONBitMask) + sizeof(PMONExpectedValue) + sizeof(EventDefinitionId);
+			break;
+		case PMON::CheckType::Delta:
+			criteriaSize = 2 * (sizeof(DeltaThreshold) + sizeof(EventDefinitionId)) + sizeof(NumberOfConsecutiveDeltaChecks);
+			break;
+		default:
+			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::PMONCheckTypeInvalid);
+			return false;
+	}
+	return ErrorHandler::assertRequest(message.readPosition + criteriaSize <= message.dataSize, message, ErrorHandler::MessageTooShort);
+}
+
+etl::optional<OnBoardMonitoringService::InstructionHeader> OnBoardMonitoringService::readInstructionHeader(Message& message) {
+	if (not ErrorHandler::assertRequest(message.readPosition + InstructionHeaderSize <= message.dataSize, message, ErrorHandler::MessageTooShort)) {
+		return {};
+	}
+
+	InstructionHeader header{};
+	header.PMONId = message.read<PMONDefinitionId>();
+	header.monitoredParameterId = message.read<ParameterId>();
+	header.repetitionNumber = message.read<PMONRepetitionNumber>();
+	header.checkType = message.read<PMON::CheckType>();
+	if (not canReadCriteria(message, header.checkType)) {
+		return {};
+	}
+	return header;
+}
+
+bool OnBoardMonitoringService::canAddDefinition(const Message& message, PMONDefinitionId PMONId, ParameterId monitoredParameterId) const {
+	if (parameterMonitoringList.full()) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ParameterMonitoringListIsFull);
+		return false;
+	}
+	if (parameterMonitoringList.contains(PMONId)) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::AddAlreadyExistingParameter);
+		return false;
+	}
+	if (!Services.parameterManagement.parameterExists(monitoredParameterId)) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::GetNonExistingParameterMonitoringDefinition);
+		return false;
+	}
+	return true;
+}
+
 void OnBoardMonitoringService::addParameterMonitoringDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, AddParameterMonitoringDefinitions)) {
 		return;
@@ -72,55 +123,45 @@ void OnBoardMonitoringService::addParameterMonitoringDefinitions(Message& messag
 	uint16_t numberOfIds = message.readUint16();
 
 	for (uint16_t i = 0; i < numberOfIds; i++) {
-		ParameterId currentPMONId = message.read<ParameterId>();
-		ParameterId currentMonitoredParameterId = message.read<ParameterId>();
-		PMONRepetitionNumber currentPMONRepetitionNumber = message.read<PMONRepetitionNumber>();
-		uint16_t checkTypeValue = message.readEnum8();
-		auto currentCheckType = static_cast<PMON::CheckType>(checkTypeValue);
-
-		auto parameterToBeAdded = Services.parameterManagement.getParameter(currentMonitoredParameterId);
-		if (!parameterToBeAdded) {
-			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::GetNonExistingParameterMonitoringDefinition);
-			continue;
+		const auto header = readInstructionHeader(message);
+		if (not header) {
+			return;
 		}
+		const bool canBeAdded = canAddDefinition(message, header->PMONId, header->monitoredParameterId);
 
-		if (parameterMonitoringList.find(currentPMONId) != parameterMonitoringList.end()) {
-			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::AddAlreadyExistingParameter);
-			continue;
-		}
-
-		if (parameterMonitoringList.full()) {
-			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ParameterMonitoringListIsFull);
-			continue;
-		}
-
-		switch (currentCheckType) {
+		switch (header->checkType) {
 			case PMON::CheckType::Limit: {
 				PMONLimit lowLimit = message.read<PMONLimit>();
 				EventDefinitionId belowLowLimitEventId = message.read<EventDefinitionId>();
 				PMONLimit highLimit = message.read<PMONLimit>();
 				EventDefinitionId aboveHighLimitEventId = message.read<EventDefinitionId>();
+				if (not canBeAdded) {
+					continue;
+				}
 				if (highLimit <= lowLimit) {
 					ErrorHandler::reportError(
 					    message, ErrorHandler::ExecutionStartErrorType::HighLimitIsLowerThanLowLimit);
 					continue;
 				}
-				PMONLimitCheck limitCheck(currentMonitoredParameterId, currentPMONRepetitionNumber,
+				PMONLimitCheck limitCheck(header->monitoredParameterId, header->repetitionNumber,
 				                          lowLimit, belowLowLimitEventId, highLimit, aboveHighLimitEventId);
 				limitCheck.setCheckingStatus(PMON::Unchecked);
 				limitCheck.setMonitoringEnabled(false);
-				addPMONLimitCheck(currentPMONId, limitCheck);
+				addPMONLimitCheck(header->PMONId, limitCheck);
 				break;
 			}
 			case PMON::CheckType::ExpectedValue: {
 				PMONBitMask mask = message.read<PMONBitMask>();
 				PMONExpectedValue expectedValue = message.read<PMONExpectedValue>();
 				EventDefinitionId unexpectedValueEvent = message.read<EventDefinitionId>();
-				PMONExpectedValueCheck expectedValueCheck(currentMonitoredParameterId, currentPMONRepetitionNumber,
+				if (not canBeAdded) {
+					continue;
+				}
+				PMONExpectedValueCheck expectedValueCheck(header->monitoredParameterId, header->repetitionNumber,
 				                                          expectedValue, mask, unexpectedValueEvent);
 				expectedValueCheck.setCheckingStatus(PMON::Unchecked);
 				expectedValueCheck.setMonitoringEnabled(false);
-				addPMONExpectedValueCheck(currentPMONId, expectedValueCheck);
+				addPMONExpectedValueCheck(header->PMONId, expectedValueCheck);
 				break;
 			}
 			case PMON::CheckType::Delta: {
@@ -129,18 +170,23 @@ void OnBoardMonitoringService::addParameterMonitoringDefinitions(Message& messag
 				DeltaThreshold highDeltaThreshold = message.read<DeltaThreshold>();
 				EventDefinitionId aboveHighThresholdEventId = message.read<EventDefinitionId>();
 				NumberOfConsecutiveDeltaChecks numberOfConsecutiveDeltaChecks = message.read<NumberOfConsecutiveDeltaChecks>();
+				if (not canBeAdded) {
+					continue;
+				}
 				if (highDeltaThreshold <= lowDeltaThreshold) {
 					ErrorHandler::reportError(
 					    message, ErrorHandler::ExecutionStartErrorType::HighThresholdIsLowerThanLowThreshold);
 					continue;
 				}
-				PMONDeltaCheck deltaCheck(currentMonitoredParameterId, currentPMONRepetitionNumber,
+				PMONDeltaCheck deltaCheck(header->monitoredParameterId, header->repetitionNumber,
 				                          numberOfConsecutiveDeltaChecks, lowDeltaThreshold, belowLowThresholdEventId, highDeltaThreshold, aboveHighThresholdEventId);
 				deltaCheck.setCheckingStatus(PMON::Unchecked);
 				deltaCheck.setMonitoringEnabled(false);
-				addPMONDeltaCheck(currentPMONId, deltaCheck);
+				addPMONDeltaCheck(header->PMONId, deltaCheck);
 				break;
 			}
+			default:
+				return;
 		}
 	}
 }
@@ -149,7 +195,7 @@ void OnBoardMonitoringService::deleteParameterMonitoringDefinitions(Message& mes
 	message.assertTC(ServiceType, DeleteParameterMonitoringDefinitions);
 	uint16_t numberOfIds = message.readUint16();
 	for (uint16_t i = 0; i < numberOfIds; i++) {
-		ParameterId currentPMONId = message.read<ParameterId>();
+		PMONDefinitionId currentPMONId = message.read<PMONDefinitionId>();
 
 		if (parameterMonitoringList.find(currentPMONId) == parameterMonitoringList.end()) {
 			ErrorHandler::reportError(message, ErrorHandler::InvalidRequestToDeleteParameterMonitoringDefinition);
@@ -165,6 +211,23 @@ void OnBoardMonitoringService::deleteParameterMonitoringDefinitions(Message& mes
 	}
 }
 
+etl::optional<etl::reference_wrapper<PMON>> OnBoardMonitoringService::findDefinitionToModify(const Message& message, PMONDefinitionId PMONId, ParameterId monitoredParameterId, PMON::CheckType checkType) const {
+	const auto definition = parameterMonitoringList.find(PMONId);
+	if (definition == parameterMonitoringList.end()) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ModifyParameterNotInTheParameterMonitoringList);
+		return {};
+	}
+	if (definition->second.get().getMonitoredParameterId() != monitoredParameterId) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::DifferentParameterMonitoringDefinitionAndMonitoredParameter);
+		return {};
+	}
+	if (definition->second.get().getCheckType() != checkType) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::DifferentParameterMonitoringDefinitionAndCheckType);
+		return {};
+	}
+	return definition->second;
+}
+
 void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, ModifyParameterMonitoringDefinitions)) {
 		return;
@@ -173,36 +236,22 @@ void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& mes
 	uint16_t numberOfIds = message.readUint16();
 
 	for (uint16_t i = 0; i < numberOfIds; i++) {
-		ParameterId currentPMONId = message.read<ParameterId>();
-		ParameterId currentMonitoredParameterId = message.read<ParameterId>();
-		PMONRepetitionNumber currentPMONRepetitionNumber = message.read<PMONRepetitionNumber>();
-		uint16_t currentCheckType = message.readEnum8();
-
-		auto it = parameterMonitoringList.find(currentPMONId);
-
-		if (it == parameterMonitoringList.end()) {
-			ErrorHandler::reportError(
-			    message, ErrorHandler::ExecutionStartErrorType::ModifyParameterNotInTheParameterMonitoringList);
+		const auto header = readInstructionHeader(message);
+		if (not header) {
 			return;
 		}
+		const auto definition = findDefinitionToModify(message, header->PMONId, header->monitoredParameterId, header->checkType);
 
-		if (getPMONDefinition(currentPMONId).get().getMonitoredParameterId() != currentMonitoredParameterId) {
-			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::
-			                                       DifferentParameterMonitoringDefinitionAndMonitoredParameter);
-			return;
-		}
-
-		PMON& pmon = it->second.get();
-		pmon.setRepetitionCounter(0);
-		pmon.setRepetitionNumber(currentPMONRepetitionNumber);
-		pmon.setCheckingStatus(PMON::Unchecked);
-
-		switch (static_cast<PMON::CheckType>(currentCheckType)) {
+		switch (header->checkType) {
 			case PMON::CheckType::Limit: {
 				PMONLimit lowLimit = message.read<PMONLimit>();
 				EventDefinitionId belowLowLimitEventId = message.read<EventDefinitionId>();
 				PMONLimit highLimit = message.read<PMONLimit>();
 				EventDefinitionId aboveHighLimitEventId = message.read<EventDefinitionId>();
+
+				if (not definition) {
+					continue;
+				}
 
 				if (highLimit <= lowLimit) {
 					ErrorHandler::reportError(
@@ -210,7 +259,7 @@ void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& mes
 					continue;
 				}
 
-				auto& limitCheck = static_cast<PMONLimitCheck&>(pmon);
+				auto& limitCheck = static_cast<PMONLimitCheck&>(definition->get());
 				limitCheck.setLowLimit(lowLimit);
 				limitCheck.setBelowLowLimitEvent(belowLowLimitEventId);
 				limitCheck.setHighLimit(highLimit);
@@ -224,7 +273,11 @@ void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& mes
 				PMONExpectedValue expectedValue = message.read<PMONExpectedValue>();
 				EventDefinitionId unexpectedValueEvent = message.read<EventDefinitionId>();
 
-				auto& expectedValueCheck = static_cast<PMONExpectedValueCheck&>(pmon);
+				if (not definition) {
+					continue;
+				}
+
+				auto& expectedValueCheck = static_cast<PMONExpectedValueCheck&>(definition->get());
 				expectedValueCheck.setMask(mask);
 				expectedValueCheck.setExpectedValue(expectedValue);
 				expectedValueCheck.setUnexpectedValueEvent(unexpectedValueEvent);
@@ -238,13 +291,17 @@ void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& mes
 				EventDefinitionId aboveHighThresholdEventId = message.read<EventDefinitionId>();
 				NumberOfConsecutiveDeltaChecks numberOfConsecutiveDeltaChecks = message.read<NumberOfConsecutiveDeltaChecks>();
 
+				if (not definition) {
+					continue;
+				}
+
 				if (highDeltaThreshold <= lowDeltaThreshold) {
 					ErrorHandler::reportError(
 					    message, ErrorHandler::ExecutionStartErrorType::HighThresholdIsLowerThanLowThreshold);
 					continue;
 				}
 
-				auto& deltaCheck = static_cast<PMONDeltaCheck&>(pmon);
+				auto& deltaCheck = static_cast<PMONDeltaCheck&>(definition->get());
 				deltaCheck.setNumberOfConsecutiveDeltaChecks(numberOfConsecutiveDeltaChecks);
 				deltaCheck.setLowDeltaThreshold(lowDeltaThreshold);
 				deltaCheck.setBelowLowThresholdEvent(belowLowThresholdEventId);
@@ -252,7 +309,15 @@ void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& mes
 				deltaCheck.setAboveHighThresholdEvent(aboveHighThresholdEventId);
 				break;
 			}
+
+			default:
+				return;
 		}
+
+		PMON& pmon = definition->get();
+		pmon.setRepetitionCounter(0);
+		pmon.setRepetitionNumber(header->repetitionNumber);
+		pmon.setCheckingStatus(PMON::Unchecked);
 	}
 }
 
@@ -266,7 +331,7 @@ void OnBoardMonitoringService::reportParameterMonitoringDefinitions(Message& mes
 
 	uint16_t numberOfDefinitions = 0;
 	for (uint16_t i = 0; i < numberOfIds; i++) {
-		if (parameterMonitoringList.contains(message.read<ParameterId>())) {
+		if (parameterMonitoringList.contains(message.read<PMONDefinitionId>())) {
 			numberOfDefinitions++;
 		}
 	}
@@ -275,7 +340,7 @@ void OnBoardMonitoringService::reportParameterMonitoringDefinitions(Message& mes
 	message.skipBytes(sizeof(numberOfIds));
 
 	for (uint16_t i = 0; i < numberOfIds; i++) {
-		auto currentPMONId = message.read<ParameterId>();
+		auto currentPMONId = message.read<PMONDefinitionId>();
 
 		auto it = parameterMonitoringList.find(currentPMONId);
 		if (it == parameterMonitoringList.end()) {
@@ -285,7 +350,7 @@ void OnBoardMonitoringService::reportParameterMonitoringDefinitions(Message& mes
 
 		PMON& pmon = it->second.get();
 
-		pmonDefinitionReport.append<ParameterId>(currentPMONId);
+		pmonDefinitionReport.append<PMONDefinitionId>(currentPMONId);
 		pmonDefinitionReport.append<ParameterId>(pmon.getMonitoredParameterId());
 		pmonDefinitionReport.appendBoolean(pmon.isMonitoringEnabled());
 		pmonDefinitionReport.append<PMONRepetitionNumber>(pmon.getRepetitionNumber());
@@ -368,7 +433,7 @@ void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const
 	Message pmonStatusReport{ServiceType, MessageType::ParameterMonitoringDefinitionStatusReport, Message::TM, ApplicationId};
 	pmonStatusReport.appendUint16(parameterMonitoringList.size());
 	for (const auto& pmon: parameterMonitoringList) {
-		pmonStatusReport.append<ParameterId>(pmon.first);
+		pmonStatusReport.append<PMONDefinitionId>(pmon.first);
 		pmonStatusReport.appendBoolean(pmon.second.get().isMonitoringEnabled());
 	}
 	storeMessage(pmonStatusReport);
