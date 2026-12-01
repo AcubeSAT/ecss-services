@@ -296,7 +296,7 @@ TEST_CASE("Packet whose data does not fit in a message returns empty message", "
 			otherFields += CRCHelper::CRCField;
 		}
 
-		std::vector<uint8_t> packetThatFits = createPacket(packetType, otherFields + ECSSMaxMessageSize);
+		auto packetThatFits = createPacket(packetType, otherFields + ECSSMaxMessageSize);
 		Message message = MessageParser::parse(packetThatFits.data(), packetThatFits.size());
 		CHECK(message.serviceType == TestService::ServiceType);
 		CHECK(message.dataSize == ECSSMaxMessageSize);
@@ -304,7 +304,7 @@ TEST_CASE("Packet whose data does not fit in a message returns empty message", "
 
 		uint32_t const largestPacketDataFieldSize = std::numeric_limits<uint16_t>::max() + 1;
 		for (uint32_t packetDataFieldSize: {otherFields + ECSSMaxMessageSize + 1U, largestPacketDataFieldSize}) {
-			std::vector<uint8_t> packet = createPacket(packetType, packetDataFieldSize);
+			auto packet = createPacket(packetType, packetDataFieldSize);
 			Message rejectedMessage = MessageParser::parse(packet.data(), packet.size());
 
 			CHECK(rejectedMessage.serviceType == 0);

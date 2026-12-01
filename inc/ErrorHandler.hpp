@@ -1,6 +1,7 @@
 #ifndef PROJECT_ERRORHANDLER_HPP
 #define PROJECT_ERRORHANDLER_HPP
 
+#include <etl/exception.h>
 #include <type_traits>
 #include "Helpers/TypeDefinitions.hpp"
 
@@ -26,6 +27,11 @@ private:
 	 */
 	template <typename ErrorType>
 	static void logError(ErrorType errorType);
+
+	/**
+	 * Log a failed ETL check to a logging facility.
+	 */
+	static void logEtlError(const etl::exception& etlError);
 
 public:
 	enum InternalErrorType {
@@ -128,7 +134,16 @@ public:
 		/**
  		 * A packet failed CRC validation and cannot be trusted
  		 */
-		InvalidCRC = 23
+		InvalidCRC = 23,
+		/**
+		 * A full bounded packet store discarded a new packet (ST[15])
+		 */
+		PacketStoreFull = 24,
+
+		/**
+		 * Attempt to insert an element whose key is already in a map
+		 */
+		DuplicateMapKey = 25,
 	};
 
 	/**
@@ -577,6 +592,11 @@ public:
 	 * @param line Optional source line from a failed assertion.
 	 */
 	static void reportInternalError(InternalErrorType errorCode, const char* file = nullptr, int line = 0);
+
+	/**
+	 * Register a callback that logs failed ETL checks, such as a push onto a full container.
+	 */
+	static void registerEtlErrorLogger();
 
 	/**
 	 * Make an assertion, to ensure that a runtime condition is met.

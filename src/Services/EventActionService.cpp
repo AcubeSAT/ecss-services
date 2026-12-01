@@ -34,8 +34,7 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 		}
 		if (existingDefinition != eventActionDefinitionMap.end()) {
 			eventActionDefinitionMap.erase(existingDefinition);
-		}
-		if (eventActionDefinitionMap.full()) {
+		} else if (eventActionDefinitionMap.full()) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionDefinitionsMapIsFull);
 			continue;
 		}

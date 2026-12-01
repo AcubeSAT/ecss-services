@@ -52,13 +52,13 @@ struct Fixtures {
 
 	std::optional<Fixtures> Fixtures::instance{};
 
-void initialiseParameterMonitoringDefinitions() {
+void initialiseParameterMonitoringDefinitions(OnBoardMonitoringService& service = onBoardMonitoringService) {
 	// Reset fixtures to the defaults set up by the constructor
 	Fixtures::reset();
-	onBoardMonitoringService.addPMONExpectedValueCheck(ExpectedValueCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition1));
-	onBoardMonitoringService.addPMONLimitCheck(LimitCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition2));
-	onBoardMonitoringService.addPMONDeltaCheck(DeltaCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition3));
-	onBoardMonitoringService.addPMONDeltaCheck(3, etl::ref(Fixtures::getInstance().monitoringDefinition4));
+	service.addPMONExpectedValueCheck(ExpectedValueCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition1));
+	service.addPMONLimitCheck(LimitCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition2));
+	service.addPMONDeltaCheck(DeltaCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition3));
+	service.addPMONDeltaCheck(3, etl::ref(Fixtures::getInstance().monitoringDefinition4));
 }
 
 TEST_CASE("Enable Parameter Monitoring Definitions") {
@@ -108,6 +108,30 @@ TEST_CASE("Enable Parameter Monitoring Definitions") {
 		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().monitoringEnabled == true));
 		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().repetitionCounter == 0);
 		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().repetitionCounter == 0);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+	SECTION("Enabling resets the repetition counter and keeps the repetition number") {
+		initialiseParameterMonitoringDefinitions();
+		constexpr uint16_t numberOfIds = 1;
+		constexpr PMONDefinitionId PMONId = 1;
+		constexpr PMONRepetitionNumber repetitionCounter = 3;
+		constexpr PMONRepetitionNumber resetRepetitionCounter = 0;
+		auto& definition = onBoardMonitoringService.getPMONDefinition(PMONId).get();
+		const PMONRepetitionNumber repetitionNumber = definition.repetitionNumber;
+		definition.repetitionCounter = repetitionCounter;
+
+		Message request(OnBoardMonitoringService::ServiceType,
+		                OnBoardMonitoringService::MessageType::EnableParameterMonitoringDefinitions, Message::TC, ApplicationId);
+		request.appendUint16(numberOfIds);
+		request.append<PMONDefinitionId>(PMONId);
+
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(definition.getRepetitionCounter() == resetRepetitionCounter);
+		CHECK(definition.getRepetitionNumber() == repetitionNumber);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -189,30 +213,30 @@ TEST_CASE("Change Maximum Transition Reporting Delay") {
 
 TEST_CASE("Delete all Parameter Monitoring Definitions") {
 	SECTION("Valid request to delete all Parameter Monitoring Definitions") {
-		initialiseParameterMonitoringDefinitions();
-		onBoardMonitoringService.parameterMonitoringFunctionStatus = false;
+		OnBoardMonitoringService oBMService = OnBoardMonitoringService(false);
+		initialiseParameterMonitoringDefinitions(oBMService);
 		Message request =
 		    Message(OnBoardMonitoringService::ServiceType,
 		            OnBoardMonitoringService::MessageType::DeleteAllParameterMonitoringDefinitions, Message::TC, 0);
-		MessageParser::execute(request);
+		oBMService.deleteAllParameterMonitoringDefinitions(request);
 		CHECK(ServiceTests::count() == 0);
-		CHECK(onBoardMonitoringService.isPMONListEmpty());
+		CHECK(oBMService.isPMONListEmpty());
 
 		ServiceTests::reset();
 		Services.reset();
 	}
 	SECTION("Invalid request to delete all Parameter Monitoring Definitions") {
-		initialiseParameterMonitoringDefinitions();
-		onBoardMonitoringService.parameterMonitoringFunctionStatus = true;
+		OnBoardMonitoringService oBMService = OnBoardMonitoringService(true);
+		initialiseParameterMonitoringDefinitions(oBMService);
 		Message request =
 		    Message(OnBoardMonitoringService::ServiceType,
 		            OnBoardMonitoringService::MessageType::DeleteAllParameterMonitoringDefinitions, Message::TC, 0);
-		MessageParser::execute(request);
+		oBMService.deleteAllParameterMonitoringDefinitions(request);
 		CHECK(ServiceTests::count() == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidRequestToDeleteAllParameterMonitoringDefinitions) ==
 		      1);
 
-		CHECK(!onBoardMonitoringService.isPMONListEmpty());
+		CHECK(!oBMService.isPMONListEmpty());
 
 		ServiceTests::reset();
 		Services.reset();
@@ -582,6 +606,115 @@ TEST_CASE("Delete Parameter Monitoring Definitions") {
 
 		CHECK(onBoardMonitoringService.getCount(PMONIds[0]) == 1);
 		CHECK(onBoardMonitoringService.getCount(PMONIds[1]) == 0);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+Message addLimitCheckRequest(PMONDefinitionId PMONId, PMONLimit lowLimit, PMONLimit highLimit) {
+	constexpr uint16_t numberOfIds = 1;
+	constexpr ParameterId monitoredParameterId = 0;
+	constexpr PMONRepetitionNumber repetitionNumber = 5;
+	constexpr EventDefinitionId belowLowLimitEvent = 8;
+	constexpr EventDefinitionId aboveHighLimitEvent = 10;
+
+	Message request(OnBoardMonitoringService::ServiceType,
+	                OnBoardMonitoringService::MessageType::AddParameterMonitoringDefinitions, Message::TC, ApplicationId);
+	request.appendUint16(numberOfIds);
+	request.append<PMONDefinitionId>(PMONId);
+	request.append<ParameterId>(monitoredParameterId);
+	request.append<PMONRepetitionNumber>(repetitionNumber);
+	request.append<PMON::CheckType>(PMON::CheckType::Limit);
+	request.append<PMONLimit>(lowLimit);
+	request.append<EventDefinitionId>(belowLowLimitEvent);
+	request.append<PMONLimit>(highLimit);
+	request.append<EventDefinitionId>(aboveHighLimitEvent);
+	return request;
+}
+
+TEST_CASE("Deleted Parameter Monitoring Definitions free their check storage") {
+	constexpr PMONLimit limitRange = 10;
+
+	SECTION("Adding after deleting all, more times than there are check slots") {
+		constexpr PMONDefinitionId PMONId = 0;
+		constexpr PMONLimit firstLowLimit = 0;
+		constexpr PMONLimit additions = 40;
+		constexpr uint16_t oneDefinition = 1;
+		Message disableFunctionRequest(OnBoardMonitoringService::ServiceType,
+		                               OnBoardMonitoringService::MessageType::DisableParameterMonitoringFunctions, Message::TC, ApplicationId);
+		MessageParser::execute(disableFunctionRequest);
+		for (PMONLimit lowLimit = firstLowLimit; lowLimit < firstLowLimit + additions; lowLimit++) {
+			Message addRequest = addLimitCheckRequest(PMONId, lowLimit, lowLimit + limitRange);
+			MessageParser::execute(addRequest);
+			REQUIRE(onBoardMonitoringService.getCount(PMONId) == oneDefinition);
+			REQUIRE(dynamic_cast<PMONLimitCheck&>(onBoardMonitoringService.getPMONDefinition(PMONId).get()).getLowLimit() == lowLimit);
+
+			Message deleteAllRequest(OnBoardMonitoringService::ServiceType,
+			                         OnBoardMonitoringService::MessageType::DeleteAllParameterMonitoringDefinitions, Message::TC, ApplicationId);
+			MessageParser::execute(deleteAllRequest);
+			REQUIRE(onBoardMonitoringService.isPMONListEmpty());
+		}
+		CHECK(ServiceTests::hasNoErrors());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("A new definition takes a deleted one's slot and leaves the others intact") {
+		constexpr PMONDefinitionId keptPMONId = 0;
+		constexpr PMONDefinitionId deletedPMONId = 1;
+		constexpr PMONDefinitionId newPMONId = 2;
+		constexpr PMONLimit keptLowLimit = 10;
+		constexpr PMONLimit deletedLowLimit = 30;
+		constexpr PMONLimit newLowLimit = 50;
+		constexpr uint16_t numberOfIds = 1;
+
+		Message keptAddRequest = addLimitCheckRequest(keptPMONId, keptLowLimit, keptLowLimit + limitRange);
+		MessageParser::execute(keptAddRequest);
+		Message deletedAddRequest = addLimitCheckRequest(deletedPMONId, deletedLowLimit, deletedLowLimit + limitRange);
+		MessageParser::execute(deletedAddRequest);
+		const PMON* deletedSlot = &onBoardMonitoringService.getPMONDefinition(deletedPMONId).get();
+
+		Message deleteRequest(OnBoardMonitoringService::ServiceType,
+		                      OnBoardMonitoringService::MessageType::DeleteParameterMonitoringDefinitions, Message::TC, ApplicationId);
+		deleteRequest.appendUint16(numberOfIds);
+		deleteRequest.append<PMONDefinitionId>(deletedPMONId);
+		MessageParser::execute(deleteRequest);
+
+		Message newAddRequest = addLimitCheckRequest(newPMONId, newLowLimit, newLowLimit + limitRange);
+		MessageParser::execute(newAddRequest);
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(&onBoardMonitoringService.getPMONDefinition(newPMONId).get() == deletedSlot);
+		CHECK(dynamic_cast<PMONLimitCheck&>(onBoardMonitoringService.getPMONDefinition(newPMONId).get()).getLowLimit() == newLowLimit);
+		CHECK(dynamic_cast<PMONLimitCheck&>(onBoardMonitoringService.getPMONDefinition(keptPMONId).get()).getLowLimit() == keptLowLimit);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Adding to a full list directly") {
+		constexpr PMONDefinitionId unusedPMONId = 4;
+		constexpr int expectedErrors = 1;
+		constexpr uint16_t noDefinitions = 0;
+		initialiseParameterMonitoringDefinitions();
+		onBoardMonitoringService.addPMONLimitCheck(unusedPMONId, etl::ref(Fixtures::getInstance().monitoringDefinition2));
+
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::MapFull) == expectedErrors);
+		CHECK(onBoardMonitoringService.getCount(unusedPMONId) == noDefinitions);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Adding an existing ID directly") {
+		constexpr int expectedErrors = 1;
+		onBoardMonitoringService.addPMONLimitCheck(LimitCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition2));
+		onBoardMonitoringService.addPMONDeltaCheck(LimitCheckId, etl::ref(Fixtures::getInstance().monitoringDefinition3));
+
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::DuplicateMapKey) == expectedErrors);
+		CHECK(dynamic_cast<PMONLimitCheck*>(&onBoardMonitoringService.getPMONDefinition(LimitCheckId).get()) != nullptr);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1016,6 +1149,7 @@ TEST_CASE("Report Parameter Monitoring Definitions") {
 	SECTION("One invalid and one valid request to report Parameter Monitoring Definitions") {
 		initialiseParameterMonitoringDefinitions();
 		uint16_t numberOfIds = 2;
+		constexpr uint16_t numberOfReportedDefinitions = 1;
 		Message request =
 		    Message(OnBoardMonitoringService::ServiceType,
 		            OnBoardMonitoringService::MessageType::ReportParameterMonitoringDefinitions, Message::TC, 0);
@@ -1032,7 +1166,7 @@ TEST_CASE("Report Parameter Monitoring Definitions") {
 		CHECK(report.serviceType == OnBoardMonitoringService::ServiceType);
 		CHECK(report.messageType == OnBoardMonitoringService::MessageType::ParameterMonitoringDefinitionReport);
 		CHECK(report.readUint16() == onBoardMonitoringService.maximumTransitionReportingDelay);
-		CHECK(report.readUint16() == numberOfIds);
+		CHECK(report.readUint16() == numberOfReportedDefinitions);
 
 		auto definitionOpt0 = onBoardMonitoringService.getPMONDefinition(PMONIds[0]);
 		auto& pmon0 = definitionOpt0.get();
@@ -1048,6 +1182,7 @@ TEST_CASE("Report Parameter Monitoring Definitions") {
 		CHECK(report.read<PMONBitMask>() == expectedValueCheck.getMask());
 		CHECK(report.read<PMONExpectedValue>() == expectedValueCheck.getExpectedValue());
 		CHECK(report.read<EventDefinitionId>() == expectedValueCheck.getUnexpectedValueEvent());
+		CHECK(report.readPosition == report.dataSize);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1058,7 +1193,7 @@ TEST_CASE("Limit Check Behavior") {
 	SECTION("Value within limits") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
 		pmon.performCheck();
@@ -1075,7 +1210,7 @@ TEST_CASE("Limit Check Behavior") {
 	SECTION("Value below low limit") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(1);
 		REQUIRE(param.getValue() == 1);
@@ -1091,7 +1226,7 @@ TEST_CASE("Limit Check Behavior") {
 	SECTION("Value above high limit") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
 		REQUIRE(param.getValue() == 10);
@@ -1107,7 +1242,7 @@ TEST_CASE("Limit Check Behavior") {
 	SECTION("Repetition Counter Resets on Status Change") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
 		pmon.performCheck();
@@ -1144,7 +1279,7 @@ TEST_CASE("Limit Check Behavior") {
 	SECTION("Continuous Monitoring Within Limits") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		for (unsigned char i = 2; i <= 8; ++i) {
 			param.setValue(i);
@@ -1187,7 +1322,7 @@ TEST_CASE("Expected Value Check Behavior") {
 	SECTION("Value matches expected value") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
 		pmon.mask = 0xFF;
@@ -1206,7 +1341,7 @@ TEST_CASE("Expected Value Check Behavior") {
 	SECTION("Value does not match expected value") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
 		pmon.mask = 0xFF;
@@ -1225,7 +1360,7 @@ TEST_CASE("Expected Value Check Behavior") {
 	SECTION("Status Changes from Unexpected to Expected") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
 		pmon.mask = 0xFF;
@@ -1245,7 +1380,7 @@ TEST_CASE("Expected Value Check Behavior") {
 	SECTION("Repetition Counter Resets on Status Change") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
 		pmon.mask = 0xFF;
@@ -1271,7 +1406,7 @@ TEST_CASE("Expected Value Check Behavior") {
 	SECTION("Edge Cases for Parameter Values") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(0);
 		pmon.mask = 0xFF;
@@ -1292,7 +1427,7 @@ TEST_CASE("Expected Value Check Behavior") {
 	SECTION("Mask with zeros (no bits set)") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
 		pmon.mask = 0x00;
@@ -1313,7 +1448,7 @@ TEST_CASE("Expected Value Check Behavior") {
 	SECTION("Mask with some bits set to zero") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(0xFF);
 		pmon.mask = 0b1111'0000;
@@ -1337,7 +1472,7 @@ TEST_CASE("Delta Check Perform Check") {
 	SECTION("Delta threshold checks including negative delta") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
@@ -1365,7 +1500,7 @@ TEST_CASE("Delta Check Perform Check") {
 	SECTION("Repetition Counter Behavior") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
@@ -1398,7 +1533,7 @@ TEST_CASE("Delta Check Perform Check") {
 	SECTION("Repetition Counter Resets on Status Change") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
-		auto& param = static_cast<Parameter<unsigned char>&>(pmon.monitoredParameter.get());
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
@@ -1469,6 +1604,25 @@ TEST_CASE("Delta Check Perform Check") {
 	}
 }
 
+/**
+ * Enables the parameter monitoring function, so that checkAll performs the checks (see 6.12.3.5.1 of the standard)
+ */
+void enableParameterMonitoringFunction() {
+	Message enableFunctionRequest(OnBoardMonitoringService::ServiceType,
+	                              OnBoardMonitoringService::EnableParameterMonitoringFunctions, Message::TC, 0);
+	MessageParser::execute(enableFunctionRequest);
+}
+
+/**
+ * Disables the parameter monitoring function, so that checkAll performs no checks (see 6.12.3.5.2 of the standard)
+ */
+void disableParameterMonitoringFunction() {
+	Message disableFunctionRequest(OnBoardMonitoringService::ServiceType,
+	                               OnBoardMonitoringService::DisableParameterMonitoringFunctions, Message::TC,
+	                               ApplicationId);
+	MessageParser::execute(disableFunctionRequest);
+}
+
 TEST_CASE("Check All Behavior") {
     SECTION("monitoringDefinition1 and 2 enabled") {
         initialiseParameterMonitoringDefinitions();
@@ -1479,9 +1633,9 @@ TEST_CASE("Check All Behavior") {
         auto& pmon3 = onBoardMonitoringService.getPMONDefinition(2).get();
     	auto& pmonDelta = static_cast<PMONDeltaCheck&>(pmon3);
 
-        auto& param1 = static_cast<Parameter<unsigned char>&>(pmon1.monitoredParameter.get());
-        auto& param2 = static_cast<Parameter<unsigned char>&>(pmon2.monitoredParameter.get());
-        auto& param3 = static_cast<Parameter<unsigned char>&>(pmon3.monitoredParameter.get());
+        auto& param1 = dynamic_cast<Parameter<uint16_t>&>(pmon1.monitoredParameter.get());
+        auto& param2 = dynamic_cast<Parameter<uint32_t>&>(pmon2.monitoredParameter.get());
+        auto& param3 = dynamic_cast<Parameter<uint32_t>&>(pmon3.monitoredParameter.get());
 
         param1.setValue(10);
         pmonExpected.mask = 0xFF;
@@ -1510,8 +1664,8 @@ TEST_CASE("Check All Behavior") {
     	auto& pmon2 = onBoardMonitoringService.getPMONDefinition(1).get();
     	auto& pmonLimit = static_cast<PMONLimitCheck&>(pmon2);
 
-    	auto& param1 = static_cast<Parameter<unsigned char>&>(pmon1.monitoredParameter.get());
-    	auto& param2 = static_cast<Parameter<unsigned char>&>(pmon2.monitoredParameter.get());
+    	auto& param1 = dynamic_cast<Parameter<uint16_t>&>(pmon1.monitoredParameter.get());
+    	auto& param2 = dynamic_cast<Parameter<uint32_t>&>(pmon2.monitoredParameter.get());
 
     	param1.setValue(10);
     	pmonExpected.mask = 0xFF;
@@ -1541,7 +1695,7 @@ TEST_CASE("Check All Behavior") {
     	auto& pmon1 = onBoardMonitoringService.getPMONDefinition(0).get();
     	auto& pmonExpected = static_cast<PMONExpectedValueCheck&>(pmon1);
 
-    	auto& param1 = static_cast<Parameter<unsigned char>&>(pmon1.monitoredParameter.get());
+    	auto& param1 = dynamic_cast<Parameter<uint16_t>&>(pmon1.monitoredParameter.get());
 
     	param1.setValue(10);
     	pmonExpected.mask = 0xFF;
@@ -1560,5 +1714,183 @@ TEST_CASE("Check All Behavior") {
     	ServiceTests::reset();
     	Services.reset();
     }
+}
+
+TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
+    SECTION("Enable Parameter Monitoring Function") {
+        Message request(OnBoardMonitoringService::ServiceType, 
+                       OnBoardMonitoringService::EnableParameterMonitoringFunctions, 
+                       Message::TC, 
+                       0);
+        
+        // Ensure function starts enabled
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
+        disableParameterMonitoringFunction();
+        REQUIRE(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == false);
+        
+        MessageParser::execute(request);
+        
+        CHECK(ServiceTests::count() == 0);
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
+        
+        ServiceTests::reset();
+        Services.reset();
+    }
+
+    SECTION("Disable Parameter Monitoring Function") {
+        Message request(OnBoardMonitoringService::ServiceType, 
+                       OnBoardMonitoringService::DisableParameterMonitoringFunctions, 
+                       Message::TC, 
+                       0);
+        
+        REQUIRE(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == true);
+        
+        MessageParser::execute(request);
+        
+        CHECK(ServiceTests::count() == 0);
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == false);
+        
+        ServiceTests::reset();
+        Services.reset();
+    }
+
+    SECTION("Invalid Message Type TC[12,15]") {
+        Message request(OnBoardMonitoringService::ServiceType, 
+                       OnBoardMonitoringService::CheckTransitionReport, // Invalid message type
+                       Message::TC, 
+                       0);
+        
+        disableParameterMonitoringFunction();
+        bool initialStatus = onBoardMonitoringService.getParameterMonitoringFunctionStatus();
+        
+        onBoardMonitoringService.enableParameterMonitoringFunction(request);
+        
+        // Status should remain unchanged
+        CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == initialStatus);
+        CHECK(ServiceTests::count() == 0);
+        CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::OtherMessageType) == 1);
+        
+        ServiceTests::reset();
+        Services.reset();
+    }
+
+	SECTION("Invalid Message Type TC[12,16]") {
+    	Message request(OnBoardMonitoringService::ServiceType,
+					   OnBoardMonitoringService::CheckTransitionReport, // Invalid message type
+					   Message::TC,
+					   0);
+
+    	bool initialStatus = onBoardMonitoringService.getParameterMonitoringFunctionStatus();
+
+    	onBoardMonitoringService.disableParameterMonitoringFunction(request);
+
+    	// Status should remain unchanged
+    	CHECK(onBoardMonitoringService.getParameterMonitoringFunctionStatus() == initialStatus);
+    	CHECK(ServiceTests::count() == 0);
+    	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::OtherMessageType) == 1);
+
+    	ServiceTests::reset();
+    	Services.reset();
+    }
+
+	SECTION("Monitoring function status gates the parameter monitoring process") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = onBoardMonitoringService.getPMONDefinition(1).get();
+		auto& pmonLimit = dynamic_cast<PMONLimitCheck&>(pmon);
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+		pmonLimit.monitoringEnabled = true;
+		param.setValue(15); // Above the high limit of 9
+
+		// While the parameter monitoring function is disabled, no check is performed
+		disableParameterMonitoringFunction();
+		onBoardMonitoringService.checkAll();
+		CHECK(pmonLimit.getCheckingStatus() == PMON::Unchecked);
+
+		// Once the function is enabled, the out-of-limit value is detected
+		enableParameterMonitoringFunction();
+		onBoardMonitoringService.checkAll();
+		CHECK(pmonLimit.getCheckingStatus() == PMON::AboveHighLimit);
+
+		// Disabling the function stops the monitoring process, so the checking status is not updated any more
+		disableParameterMonitoringFunction();
+		param.setValue(5); // Back within the limits
+		onBoardMonitoringService.checkAll();
+		CHECK(pmonLimit.getCheckingStatus() == PMON::AboveHighLimit);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Enabling the function resets the enabled definitions") {
+		constexpr PMONDefinitionId enabledPMONId = 1;
+		constexpr PMONDefinitionId disabledPMONId = 2;
+		constexpr PMONRepetitionNumber repetitionCounter = 3;
+		constexpr PMONRepetitionNumber resetRepetitionCounter = 0;
+		initialiseParameterMonitoringDefinitions();
+		auto& enabledPMON = onBoardMonitoringService.getPMONDefinition(enabledPMONId).get();
+		auto& disabledPMON = onBoardMonitoringService.getPMONDefinition(disabledPMONId).get();
+		enabledPMON.monitoringEnabled = true;
+		enabledPMON.checkingStatus = PMON::AboveHighLimit;
+		enabledPMON.repetitionCounter = repetitionCounter;
+		REQUIRE_FALSE(disabledPMON.isMonitoringEnabled());
+		disabledPMON.checkingStatus = PMON::AboveHighThreshold;
+		disabledPMON.repetitionCounter = repetitionCounter;
+
+		enableParameterMonitoringFunction();
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(enabledPMON.getCheckingStatus() == PMON::Unchecked);
+		CHECK(enabledPMON.getRepetitionCounter() == resetRepetitionCounter);
+		CHECK(disabledPMON.getCheckingStatus() == PMON::AboveHighThreshold);
+		CHECK(disabledPMON.getRepetitionCounter() == repetitionCounter);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+TEST_CASE("Report Status of each Parameter Monitoring Definition", "[service][st12]") {
+	SECTION("Valid request produces a TM[12,14] status report") {
+		initialiseParameterMonitoringDefinitions();
+		onBoardMonitoringService.getPMONDefinition(1).get().monitoringEnabled = true;
+
+		Message request(OnBoardMonitoringService::ServiceType,
+		                OnBoardMonitoringService::ReportStatusOfParameterMonitoringDefinition, Message::TC, 0);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.serviceType == OnBoardMonitoringService::ServiceType);
+		CHECK(report.messageType == OnBoardMonitoringService::ParameterMonitoringDefinitionStatusReport);
+		CHECK(report.readUint16() == 4);
+		CHECK(report.read<PMONDefinitionId>() == 0);
+		CHECK(report.readBoolean() == true); // Enabled by the fixture
+		CHECK(report.read<PMONDefinitionId>() == 1);
+		CHECK(report.readBoolean() == true); // Enabled above
+		CHECK(report.read<PMONDefinitionId>() == 2);
+		CHECK(report.readBoolean() == false);
+		CHECK(report.read<PMONDefinitionId>() == 3);
+		CHECK(report.readBoolean() == false);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+TEST_CASE("Report Out Of Limits", "[service][st12]") {
+	SECTION("Valid request is accepted without generating a report yet") {
+		initialiseParameterMonitoringDefinitions();
+
+		Message request(OnBoardMonitoringService::ServiceType, OnBoardMonitoringService::ReportOutOfLimits,
+		                Message::TC, 0);
+		MessageParser::execute(request);
+
+		// The TM[12,11] out-of-limits report requires the check transition list, which is not implemented yet
+		CHECK(ServiceTests::count() == 0);
+		CHECK(ServiceTests::hasNoErrors());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
 }
 
