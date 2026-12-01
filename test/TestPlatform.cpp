@@ -253,13 +253,4 @@ void FunctionManagementService::initializeFunctionMap() {
 	FunctionManagementService::include(String<ECSSFunctionNameLength>("st08FunctionTest"), &st08FunctionTest);
 }
 
-void EventReportService::initializeEventDefinitionSeverityArray() {
-	eventDefinitionSeverityArray[Event::UnknownEvent - 1] = EventReportSeverity::Informative;
-	eventDefinitionSeverityArray[Event::WWDGReset - 1] = EventReportSeverity::Low;
-	eventDefinitionSeverityArray[Event::AssertionFail - 1] = EventReportSeverity::Medium;
-	eventDefinitionSeverityArray[Event::MCUStart - 1] = EventReportSeverity::High;
-	eventDefinitionSeverityArray[Event::FailedStartOfExecution - 1] = EventReportSeverity::Low;
-	eventDefinitionSeverityArray[Event::ParameterOutOfLimits - 1] = EventReportSeverity::Low;
-}
-
 CATCH_REGISTER_LISTENER(ServiceTestsListener)

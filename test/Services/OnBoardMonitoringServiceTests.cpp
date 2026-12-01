@@ -1611,7 +1611,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
 
-		// Establishing UnexpectedValue raises the configured event, with low severity in the test platform
+		// Establishing UnexpectedValue raises the configured event, with low severity
 		CHECK(ServiceTests::count() == 1);
 		Message report = ServiceTests::get(0);
 		CHECK(report.serviceType == EventReportService::ServiceType);
@@ -1657,7 +1657,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
 
-		// The below-low-limit event of the fixture is informative in the test platform
+		// The below-low-limit event of the fixture is informative
 		REQUIRE(ServiceTests::count() == 1);
 		Message belowLowLimitReport = ServiceTests::get(0);
 		CHECK(belowLowLimitReport.messageType == EventReportService::MessageType::InformativeEventReport);
@@ -1669,7 +1669,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
 
-		// The above-high-limit event of the fixture has low severity in the test platform
+		// The above-high-limit event of the fixture has low severity
 		REQUIRE(ServiceTests::count() == 2);
 		Message aboveHighLimitReport = ServiceTests::get(1);
 		CHECK(aboveHighLimitReport.messageType == EventReportService::MessageType::LowSeverityAnomalyReport);
@@ -1700,7 +1700,7 @@ TEST_CASE("Event Raising", "[service][st12][st05]") {
 		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighThreshold);
 
-		// The above-high-threshold event of the fixture has high severity in the test platform
+		// The above-high-threshold event of the fixture has high severity
 		REQUIRE(ServiceTests::count() == 1);
 		Message report = ServiceTests::get(0);
 		CHECK(report.serviceType == EventReportService::ServiceType);

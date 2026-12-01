@@ -38,20 +38,18 @@ private:
      */
     EventStates enabledEvents;
     static constexpr uint16_t LastElementID = std::numeric_limits<uint16_t>::max();
-	/**
-    * Initializes the Event Severity array by setting the default value for each event
-    */
-    void initializeEventDefinitionSeverityArray();
 
     /**
-     * Map of event definitions to their severity.
-     * Index i of the array holds the severity of the event definition with ID i + 1, since event
-     * definition IDs start at 1.
-     *
-     * e.g. eventDefinitionSeverityArray[0] = EventReportSeverity::Informative means that the event
-     * with ID 1 is raised with Informative severity.
+     * Severity of each event definition (6.5.3b of ECSS-E-ST-70-41C), at index ID - 1.
      */
-    etl::array<EventReportSeverity, NumberOfEvents> eventDefinitionSeverityArray = {};
+    static constexpr etl::array<EventReportSeverity, NumberOfEvents> EventDefinitionSeverities = {
+        EventReportSeverity::Informative, // UnknownEvent
+        EventReportSeverity::Low,         // WWDGReset
+        EventReportSeverity::Medium,      // AssertionFail
+        EventReportSeverity::High,        // MCUStart
+        EventReportSeverity::Low,         // FailedStartOfExecution
+        EventReportSeverity::Low,         // ParameterOutOfLimits
+    };
 
     /**
      * Counts the event definitions whose report generation is disabled, leaving out the unused slot 0.
@@ -104,7 +102,6 @@ public:
     {
         enabledEvents.set();
         serviceType = ServiceType;
-        initializeEventDefinitionSeverityArray();
     }
 
 
@@ -267,9 +264,9 @@ public:
     /**
      * Raises the event with the given event definition ID.
      *
-     * The severity of the event is determined by the eventDefinitionSeverityArray, and the corresponding
+     * The severity of the event comes from EventDefinitionSeverities, and the corresponding
      * event report (TM[5,1] informative, TM[5,2] low, TM[5,3] medium or TM[5,4] high severity) is
-     * generated. Events with no known severity are raised as high severity.
+     * generated. An event without an entry there is raised as high severity.
      *
      * @param eventID The ID of the event to be raised. Invalid IDs (0, or larger than the number of event
      * definitions) are reported as an internal error and no event is raised.

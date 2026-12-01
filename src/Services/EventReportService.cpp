@@ -174,7 +174,7 @@ void EventReportService::raiseEvent(EventDefinitionId eventID, const String<ECSS
 	if (!validateParameters(event)) {
 		return;
 	}
-	const EventReportSeverity severity = eventDefinitionSeverityArray[eventID - 1];
+	const EventReportSeverity severity = EventDefinitionSeverities[eventID - 1];
 
 	switch (severity) {
 		case EventReportSeverity::Informative:
