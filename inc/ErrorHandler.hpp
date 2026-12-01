@@ -1,6 +1,7 @@
 #ifndef PROJECT_ERRORHANDLER_HPP
 #define PROJECT_ERRORHANDLER_HPP
 
+#include <etl/exception.h>
 #include <type_traits>
 #include "Helpers/TypeDefinitions.hpp"
 
@@ -26,6 +27,11 @@ private:
 	 */
 	template <typename ErrorType>
 	static void logError(ErrorType errorType);
+
+	/**
+	 * Log a failed ETL check to a logging facility.
+	 */
+	static void logEtlError(const etl::exception& etlError);
 
 public:
 	enum InternalErrorType {
@@ -575,6 +581,11 @@ public:
 	 * @param line Optional source line from a failed assertion.
 	 */
 	static void reportInternalError(InternalErrorType errorCode, const char* file = nullptr, int line = 0);
+
+	/**
+	 * Register a callback that logs failed ETL checks, such as a push onto a full container.
+	 */
+	static void registerEtlErrorLogger();
 
 	/**
 	 * Make an assertion, to ensure that a runtime condition is met.
