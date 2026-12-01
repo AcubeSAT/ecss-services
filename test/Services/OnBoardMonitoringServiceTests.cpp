@@ -1496,7 +1496,7 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 	SECTION("Monitoring function status gates the parameter monitoring process") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = onBoardMonitoringService.getPMONDefinition(1).get();
-		auto& pmonLimit = static_cast<PMONLimitCheck&>(pmon);
+		auto& pmonLimit = dynamic_cast<PMONLimitCheck&>(pmon);
 		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 		pmonLimit.setMonitoringEnabled(true);
 		pmonLimit.setRepetitionNumber(1); // Establish a new checking status on every check

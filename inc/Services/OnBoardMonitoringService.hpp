@@ -85,7 +85,7 @@ public:
 		ReportStatusOfParameterMonitoringDefinition = 13,
 		ParameterMonitoringDefinitionStatusReport = 14,
 		EnableParameterMonitoringFunctions = 15,
-		DisableParameterMonitoringFunctions = 16
+		DisableParameterMonitoringFunctions = 16,
 	};
 
 	OnBoardMonitoringService() {
