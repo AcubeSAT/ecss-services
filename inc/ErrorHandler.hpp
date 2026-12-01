@@ -470,6 +470,10 @@ public:
 		 * (ST[11])
 		 */
 		TimeBasedScheduleReportIsFull = 66,
+		/**
+		 * Attempt to enable or disable the report generation of an unknown event definition (ST[05])
+		 */
+		UnknownEventDefinition = 67,
 	};
 
 	/**

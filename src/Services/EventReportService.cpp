@@ -121,7 +121,8 @@ void EventReportService::enableReportGeneration(Message& message) {
 	}
 	for (uint16_t i = 0; i < tcNumberOfEvents; i++) {
 		const auto eventID = message.read<EventDefinitionId>();
-		if (!validateParameters(static_cast<Event>(eventID))) {
+		if (!isValid(eventID)) {
+			ErrorHandler::reportError(message, ErrorHandler::UnknownEventDefinition);
 			continue;
 		}
 		enabledEvents[eventID] = true;
@@ -141,7 +142,8 @@ void EventReportService::disableReportGeneration(Message& message) {
 
 	for (uint16_t i = 0; i < tcNumberOfEvents; i++) {
 		const auto eventID = message.read<EventDefinitionId>();
-		if (!validateParameters(static_cast<Event>(eventID))) {
+		if (!isValid(eventID)) {
+			ErrorHandler::reportError(message, ErrorHandler::UnknownEventDefinition);
 			continue;
 		}
 		enabledEvents[eventID] = false;

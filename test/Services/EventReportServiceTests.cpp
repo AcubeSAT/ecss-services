@@ -1,10 +1,15 @@
 #include <Message.hpp>
 #include <Services/EventReportService.hpp>
+#include <Services/RequestVerificationService.hpp>
 #include <catch2/catch_all.hpp>
 #include <cstring>
+#include <limits>
 #include "ServiceTests.hpp"
 
 EventReportService& eventReportService = Services.eventReport;
+
+constexpr EventDefinitionId UnknownEventDefinitionId = std::numeric_limits<EventDefinitionId>::max();
+constexpr uint16_t NumberOfInstructions = 2;
 
 TEST_CASE("Informative Event Report TM[5,1]", "[service][st05]") {
 	const char eventReportData[] = "HelloWorld";
@@ -116,6 +121,33 @@ TEST_CASE("Disable Report Generation TC[5,6]", "[service][st05]") {
 	const String<64> eventReportData = "HelloWorld";
 	eventReportService.highSeverityAnomalyReport(EventReportService::UnknownEvent, eventReportData);
 	CHECK(ServiceTests::hasOneMessage() == false);
+}
+
+TEST_CASE("Enable Report Generation TC[5,5] with an unknown event definition", "[service][st05]") {
+	eventReportService.disableAllEvents();
+	Message message(EventReportService::ServiceType, EventReportService::MessageType::EnableReportGenerationOfEvents, Message::TC, 1);
+	message.appendUint16(NumberOfInstructions);
+	message.append<EventDefinitionId>(UnknownEventDefinitionId);
+	message.append<EventDefinitionId>(EventReportService::MCUStart);
+	MessageParser::execute(message);
+
+	CHECK(ServiceTests::thrownError(ErrorHandler::UnknownEventDefinition));
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	CHECK(eventReportService.getStateOfEvents()[EventReportService::MCUStart]);
+}
+
+TEST_CASE("Disable Report Generation TC[5,6] with an unknown event definition", "[service][st05]") {
+	Message message(EventReportService::ServiceType, EventReportService::MessageType::DisableReportGenerationOfEvents, Message::TC, 1);
+	message.appendUint16(NumberOfInstructions);
+	message.append<EventDefinitionId>(UnknownEventDefinitionId);
+	message.append<EventDefinitionId>(EventReportService::MCUStart);
+	MessageParser::execute(message);
+
+	CHECK(ServiceTests::thrownError(ErrorHandler::UnknownEventDefinition));
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	CHECK_FALSE(eventReportService.getStateOfEvents()[EventReportService::MCUStart]);
 }
 
 TEST_CASE("Request list of disabled events TC[5,7]", "[service][st05]") {
