@@ -72,7 +72,7 @@ auto activityInsertion(TimeBasedSchedulingService& timeService) {
 		messagesPopulated = true; // Indicate initialized test messages
 	}
 
-	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, 1);
+	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
 	receivedMessage.appendUint16(4); // Total number of requests
 	receivedMessage.sourceId = 0;    // todo(#276): proper handling of sourceID when globally integrated
 
@@ -155,6 +155,57 @@ static void insertActivity(const Message& request, const Time::DefaultCUC& relea
 	timeBasedService.insertActivities(receivedMessage);
 }
 
+TEST_CASE("Execute an activity whose request changes the schedule", "[service][st11]") {
+	Services.reset();
+	const Time::DefaultCUC now(TimeGetter::getCurrentTimeDefaultCUC());
+	const Time::DefaultCUC firstReleaseTime = now + 100s;
+	const Time::DefaultCUC secondReleaseTime = now + 200s;
+	const Message otherRequest(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+
+	SECTION("TC[11,3] resets the schedule") {
+		const Message resetRequest(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::ResetTimeBasedSchedule, Message::TC, ApplicationId);
+		insertActivity(resetRequest, firstReleaseTime, 0);
+		insertActivity(otherRequest, secondReleaseTime, 1);
+
+		REQUIRE(timeBasedService.executeScheduledActivity(firstReleaseTime) == Time::DefaultCUC::max());
+		REQUIRE(unit_test::Tester::scheduledActivities(timeBasedService).empty());
+
+		const Time::DefaultCUC releaseTimeAfterReset = now + 300s;
+		insertActivity(otherRequest, releaseTimeAfterReset, 2);
+		REQUIRE(unit_test::Tester::scheduledActivities(timeBasedService).size() == 1);
+
+		REQUIRE(timeBasedService.executeScheduledActivity(releaseTimeAfterReset) == Time::DefaultCUC::max());
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == TestService::MessageType::AreYouAliveTestReport);
+	}
+
+	SECTION("TC[11,5] asks to delete its own activity") {
+		const ApplicationProcessUserId sourceID = 0;
+		const SequenceCount deleteActivitySequenceCount = 0;
+		const SequenceCount otherActivitySequenceCount = 1;
+		Message deleteRequest(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::DeleteActivitiesById, Message::TC, ApplicationId);
+		deleteRequest.appendUint16(1);
+		deleteRequest.append<ApplicationProcessUserId>(sourceID);
+		deleteRequest.append<ApplicationProcessId>(ApplicationId);
+		deleteRequest.append<SequenceCount>(deleteActivitySequenceCount);
+		insertActivity(deleteRequest, firstReleaseTime, deleteActivitySequenceCount);
+		insertActivity(otherRequest, secondReleaseTime, otherActivitySequenceCount);
+
+		const auto deleteActivityID = unit_test::Tester::scheduledActivities(timeBasedService).at(0)->requestID;
+		REQUIRE(deleteActivityID.sourceID == sourceID);
+		REQUIRE(deleteActivityID.applicationID == ApplicationId);
+		REQUIRE(deleteActivityID.sequenceCount == deleteActivitySequenceCount);
+
+		REQUIRE(timeBasedService.executeScheduledActivity(firstReleaseTime) == secondReleaseTime);
+		REQUIRE(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+
+		auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+		REQUIRE(scheduledActivities.size() == 1);
+		REQUIRE(scheduledActivities.at(0)->requestID.sequenceCount == otherActivitySequenceCount);
+	}
+}
+
 TEST_CASE("TC[11,1] Enable Schedule Execution", "[service][st11]") {
 	Services.reset();
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::EnableTimeBasedScheduleExecutionFunction, Message::TC, 1);
@@ -188,7 +239,7 @@ TEST_CASE("TC[11,4] Activity Insertion", "[service][st11]") {
 	REQUIRE(testMessage4.bytesEqualWith(scheduledActivities.at(3)->request));
 
 	SECTION("Error throw test") {
-		Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, 1);
+		Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
 		receivedMessage.appendUint16(1); // Total number of requests
 
 		receivedMessage.appendDefaultCUCTimeStamp(currentTime - 155643s);
@@ -205,7 +256,7 @@ TEST_CASE("TC[11,4] Activity insertion with a request that fails to parse", "[se
 	String<CCSDSMaxMessageSize> unparsableRequest = MessageParser::composeECSS(request, ECSSTCRequestStringSize);
 	unparsableRequest[0] = 0; // PUS version 0
 
-	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, 1);
+	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
 	receivedMessage.appendUint16(2);
 	receivedMessage.appendDefaultCUCTimeStamp(now + 100s);
 	receivedMessage.appendString(unparsableRequest);
@@ -219,6 +270,26 @@ TEST_CASE("TC[11,4] Activity insertion with a request that fails to parse", "[se
 	REQUIRE(scheduledActivities.size() == 1);
 	CHECK(scheduledActivities.at(0)->requestReleaseTime == now + 200s);
 	CHECK(Message::isSameType(request, scheduledActivities.at(0)->request));
+}
+
+TEST_CASE("TC[11,4] Activity insertion addressed to another application process", "[service][st11]") {
+	Services.reset();
+	constexpr ApplicationProcessId otherApplicationId = ApplicationId + 1;
+	constexpr uint16_t numberOfInstructions = 2;
+	const Time::DefaultCUC releaseTime = TimeGetter::getCurrentTimeDefaultCUC() + 100s;
+	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+
+	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, otherApplicationId);
+	receivedMessage.appendUint16(numberOfInstructions);
+	for (uint16_t i = 0; i < numberOfInstructions; i++) {
+		receivedMessage.appendDefaultCUCTimeStamp(releaseTime);
+		receivedMessage.appendMessage(request, ECSSTCRequestStringSize);
+	}
+
+	MessageParser::execute(receivedMessage);
+	CHECK(ServiceTests::countErrors() == numberOfInstructions);
+	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == numberOfInstructions);
+	CHECK(unit_test::Tester::scheduledActivities(timeBasedService).empty());
 }
 
 TEST_CASE("TC[11,15] Time shift all scheduled activities", "[service][st11]") {
@@ -451,7 +522,7 @@ TEST_CASE("TC[11,9] Detail report scheduled activities by ID", "[service][st11]"
 
 		Message response = ServiceTests::get(0);
 		CHECK(response.serviceType == 11);
-		CHECK(response.messageType == 10);
+		CHECK(response.messageType == TimeBasedSchedulingService::MessageType::TimeBasedScheduleReportById);
 
 		uint16_t iterationCount = response.readUint16();
 		CHECK(iterationCount == 2);
@@ -482,24 +553,21 @@ TEST_CASE("TC[11,9] Detail report scheduled activities by ID", "[service][st11]"
 		REQUIRE(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
 	}
 
-	SECTION("Instructions past the report capacity are rejected") {
-		scheduledActivities.at(0)->requestID.applicationID = 8;
-
-		const uint16_t instructionCount = ECSSMaxNumberOfTimeSchedActivities + 2;
-		receivedMessage.appendUint16(instructionCount);
-		for (uint16_t i = 0; i < instructionCount; i++) {
-			receivedMessage.append<ApplicationProcessUserId>(0);
-			receivedMessage.append<ApplicationProcessId>(8);
-			receivedMessage.append<SequenceCount>(0);
+	SECTION("Repeated request ID, more times than a report can hold") {
+		constexpr uint16_t numberOfInstructions = ECSSMaxNumberOfTimeSchedActivities + 1;
+		receivedMessage.appendUint16(numberOfInstructions);
+		for (uint16_t i = 0; i < numberOfInstructions; i++) {
+			receivedMessage.append<ApplicationProcessUserId>(0);         // Source ID is not implemented
+			receivedMessage.append<ApplicationProcessId>(ApplicationId); // Application ID of the TC[11,4] in activityInsertion
+			receivedMessage.append<SequenceCount>(0);                    // todo(#275): Remove the dummy sequence count
 		}
 
 		timeBasedService.detailReportActivitiesByID(receivedMessage);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == 2);
-		REQUIRE(ServiceTests::count() == 3);
+		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::TimeBasedScheduleReportIsFull) == 1);
 
-		Message response = ServiceTests::get(2);
-		CHECK(response.serviceType == 11);
-		CHECK(response.messageType == 10);
+		Message response = ServiceTests::get(ServiceTests::count() - 1);
+		CHECK(response.messageType == TimeBasedSchedulingService::MessageType::TimeBasedScheduleReportById);
 		CHECK(response.readUint16() == ECSSMaxNumberOfTimeSchedActivities);
 	}
 }
@@ -530,7 +598,7 @@ TEST_CASE("TM[11,10] time-based schedule detail report", "[service][st11]") {
 
 		Message response = ServiceTests::get(0);
 		CHECK(response.serviceType == 11);
-		CHECK(response.messageType == 10);
+		CHECK(response.messageType == TimeBasedSchedulingService::MessageType::TimeBasedScheduleReportById);
 
 		uint16_t iterationCount = response.readUint16();
 		CHECK(iterationCount == 2);
@@ -578,7 +646,7 @@ TEST_CASE("TC[11,12] Summary report scheduled activities by ID", "[service][st11
 
 		Message response = ServiceTests::get(0);
 		CHECK(response.serviceType == 11);
-		CHECK(response.messageType == 13);
+		CHECK(response.messageType == TimeBasedSchedulingService::MessageType::TimeBasedScheduledSummaryReport);
 
 		uint16_t iterationCount = response.readUint16();
 		for (uint16_t i = 0; i < iterationCount; i++) {
@@ -611,24 +679,21 @@ TEST_CASE("TC[11,12] Summary report scheduled activities by ID", "[service][st11
 		REQUIRE(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
 	}
 
-	SECTION("Instructions past the report capacity are rejected") {
-		scheduledActivities.at(0)->requestID.applicationID = 8;
-
-		const uint16_t instructionCount = ECSSMaxNumberOfTimeSchedActivities + 2;
-		receivedMessage.appendUint16(instructionCount);
-		for (uint16_t i = 0; i < instructionCount; i++) {
-			receivedMessage.append<ApplicationProcessUserId>(0);
-			receivedMessage.append<ApplicationProcessId>(8);
-			receivedMessage.append<SequenceCount>(0);
+	SECTION("Repeated request ID, more times than a report can hold") {
+		constexpr uint16_t numberOfInstructions = ECSSMaxNumberOfTimeSchedActivities + 1;
+		receivedMessage.appendUint16(numberOfInstructions);
+		for (uint16_t i = 0; i < numberOfInstructions; i++) {
+			receivedMessage.append<ApplicationProcessUserId>(0);         // Source ID is not implemented
+			receivedMessage.append<ApplicationProcessId>(ApplicationId); // Application ID of the TC[11,4] in activityInsertion
+			receivedMessage.append<SequenceCount>(0);                    // todo(#275): Remove the dummy sequence count
 		}
 
 		timeBasedService.summaryReportActivitiesByID(receivedMessage);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == 2);
-		REQUIRE(ServiceTests::count() == 3);
+		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::TimeBasedScheduleReportIsFull) == 1);
 
-		Message response = ServiceTests::get(2);
-		CHECK(response.serviceType == 11);
-		CHECK(response.messageType == 13);
+		Message response = ServiceTests::get(ServiceTests::count() - 1);
+		CHECK(response.messageType == TimeBasedSchedulingService::MessageType::TimeBasedScheduledSummaryReport);
 		CHECK(response.readUint16() == ECSSMaxNumberOfTimeSchedActivities);
 	}
 }
@@ -659,7 +724,7 @@ TEST_CASE("TM[11,13] time-based schedule summary report", "[service][st11]") {
 
 		Message response = ServiceTests::get(0);
 		CHECK(response.serviceType == 11);
-		CHECK(response.messageType == 13);
+		CHECK(response.messageType == TimeBasedSchedulingService::MessageType::TimeBasedScheduledSummaryReport);
 
 		uint16_t iterationCount = response.readUint16();
 		for (uint16_t i = 0; i < iterationCount; i++) {
@@ -693,7 +758,7 @@ TEST_CASE("TC[11,16] Detail report all scheduled activities", "[service][st11]")
 
 	Message response = ServiceTests::get(0);
 	CHECK(response.serviceType == 11);
-	CHECK(response.messageType == 10);
+	CHECK(response.messageType == TimeBasedSchedulingService::MessageType::TimeBasedScheduleReportById);
 
 	uint16_t iterationCount = response.readUint16();
 	REQUIRE(iterationCount == scheduledActivities.size());
