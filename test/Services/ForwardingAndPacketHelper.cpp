@@ -168,7 +168,7 @@ namespace ForwardingAndPacketHelper {
 
 	uint8_t countServicesWithOneReportType() {
 		return std::count_if(std::begin(allServices), std::end(allServices), [](ServiceTypeNum serviceType) {
-			return AllReportTypes::MessagesOfService.at(serviceType).size() == 1;
+			return AllReportTypes::reportTypesOf(serviceType).size() == 1;
 		});
 	}
 }

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <iterator>
 #include "ECSS_Configuration.hpp"
+#include "ECSS_Definitions.hpp"
 #include "Helpers/AllReportTypes.hpp"
 #include "Services/EventActionService.hpp"
 #include "Services/EventReportService.hpp"
@@ -90,10 +91,7 @@ namespace AllReportTypes {
 	    FileManagementService::MessageType::SummaryDirectoryReport,
 	    FileManagementService::MessageType::FileCopyStatusReport};
 
-	/**
-	 * The report-generating services enabled in this build, with their report types.
-	 */
-	constexpr ReportTypesPerService::value_type ReportingServices[] = {
+	constexpr ServiceReportTypes ReportingServices[] = {
 #ifdef SERVICE_REQUESTVERIFICATION
 	    {RequestVerificationService::ServiceType, ST01Reports},
 #endif
@@ -141,7 +139,7 @@ namespace AllReportTypes {
 	constexpr size_t mostReportTypes() {
 		size_t most = 0;
 		for (const auto& service: ReportingServices) {
-			most = std::max(most, service.second.size());
+			most = std::max(most, service.reportTypes.size());
 		}
 		return most;
 	}
@@ -149,6 +147,15 @@ namespace AllReportTypes {
 	static_assert(std::size(ReportingServices) <= ECSSMaxServiceTypeDefinitions, "Adding all report types of an application adds every service in MessagesOfService without a limit check");
 	static_assert(mostReportTypes() <= ECSSMaxReportTypeDefinitions, "A service has more report types than a report type definition can hold");
 
-	const ReportTypesPerService MessagesOfService(std::begin(ReportingServices), std::end(ReportingServices));
+	constexpr etl::span<const ServiceReportTypes> MessagesOfService(ReportingServices);
+
+	ReportTypes reportTypesOf(ServiceTypeNum serviceType) {
+		const auto* service = std::find_if(std::begin(ReportingServices), std::end(ReportingServices),
+		    [serviceType](const ServiceReportTypes& reportingService) { return reportingService.serviceType == serviceType; });
+		if (service == std::end(ReportingServices)) {
+			return {};
+		}
+		return service->reportTypes;
+	}
 
 } // namespace AllReportTypes
