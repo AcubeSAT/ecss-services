@@ -188,7 +188,7 @@ void EventReportService::raiseEvent(EventDefinitionId eventID, const String<ECSS
 		case EventReportSeverity::Medium:
 			mediumSeverityAnomalyReport(event, data);
 			break;
-		case EventReportSeverity::High:
+		case EventReportSeverity::High: [[fallthrough]];
 		default:
 			highSeverityAnomalyReport(event, data);
 			break;
