@@ -274,10 +274,8 @@ public:
 	/**
 	 * Reads the next \p Size bytes from the message and returns them as a fixed-size string.
 	 *
-	 * The read is validated against the actual size of the message data (not the maximum message
-	 * size), so that reading past the end of the received content is caught. If the message is too
-	 * short, a MessageTooShort error is reported and an empty string is returned, leaving the read
-	 * position untouched.
+	 * If fewer than \p Size bytes of the received data are left, it reports a MessageTooShort error, returns an empty
+	 * string and leaves the read position unchanged.
 	 */
 	template <size_t Size>
 	String<Size> readFixedString() {
