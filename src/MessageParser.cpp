@@ -193,7 +193,11 @@ bool MessageParser::canExecute(const Message& message) {
 			                             OnBoardMonitoringService::AddParameterMonitoringDefinitions,
 			                             OnBoardMonitoringService::DeleteParameterMonitoringDefinitions,
 			                             OnBoardMonitoringService::ModifyParameterMonitoringDefinitions,
-			                             OnBoardMonitoringService::ReportParameterMonitoringDefinitions});
+			                             OnBoardMonitoringService::ReportParameterMonitoringDefinitions,
+			                             OnBoardMonitoringService::ReportOutOfLimits,
+			                             OnBoardMonitoringService::ReportStatusOfParameterMonitoringDefinition,
+			                             OnBoardMonitoringService::EnableParameterMonitoringFunctions,
+			                             OnBoardMonitoringService::DisableParameterMonitoringFunctions});
 #endif
 
 #ifdef SERVICE_TEST
