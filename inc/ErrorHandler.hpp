@@ -409,11 +409,6 @@ public:
 		 */
 		ParameterWriteOnly = 54,
 		/**
-		 * Attempt to add a new report type, when the addition of all report types is already enabled in the
-		 * Application Process configuration (ST[14])
-		 */
-		AllReportTypesAlreadyAllowed = 55,
-		/**
 		 * Attempt to access a non-existing report type definition, from the application process configuration (ST[14])
 		 */
 		NonExistentReportTypeDefinition = 56,

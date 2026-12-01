@@ -243,7 +243,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		request.appendFixedString(packetStoreID);
 		ForwardingAndPacketHelper::validReportTypes(request);
 
-		for (auto message: AllReportTypes::getMessagesOfService().at(serviceType)) {
+		for (auto message: AllReportTypes::reportTypesOf(serviceType)) {
 			packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions[std::make_pair(applicationID, serviceType)]
 			    .push_back(message);
 		}
@@ -255,7 +255,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		      2);
 		REQUIRE(
 		    packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions[std::make_pair(applicationID, serviceType)]
-		        .size() == AllReportTypes::getMessagesOfService().at(serviceType).size());
+		        .size() == AllReportTypes::reportTypesOf(serviceType).size());
 
 		resetAppProcessConfigurationPacketSelection();
 		ServiceTests::reset();
@@ -283,8 +283,8 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		REQUIRE(definitions[appServicePair1].empty());
 		REQUIRE(definitions[appServicePair2].empty());
 
-		auto numOfMessages1 = AllReportTypes::getMessagesOfService().at(serviceType1).size();
-		auto numOfMessages2 = AllReportTypes::getMessagesOfService().at(serviceType2).size();
+		auto numOfMessages1 = AllReportTypes::reportTypesOf(serviceType1).size();
+		auto numOfMessages2 = AllReportTypes::reportTypesOf(serviceType2).size();
 
 		for (uint8_t i = 0; i < numOfMessages1 - 1; i++) {
 			definitions[appServicePair1].push_back(i);
@@ -397,7 +397,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		auto& definitions = packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions;
 		for (auto serviceType: ForwardingAndPacketHelper::services) {
 			REQUIRE(definitions[std::make_pair(applicationID1, serviceType)].size() ==
-			        AllReportTypes::getMessagesOfService().at(serviceType).size());
+			        AllReportTypes::reportTypesOf(serviceType).size());
 		}
 
 		resetAppProcessConfigurationPacketSelection();
@@ -441,11 +441,11 @@ TEST_CASE("Add report types to the packet selection subservice") {
 
 		for (auto& serviceType: ForwardingAndPacketHelper::allServices) {
 			REQUIRE(definitions[std::make_pair(applicationID1, serviceType)].size() ==
-			        AllReportTypes::getMessagesOfService().at(serviceType).size());
+			        AllReportTypes::reportTypesOf(serviceType).size());
 		}
 		for (auto& serviceType: ForwardingAndPacketHelper::services) {
 			REQUIRE(definitions[std::make_pair(applicationID2, serviceType)].size() ==
-			        AllReportTypes::getMessagesOfService().at(serviceType).size());
+			        AllReportTypes::reportTypesOf(serviceType).size());
 		}
 
 		resetAppProcessConfigurationPacketSelection();
@@ -473,7 +473,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		for (auto serviceType: ForwardingAndPacketHelper::allServices) {
 			REQUIRE(std::equal(definitions[std::make_pair(applicationID1, serviceType)].begin(),
 			                   definitions[std::make_pair(applicationID1, serviceType)].end(),
-			                   AllReportTypes::getMessagesOfService().at(serviceType).begin()));
+			                   AllReportTypes::reportTypesOf(serviceType).begin()));
 		}
 
 		resetAppProcessConfigurationPacketSelection();
@@ -526,7 +526,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		auto& definitions = packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions;
 		for (auto serviceType: ForwardingAndPacketHelper::services) {
 			REQUIRE(definitions[std::make_pair(applicationID, serviceType)].size() ==
-			        AllReportTypes::getMessagesOfService().at(serviceType).size());
+			        AllReportTypes::reportTypesOf(serviceType).size());
 		}
 
 		resetAppProcessConfigurationPacketSelection();
@@ -560,7 +560,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		CHECK(ServiceTests::count() == 0);
 		CHECK(not configuration.isReportTypeAdded(applicationID, serviceType, meaninglessMessageType));
 		REQUIRE(configuration.countReportsOfService(applicationID, serviceType) ==
-		        AllReportTypes::getMessagesOfService().at(serviceType).size());
+		        AllReportTypes::reportTypesOf(serviceType).size());
 
 		resetAppProcessConfigurationPacketSelection();
 		ServiceTests::reset();

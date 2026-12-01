@@ -5,19 +5,18 @@
 #include "etl/algorithm.h"
 
 void ApplicationProcessConfiguration::addAllReportsOfApplication(ApplicationProcessId applicationID) {
-	for (const auto& [serviceType, reportTypes]: AllReportTypes::getMessagesOfService()) {
+	for (const auto& [serviceType, reportTypes]: AllReportTypes::MessagesOfService) {
 		addAllReportsOfService(applicationID, serviceType);
 	}
 }
 
 void ApplicationProcessConfiguration::addAllReportsOfService(ApplicationProcessId applicationID, ServiceTypeNum serviceType) {
-	auto serviceReportTypes = AllReportTypes::getMessagesOfService().find(serviceType);
-	if (serviceReportTypes == AllReportTypes::getMessagesOfService().end()) {
+	const auto reportTypes = AllReportTypes::reportTypesOf(serviceType);
+	if (reportTypes.empty()) {
 		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
 		return;
 	}
-	definitions[AppServiceKey{applicationID, serviceType}].assign(serviceReportTypes->second.begin(),
-	    serviceReportTypes->second.end());
+	definitions[AppServiceKey{applicationID, serviceType}].assign(reportTypes.begin(), reportTypes.end());
 }
 
 void ApplicationProcessConfiguration::checkAndAddReport(const Message& request, ApplicationProcessId applicationID,
@@ -81,7 +80,7 @@ bool ApplicationProcessConfiguration::checkMaxServiceTypesReached(const Message&
 
 bool ApplicationProcessConfiguration::checkServiceCanBeAdded(Message& request, ApplicationProcessId applicationID,
     uint8_t numOfMessages, ServiceTypeNum serviceType) {
-	if (not AllReportTypes::getMessagesOfService().contains(serviceType)) {
+	if (AllReportTypes::reportTypesOf(serviceType).empty()) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition);
 		skipReportTypes(request, numOfMessages);
 		return false;
@@ -96,12 +95,12 @@ bool ApplicationProcessConfiguration::checkServiceCanBeAdded(Message& request, A
 
 bool ApplicationProcessConfiguration::checkMaxReportTypesReached(const Message& request, ApplicationProcessId applicationID,
     ServiceTypeNum serviceType) const {
-	auto serviceReportTypes = AllReportTypes::getMessagesOfService().find(serviceType);
-	if (serviceReportTypes == AllReportTypes::getMessagesOfService().end()) {
+	const auto reportTypes = AllReportTypes::reportTypesOf(serviceType);
+	if (reportTypes.empty()) {
 		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
 		return true;
 	}
-	if (countReportsOfService(applicationID, serviceType) >= serviceReportTypes->second.size()) {
+	if (countReportsOfService(applicationID, serviceType) >= reportTypes.size()) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MaxReportTypesReached);
 		return true;
 	}
