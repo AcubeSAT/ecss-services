@@ -2,6 +2,7 @@
 #include <ErrorHandler.hpp>
 #include <Logger.hpp>
 #include <ServicePool.hpp>
+#include <etl/error_handler.h>
 #include "Services/RequestVerificationService.hpp"
 
 template <>
@@ -65,4 +66,12 @@ void ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType errorCode
 	if (suffix[0] != '\0') {
 		LOG_ERROR << suffix << ":" << line;
 	}
+}
+
+void ErrorHandler::logEtlError(const etl::exception& etlError) {
+	LOG_ERROR << "ETL Error: " << etlError.what() << " in file: " << etlError.file_name() << " at line: " << etlError.line_number();
+}
+
+void ErrorHandler::registerEtlErrorLogger() {
+	etl::error_handler::set_callback<logEtlError>();
 }

@@ -1,12 +1,14 @@
+from hashlib import sha256
 from os.path import join
+from pathlib import Path
 
 from conan import ConanFile
 from conan.tools.cmake import CMakeToolchain, CMake, cmake_layout
 from conan.tools.files import copy
+from conan.tools.scm import Git
 
 class ECSSServicesRecipe(ConanFile):
     name = "ecss-services"
-    version = "1.2"
     revision_mode = "scm"
 
     # Optional metadata
@@ -25,9 +27,22 @@ class ECSSServicesRecipe(ConanFile):
     exports_sources = "CMakeLists.txt", "src/*", "inc/*"
     generators = "CMakeDeps"
 
+    def set_version(self):
+        if not self.version:
+            merges = Git(self, self.recipe_folder).run("rev-list --count --first-parent HEAD")
+            self.version = f"1.2.{merges}"
+
     def config_options(self):
         if self.settings.os == "Windows":
             del self.options.fPIC
+
+    def package_id(self):
+        # The library is built against the headers in platform_definitions_path, so hash them into the package ID.
+        # A relative path points into this recipe's own sources, which the recipe revision already covers.
+        path = Path(str(self.info.options.platform_definitions_path))
+        if path.is_absolute():
+            headers = b"".join(str(header).encode() + header.read_bytes() for header in sorted(path.rglob("*.hpp")))
+            self.info.options.platform_definitions_path = f"{path} {sha256(headers).hexdigest()}"
 
     def layout(self):
         cmake_layout(self, build_folder=".")
@@ -51,6 +66,8 @@ class ECSSServicesRecipe(ConanFile):
         cmake.build()
 
     def package(self):
+        copy(self, pattern="*.h", src=join(self.source_folder, "inc"), dst=join(self.package_folder, "inc"),
+             keep_path=True)
         copy(self, pattern="*.hpp", src=join(self.source_folder, "inc"), dst=join(self.package_folder, "inc"),
              keep_path=True)
         copy(self, pattern="*.tpp", src=join(self.source_folder, "inc"), dst=join(self.package_folder, "inc"),
@@ -66,6 +83,6 @@ class ECSSServicesRecipe(ConanFile):
 
     def requirements(self):
         self.requires("etl/20.37.2", transitive_headers=True)
-        self.requires("logger/1.1", transitive_headers=True)
+        self.requires("logger/[~1.1]", transitive_headers=True)
         if self.settings.arch != 'armv7':
             self.requires("catch2/3.3.1")
