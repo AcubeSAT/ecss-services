@@ -173,9 +173,7 @@ public:
 	 * as per requirement 6.12.3.3j of ECSS-E-ST-70-41C. Checking statuses that have no associated event
 	 * definition return an empty optional.
 	 */
-	virtual etl::optional<EventDefinitionId> getEventDefinitionForStatus(CheckingStatus status) const {
-		return etl::nullopt;
-	}
+	virtual etl::optional<EventDefinitionId> getEventDefinitionForStatus(CheckingStatus status) const = 0;
 
 	etl::reference_wrapper<ParameterBase> monitoredParameter;
 
