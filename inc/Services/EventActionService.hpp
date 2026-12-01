@@ -60,6 +60,9 @@ public:
 
 	/**
 	 * TC[19,1] add event-action definitions
+	 *
+	 * The request of the last instruction can be shorter than \ref ECSSTCRequestStringSize, in which case the rest of
+	 * it is zeros. It must contain at least its secondary header.
 	 */
 	void addEventActionDefinitions(Message& message);
 
