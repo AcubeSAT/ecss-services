@@ -365,7 +365,7 @@ String<CCSDSMaxMessageSize> MessageParser::composeECSS(const Message& message, u
 
 	if (message.packetType == Message::TC) {
 		header[0] = ECSSPUSVersion << 4U; // Assign the pusVersion = 2
-		header[0] |= (message.acknowledgementFlags & 0x0FU); // Acknowledgement flags
+		header[0] |= (message.acknowledgementFlags & 0x0FU);
 		header[1] = message.serviceType;
 		header[2] = message.messageType;
 		header[3] = message.sourceId >> 8U;

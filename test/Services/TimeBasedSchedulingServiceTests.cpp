@@ -49,7 +49,7 @@ constexpr SequenceCount testMessage3SequenceCount = 3;
 constexpr SequenceCount testMessage4SequenceCount = 4;
 
 /**
- * Appends a TC[11,4] instruction that schedules @p request, as a full TC packet, at @p releaseTime
+ * Appends a TC[11,4] instruction with @p releaseTime and @p request as a full TC packet
  */
 static void appendInstruction(Message& insertRequest, const Time::DefaultCUC& releaseTime, const Message& request) {
 	insertRequest.appendDefaultCUCTimeStamp(releaseTime);
@@ -66,7 +66,7 @@ static void appendRequestID(Message& message, const Message& request) {
 }
 
 /**
- * Reads the request of a TM[11,10] notification, which is a full TC packet
+ * Reads the next request of a TM[11,10] notification as a full TC packet
  */
 static Message readRequest(Message& report) {
 	const uint8_t* const request = report.data.data() + report.readPosition;
@@ -186,8 +186,7 @@ TEST_CASE("Execute the first activity, removes it from the list and return the r
 }
 
 /**
- * Inserts an activity with its own TC[11,4], with @p sequenceCount as the sequence count of its request, so that it
- * tells the activity apart from other activities.
+ * Inserts an activity with its own TC[11,4]. Its request has @p sequenceCount as its sequence count.
  */
 static void insertActivity(const Message& request, const Time::DefaultCUC& releaseTime, SequenceCount sequenceCount) {
 	Message scheduledRequest = request;

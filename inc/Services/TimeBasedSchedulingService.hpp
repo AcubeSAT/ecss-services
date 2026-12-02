@@ -92,7 +92,7 @@ private:
 	};
 
 	/**
-	 * The size of the release time of a TC[11,4] instruction, as Message::appendDefaultCUCTimeStamp() writes it
+	 * The size of the release time that Message::appendDefaultCUCTimeStamp() writes in a TC[11,4] instruction
 	 */
 	inline static constexpr uint16_t ReleaseTimeSize = sizeof(uint32_t);
 
@@ -122,21 +122,21 @@ private:
 
 	/**
 	 * Finds the size of the request of the TC[11,4] instruction at the read position of @p request, from the packet
-	 * data length field of the request's primary header
+	 * data length field of the request's primary header.
+	 * It reports an @ref ErrorHandler::MessageTooShort error when it returns 0.
 	 *
-	 * @return The size of the request, or 0 if the instruction runs past the end of @p request, in which case a
-	 * @ref ErrorHandler::MessageTooShort error is reported
+	 * @return The size of the request, or 0 if the instruction runs past the end of @p request
 	 */
 	static uint16_t instructionRequestSize(const Message& request);
 
 	/**
-	 * Checks whether the TC[11,4] instruction with the given release time and request size can add an activity,
-	 * before its request is parsed
+	 * Checks whether the TC[11,4] instruction with the given release time and request size can add an activity.
+	 * isExecutable() checks the request after it is parsed.
 	 */
 	bool canInsertActivity(const Message& request, const Time::DefaultCUC& releaseTime, uint16_t requestSize) const;
 
 	/**
-	 * Checks whether a parsed request is a TC addressed to this application process, of a type that this build executes
+	 * Checks whether a parsed request is a TC for this application process and of a type that this build executes
 	 */
 	static bool isExecutable(const Message& scheduledRequest);
 
@@ -144,8 +144,8 @@ public:
 	inline static constexpr ServiceTypeNum ServiceType = 11;
 
 	/**
-	 * The size of the largest request, as a TC packet, that an activity can hold, so that a TM[11,10] can report a
-	 * full schedule
+	 * The size of the largest TC packet that an activity can hold as its request. A TM[11,10] can report a full
+	 * schedule of requests of this size.
 	 */
 	inline static constexpr uint16_t MaxRequestSize =
 	    ((ECSSMaxMessageSize - sizeof(uint16_t)) / ECSSMaxNumberOfTimeSchedActivities) - ReleaseTimeSize;
@@ -175,14 +175,13 @@ public:
 	TimeBasedSchedulingService();
 
 	/**
-	 * Removes every activity whose release time is not later than currentTime from the schedule, in the order of their
-	 * release times, and executes its request.
+	 * Removes from the schedule every activity whose release time is not later than currentTime and executes its
+	 * request. The activities are released in the order of their release times.
 	 *
-	 * If the time-based schedule execution function is disabled, each activity is removed without executing its
-	 * request, as ECSS 6.11.4.6 requires, and no report is generated for it. The function is disabled when the service
-	 * starts and after a TC[11,2] or TC[11,3], so nothing scheduled is executed until a TC[11,1] enables it.
-	 * @return the requestReleaseTime of the next activity, which is later than currentTime, or
-	 * Time::DefaultCUC::max() if the schedule is empty
+	 * If the time-based schedule execution function is disabled, the activities are removed without executing their
+	 * requests or generating any report (ECSS 6.11.4.6). The function is disabled when the service starts and after a
+	 * TC[11,2] or TC[11,3]. A TC[11,1] enables it.
+	 * @return the requestReleaseTime of the next activity, or Time::DefaultCUC::max() if the schedule is empty
 	 */
 	Time::DefaultCUC executeScheduledActivity(const Time::DefaultCUC& currentTime);
 
@@ -219,10 +218,10 @@ public:
 	 * execution of the schedule and also to make things easier whenever a release time sorted
 	 * report is requested by he corresponding service.
 	 *
-	 * Each instruction contains a release time and the request as a full TC packet, as ECSS 8.11.2.4 specifies. The
-	 * activity is identified by the source ID, application process ID and sequence count of its request.
+	 * Each instruction contains a release time and the request as a full TC packet (ECSS 8.11.2.4). The activity is
+	 * identified by the source ID, application process ID and sequence count of its request (ECSS 6.11.4.2b).
 	 *
-	 * The checks performed on the request of each instruction, as ECSS 6.11.4.5f requires, are:
+	 * The checks performed on the request of each instruction (ECSS 6.11.4.5f) are:
 	 * - the request is a TC packet that @ref MessageParser::parse accepts,
 	 * - the request is addressed to @ref ApplicationId,
 	 * - the request is at most @ref MaxRequestSize bytes long,

@@ -126,8 +126,8 @@ public:
 	uint8_t timeReferenceStatus = 0;
 
 	/**
-	 * The acknowledgement flags of a TC, from the low 4 bits of the first byte of its secondary header (7.4.4.1),
-	 * so that composing the TC again, e.g. as the request of a TM[11,10], gives back the flags it was sent with.
+	 * The acknowledgement flags of a TC message, added in the TC secondary header (7.4.4.1b) / (7.4.4.1d)
+	 *
 	 * The actual size is 4 bits, but a full byte is used with a mask for simplicity.
 	 */
 	uint8_t acknowledgementFlags = 0;
