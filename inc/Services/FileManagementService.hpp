@@ -129,7 +129,7 @@ public:
 	/**
 	 * TC[23,12] Summary-report the content of a repository/directory.
 	 * Only reports direct children.
-	 * A repository with more objects than one TM[23,13] report or ECSSMaxDirectoryNotifications can hold is rejected,
+	 * A repository with more objects than one TM[23,13] report or Filesystem::MaxDirectoryNotifications can hold is rejected,
 	 * as ECSS 5.4.11.3.2b does for responses longer than a packet.
 	 */
 	void reportSummaryDirectory(Message& message);

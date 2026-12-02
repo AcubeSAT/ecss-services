@@ -690,7 +690,7 @@ TEST_CASE("Summary-report beyond the report limits TC[23,12]", "[service][st23]"
 	SECTION("More objects than the filesystem returns") {
 		constexpr size_t extraFiles = 1;
 		constexpr int expectedErrors = 1;
-		for (size_t file = 0; file < ECSSMaxDirectoryNotifications + extraFiles; file++) {
+		for (size_t file = 0; file < Filesystem::MaxDirectoryNotifications + extraFiles; file++) {
 			std::ofstream("st23/directory/file" + std::to_string(file)).close();
 		}
 
@@ -710,13 +710,13 @@ TEST_CASE("Summary-report beyond the report limits TC[23,12]", "[service][st23]"
 		constexpr int expectedErrors = 1;
 		const std::string fileName(fileNameSize, 'f');
 		size_t objectNameSize = 0;
-		for (size_t file = firstFileIndex; file < firstFileIndex + ECSSMaxDirectoryNotifications; file++) {
+		for (size_t file = firstFileIndex; file < firstFileIndex + Filesystem::MaxDirectoryNotifications; file++) {
 			const std::string objectName = std::to_string(file) + fileName;
 			std::ofstream("st23/directory/" + objectName).close();
 			objectNameSize = objectName.size();
 		}
 		const size_t objectSize = sizeof(Filesystem::NodeType) + sizeof(uint16_t) + objectNameSize;
-		REQUIRE(ECSSMaxDirectoryNotifications * objectSize >= ECSSMaxMessageSize);
+		REQUIRE(Filesystem::MaxDirectoryNotifications * objectSize >= ECSSMaxMessageSize);
 
 		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
 		message.appendOctetString(repo);
@@ -732,7 +732,7 @@ TEST_CASE("Summary-report beyond the report limits TC[23,12]", "[service][st23]"
 		const std::string directory = "st23/directory/";
 		constexpr size_t objectCount = 8;
 		constexpr int expectedErrors = 1;
-		static_assert(objectCount <= ECSSMaxDirectoryNotifications);
+		static_assert(objectCount <= Filesystem::MaxDirectoryNotifications);
 		const size_t headerSize = sizeof(uint16_t) + repo.size() + sizeof(uint8_t);
 		const size_t largestReportSize = ECSSMaxMessageSize - 1;
 		const size_t namesSize = largestReportSize - headerSize - objectCount * (sizeof(Filesystem::NodeType) + sizeof(uint16_t));

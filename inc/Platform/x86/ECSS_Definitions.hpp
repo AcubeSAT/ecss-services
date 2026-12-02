@@ -265,11 +265,5 @@ inline constexpr uint16_t ApplicationId = 1;
 inline constexpr uint32_t MaxValidMemoryIds = 8;
 
 
-/**
- * Maximum number of file system nodes (files + directories) that can be reported in a single
- * TM[23,13] repository content summary report.
- */
-inline constexpr uint8_t ECSSMaxDirectoryNotifications = 32;
-
 /** @} */
 #endif // ECSS_SERVICES_ECSS_DEFINITIONS_H

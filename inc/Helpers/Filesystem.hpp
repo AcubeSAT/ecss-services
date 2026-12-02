@@ -32,10 +32,16 @@ namespace Filesystem {
 	};
 
 	/**
+	 * Maximum number of file system nodes (files + directories) that can be reported in a single
+	 * TM[23,13] repository content summary report.
+	 */
+	constexpr uint8_t MaxDirectoryNotifications = 32;
+
+	/**
 	 * The repository content summary notification
 	 */
 	struct DirectoryContentSummary {
-		etl::vector<DirectoryContentSummaryNotification, ECSSMaxDirectoryNotifications> notifications;
+		etl::vector<DirectoryContentSummaryNotification, MaxDirectoryNotifications> notifications;
 		/**
 		 * Set when the repository holds more objects than notifications can hold
 		 */
