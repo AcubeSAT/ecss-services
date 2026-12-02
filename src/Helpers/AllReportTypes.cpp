@@ -136,20 +136,23 @@ namespace AllReportTypes {
 #endif
 	};
 
-	constexpr size_t mostReportTypes() {
-		size_t most = 0;
+	/**
+	 * @return The largest number of report types that a service in ReportingServices has.
+	 */
+	constexpr size_t findMaxReportTypesPerService() {
+		size_t maxReportTypes = 0;
 		for (const auto& service: ReportingServices) {
-			most = std::max(most, service.reportTypes.size());
+			maxReportTypes = std::max(maxReportTypes, service.reportTypes.size());
 		}
-		return most;
+		return maxReportTypes;
 	}
 
 	static_assert(std::size(ReportingServices) <= ECSSMaxServiceTypeDefinitions, "Adding all report types of an application adds every service in MessagesOfService without a limit check");
-	static_assert(mostReportTypes() <= ECSSMaxReportTypeDefinitions, "A service has more report types than a report type definition can hold");
+	static_assert(findMaxReportTypesPerService() <= ECSSMaxReportTypeDefinitions, "A service has more report types than a report type definition can hold");
 
 	constexpr etl::span<const ServiceReportTypes> MessagesOfService(ReportingServices);
 
-	ReportTypes reportTypesOf(ServiceTypeNum serviceType) {
+	ReportTypes findReportTypes(ServiceTypeNum serviceType) {
 		const auto hasServiceType = [serviceType](const ServiceReportTypes& service) {
 			return service.serviceType == serviceType;
 		};

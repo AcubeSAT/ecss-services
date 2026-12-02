@@ -11,7 +11,7 @@ void ApplicationProcessConfiguration::addAllReportsOfApplication(ApplicationProc
 }
 
 void ApplicationProcessConfiguration::addAllReportsOfService(ApplicationProcessId applicationID, ServiceTypeNum serviceType) {
-	const auto reportTypes = AllReportTypes::reportTypesOf(serviceType);
+	const auto reportTypes = AllReportTypes::findReportTypes(serviceType);
 	if (reportTypes.empty()) {
 		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
 		return;
@@ -76,7 +76,7 @@ bool ApplicationProcessConfiguration::checkMaxServiceTypesReached(const Message&
 
 bool ApplicationProcessConfiguration::checkServiceCanBeAdded(Message& request, ApplicationProcessId applicationID,
     uint8_t numOfMessages, ServiceTypeNum serviceType) {
-	if (AllReportTypes::reportTypesOf(serviceType).empty()) {
+	if (AllReportTypes::findReportTypes(serviceType).empty()) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition);
 		skipReportTypes(request, numOfMessages);
 		return false;
@@ -91,7 +91,7 @@ bool ApplicationProcessConfiguration::checkServiceCanBeAdded(Message& request, A
 
 bool ApplicationProcessConfiguration::checkMaxReportTypesReached(const Message& request, ApplicationProcessId applicationID,
     ServiceTypeNum serviceType) const {
-	const auto reportTypes = AllReportTypes::reportTypesOf(serviceType);
+	const auto reportTypes = AllReportTypes::findReportTypes(serviceType);
 	if (reportTypes.empty()) {
 		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
 		return true;

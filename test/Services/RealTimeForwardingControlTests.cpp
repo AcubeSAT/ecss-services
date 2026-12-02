@@ -138,7 +138,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 		ForwardingAndPacketHelper::validReportTypes(request);
 
 		auto& definitions = realTimeForwarding.applicationProcessConfiguration.definitions;
-		for (auto& message: AllReportTypes::reportTypesOf(serviceType)) {
+		for (auto& message: AllReportTypes::findReportTypes(serviceType)) {
 			definitions[std::make_pair(applicationID, serviceType)].push_back(message);
 		}
 
@@ -147,7 +147,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 		const auto expectedErrors = std::size(ForwardingAndPacketHelper::messages1);
 		CHECK(ServiceTests::count() == expectedErrors);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxReportTypesReached) == expectedErrors);
-		REQUIRE(definitions[std::make_pair(applicationID, serviceType)].size() == AllReportTypes::reportTypesOf(serviceType).size());
+		REQUIRE(definitions[std::make_pair(applicationID, serviceType)].size() == AllReportTypes::findReportTypes(serviceType).size());
 
 		ServiceTests::reset();
 	}
@@ -170,8 +170,8 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 		REQUIRE(definitions[appServicePair1].empty());
 		REQUIRE(definitions[appServicePair2].empty());
 
-		const auto numOfMessages1 = AllReportTypes::reportTypesOf(serviceType1).size();
-		const auto numOfMessages2 = AllReportTypes::reportTypesOf(serviceType2).size();
+		const auto numOfMessages1 = AllReportTypes::findReportTypes(serviceType1).size();
+		const auto numOfMessages2 = AllReportTypes::findReportTypes(serviceType2).size();
 
 		ForwardingAndPacketHelper::addUnusedMessageTypes(definitions[appServicePair1], numOfMessages1 - freeReportTypeSlots);
 		ForwardingAndPacketHelper::addUnusedMessageTypes(definitions[appServicePair2], numOfMessages2 - freeReportTypeSlots);
@@ -268,7 +268,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 		auto& applicationProcesses = realTimeForwarding.applicationProcessConfiguration.definitions;
 		for (auto serviceType: ForwardingAndPacketHelper::services) {
 			REQUIRE(applicationProcesses[std::make_pair(applicationID1, serviceType)].size() ==
-			        AllReportTypes::reportTypesOf(serviceType).size());
+			        AllReportTypes::findReportTypes(serviceType).size());
 		}
 
 		ServiceTests::reset();
@@ -299,11 +299,11 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		for (auto& serviceType: ForwardingAndPacketHelper::allServices) {
 			REQUIRE(definitions[std::make_pair(applicationID1, serviceType)].size() ==
-			        AllReportTypes::reportTypesOf(serviceType).size());
+			        AllReportTypes::findReportTypes(serviceType).size());
 		}
 		for (auto& serviceType: ForwardingAndPacketHelper::services) {
 			REQUIRE(definitions[std::make_pair(applicationID2, serviceType)].size() ==
-			        AllReportTypes::reportTypesOf(serviceType).size());
+			        AllReportTypes::findReportTypes(serviceType).size());
 		}
 
 		ServiceTests::reset();
@@ -326,7 +326,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 		for (auto serviceType: ForwardingAndPacketHelper::allServices) {
 			REQUIRE(std::equal(definitions[std::make_pair(applicationID1, serviceType)].begin(),
 			                   definitions[std::make_pair(applicationID1, serviceType)].end(),
-			                   AllReportTypes::reportTypesOf(serviceType).begin()));
+			                   AllReportTypes::findReportTypes(serviceType).begin()));
 		}
 
 		ServiceTests::reset();
@@ -1043,7 +1043,7 @@ TEST_CASE("Report the Application Process Configuration content") {
 		for (auto appID: ForwardingAndPacketHelper::applications) {
 			for (auto serviceType: ForwardingAndPacketHelper::allServices) {
 				auto appServicePair = std::make_pair(appID, serviceType);
-				for (auto& message: AllReportTypes::reportTypesOf(serviceType)) {
+				for (auto& message: AllReportTypes::findReportTypes(serviceType)) {
 					realTimeForwarding.applicationProcessConfiguration.definitions[appServicePair].push_back(message);
 				}
 			}
@@ -1064,8 +1064,8 @@ TEST_CASE("Report the Application Process Configuration content") {
 
 			for (auto serviceType: ForwardingAndPacketHelper::allServices) {
 				REQUIRE(report.readUint8() == serviceType);
-				REQUIRE(report.readUint8() == AllReportTypes::reportTypesOf(serviceType).size());
-				for (auto& message: AllReportTypes::reportTypesOf(serviceType)) {
+				REQUIRE(report.readUint8() == AllReportTypes::findReportTypes(serviceType).size());
+				for (auto& message: AllReportTypes::findReportTypes(serviceType)) {
 					REQUIRE(report.readUint8() == message);
 				}
 			}

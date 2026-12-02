@@ -34,6 +34,6 @@ namespace AllReportTypes {
 	/**
 	 * @return The report types of the service type, or an empty span if MessagesOfService doesn't list it.
 	 */
-	ReportTypes reportTypesOf(ServiceTypeNum serviceType);
+	ReportTypes findReportTypes(ServiceTypeNum serviceType);
 
 } // namespace AllReportTypes
