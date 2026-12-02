@@ -1,8 +1,7 @@
 #ifndef ECSS_SERVICES_NOTIFYPARAMETER_HPP
 #define ECSS_SERVICES_NOTIFYPARAMETER_HPP
 
-#include <etl/optional.h>
-#include <functional>
+#include <etl/delegate.h>
 #include "Parameter.hpp"
 
 /**
@@ -19,7 +18,11 @@
 template <typename DataType>
 class NotifyParameter : public Parameter<DataType> {
 public:
-	using Notifier = std::function<void(const DataType&)>;
+	/**
+	 * The type of the function that is called with the value of this parameter.
+	 * The etl::delegate doesn't own the callable it refers to. The callable has to outlive this parameter.
+	 */
+	using Notifier = etl::delegate<void(const DataType&)>;
 	using Parent = Parameter<DataType>;
 
 	/**
@@ -30,7 +33,13 @@ public:
 	/**
 	 * Constructor with a default notifier function.
 	 */
-	NotifyParameter(DataType initialValue, const Notifier& notifier) : Parent(initialValue), notifier(notifier) {}
+	NotifyParameter(DataType initialValue, Notifier notifier) : Parent(initialValue), notifier(notifier) {}
+
+	/**
+	 * A temporary notifier would be destroyed before this parameter calls it.
+	 */
+	template <typename Callable>
+	NotifyParameter(DataType initialValue, const Callable&& notifier) = delete;
 
 	/**
 	 * Same as Parameter::setValue(), but also calls the NotifyParameter::notifier function, if it
@@ -38,27 +47,19 @@ public:
 	 */
 	inline void setValueLoudly(DataType value) {
 		Parent::setValue(value);
-
-		if (notifier) {
-			(*notifier)(Parent::currentValue);
-		}
+		notify();
 	}
 
 	/**
 	 * Call the notifier if it exists, without updating the value
 	 */
 	inline void notify() {
-		if (notifier) {
-			(*notifier)(Parent::currentValue);
-		}
+		notifier.call_if(Parent::currentValue);
 	}
 
 	inline void setValueFromMessage(Message& message) override {
 		Parent::setValueFromMessage(message);
-
-		if (notifier) {
-			(*notifier)(Parent::currentValue);
-		}
+		notify();
 	}
 
 	/**
@@ -70,23 +71,29 @@ public:
 	 * @param call Whether to also call the notifier function immediately, to ensure that a change is
 	 * made.
 	 */
-	void setNotifier(const Notifier& _notifier, bool call=true) {
+	void setNotifier(Notifier _notifier, bool call=true) {
 		notifier = _notifier;
 
 		if (call) {
-			_notifier(Parent::currentValue);
+			notify();
 		}
 	}
+
+	/**
+	 * A temporary notifier would be destroyed before this parameter calls it.
+	 */
+	template <typename Callable>
+	void setNotifier(const Callable&& _notifier, bool call = true) = delete;
 
 	/**
 	 * Unset the notifier function, so that nothing is called when the value of this function is updated.
 	 */
 	void unsetNotifier() {
-		notifier.reset();
+		notifier.clear();
 	}
 
 private:
-	etl::optional<Notifier> notifier;
+	Notifier notifier;
 };
 
 
