@@ -447,7 +447,7 @@ public:
 		/**
 		 * New start time tag is in the future - during the change open retrieval starting time tag TC[15,14]
 		 */
-		NewStartTimeTagIsInTheFuture = 75
+		NewStartTimeTagIsInTheFuture = 75,
 	};
 
 	/**
