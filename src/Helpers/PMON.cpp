@@ -13,18 +13,21 @@ PMON::PMON(ParameterId monitoredParameterId, PMONRepetitionNumber repetitionNumb
 	}
 }
 
-void PMON::updateAfterCheck(const CheckingStatus newCheckingStatus) {
+void PMON::updateAfterCheck(const CheckingStatus newCheckingStatus, const double value) {
 	if (nextCheckingStatus == newCheckingStatus) {
 		repetitionCounter++;
 	} else {
 		repetitionCounter = 1;
 		nextCheckingStatus = newCheckingStatus;
 	}
+	if (repetitionCounter == 1) {
+		firstSampleTime = TimeGetter::getCurrentTimeDefaultCUC();
+	}
 
 	if (repetitionCounter < repetitionNumber || currentCheckingStatus == nextCheckingStatus) {
 		return;
 	}
-	const PMONTransition transition{currentCheckingStatus, nextCheckingStatus};
+	const PMONTransition transition{currentCheckingStatus, nextCheckingStatus, firstSampleTime, value};
 	if (checkTransitions.full()) {
 		ErrorHandler::reportInternalError(ErrorHandler::PMONCheckTransitionsFull);
 	} else {
@@ -45,8 +48,8 @@ String<ECSSEventDataAuxiliaryMaxSize> PMON::transitionEventData(ParameterId para
 	String<ECSSEventDataAuxiliaryMaxSize> eventData("ID ");
 	etl::to_string(parameterId, eventData, true);
 	eventData.append(" from ");
-	etl::to_string(static_cast<uint16_t>(transition.first), eventData, true);
+	etl::to_string(static_cast<uint16_t>(transition.previousStatus), eventData, true);
 	eventData.append(" to ");
-	etl::to_string(static_cast<uint16_t>(transition.second), eventData, true);
+	etl::to_string(static_cast<uint16_t>(transition.currentStatus), eventData, true);
 	return eventData;
 }

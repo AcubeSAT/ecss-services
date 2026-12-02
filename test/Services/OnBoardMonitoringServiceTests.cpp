@@ -1717,6 +1717,71 @@ void disableParameterMonitoringFunction() {
 	MessageParser::execute(disableFunctionRequest);
 }
 
+/**
+ * A repetition number that establishes a new checking status on every check.
+ */
+constexpr PMONRepetitionNumber SingleCheckRepetitionNumber = 1;
+
+/**
+ * A maximum transition reporting delay that keeps the check transitions in the list for the whole test.
+ */
+constexpr uint16_t LongestTransitionReportingDelay = std::numeric_limits<uint16_t>::max();
+
+/**
+ * Adds the definitions of the fixtures, and leaves only the limit check enabled. The limit check establishes a new
+ * checking status on every check and raises no events.
+ * @return The limit check in the parameter monitoring list
+ */
+PMONLimitCheck& initialiseSingleLimitCheck() {
+	initialiseParameterMonitoringDefinitions();
+	onBoardMonitoringService.getPMONDefinition(ExpectedValueCheckId).get().setMonitoringEnabled(false);
+	auto& limitCheck = dynamic_cast<PMONLimitCheck&>(onBoardMonitoringService.getPMONDefinition(LimitCheckId).get());
+	limitCheck.setMonitoringEnabled(true);
+	limitCheck.setRepetitionNumber(SingleCheckRepetitionNumber);
+	limitCheck.setBelowLowLimitEvent(PMON::NoEventDefinitionId);
+	limitCheck.setAboveHighLimitEvent(PMON::NoEventDefinitionId);
+	return limitCheck;
+}
+
+/**
+ * Sends a TC[12,10] request to report the out-of-limits.
+ */
+void requestOutOfLimitsReport() {
+	Message request(OnBoardMonitoringService::ServiceType, OnBoardMonitoringService::ReportOutOfLimits, Message::TC, 0);
+	MessageParser::execute(request);
+}
+
+/**
+ * Sets the value of the monitored parameter of a definition that monitors a uint32_t parameter.
+ */
+void setMonitoredValue(PMON& pmon, uint32_t value) {
+	dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get()).setValue(value);
+}
+
+/**
+ * Performs a check of a definition that monitors a uint32_t parameter, at the given mock time and parameter value.
+ */
+void checkAt(PMON& pmon, const UTCTimestamp& time, uint32_t value) {
+	ServiceTests::setMockTime(time);
+	setMonitoredValue(pmon, value);
+	pmon.performCheck();
+}
+
+/**
+ * Reads a notification of a TM[12,11] or TM[12,12] report, and checks that it reports the expected transition of the
+ * limit check of the fixtures.
+ */
+void checkLimitCheckNotification(Message& report, const PMON::PMONTransition& expectedTransition, PMONLimit limitCrossed) {
+	CHECK(report.read<PMONDefinitionId>() == LimitCheckId);
+	CHECK(report.read<ParameterId>() == LimitCheckMonitoredParameterId);
+	CHECK(report.read<PMON::CheckType>() == PMON::CheckType::Limit);
+	CHECK(report.readDouble() == expectedTransition.value);
+	CHECK(report.read<PMONLimit>() == limitCrossed);
+	CHECK(report.read<PMON::CheckingStatus>() == expectedTransition.previousStatus);
+	CHECK(report.read<PMON::CheckingStatus>() == expectedTransition.currentStatus);
+	CHECK(report.read<Time::DefaultCUC>() == expectedTransition.time);
+}
+
 TEST_CASE("Check All Behavior") {
     SECTION("monitoringDefinition1 and 2 enabled") {
         initialiseParameterMonitoringDefinitions();
@@ -1951,6 +2016,38 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		ServiceTests::reset();
 		Services.reset();
 	}
+
+	SECTION("The out-of-limits report has an out-of-limit parameter while the function is enabled") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		const auto aboveHighLimit = static_cast<uint32_t>(limitCheck.getHighLimit()) + 1;
+		constexpr uint16_t disabledNotifications = 0;
+		constexpr uint16_t enabledNotifications = 1;
+		constexpr uint64_t numberOfReports = 2;
+		onBoardMonitoringService.maximumTransitionReportingDelay = LongestTransitionReportingDelay;
+		setMonitoredValue(limitCheck, aboveHighLimit);
+
+		disableParameterMonitoringFunction();
+		onBoardMonitoringService.checkAll();
+		requestOutOfLimitsReport();
+		enableParameterMonitoringFunction();
+		onBoardMonitoringService.checkAll();
+		requestOutOfLimitsReport();
+
+		REQUIRE(ServiceTests::count() == numberOfReports);
+		Message disabledReport = ServiceTests::get(0);
+		CHECK(disabledReport.messageType == OnBoardMonitoringService::OutOfLimitsReport);
+		CHECK(disabledReport.readUint16() == disabledNotifications);
+		Message enabledReport = ServiceTests::get(1);
+		CHECK(enabledReport.messageType == OnBoardMonitoringService::OutOfLimitsReport);
+		CHECK(enabledReport.readUint16() == enabledNotifications);
+		checkLimitCheckNotification(enabledReport,
+		                            {PMON::Unchecked, PMON::AboveHighLimit, TimeGetter::getCurrentTimeDefaultCUC(),
+		                             static_cast<double>(aboveHighLimit)},
+		                            limitCheck.getHighLimit());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
 }
 
 TEST_CASE("Report Status of each Parameter Monitoring Definition", "[service][st12]") {
@@ -1982,16 +2079,336 @@ TEST_CASE("Report Status of each Parameter Monitoring Definition", "[service][st
 }
 
 TEST_CASE("Report Out Of Limits", "[service][st12]") {
-	SECTION("Valid request is accepted without generating a report yet") {
+	SECTION("A report without check transitions has no notifications") {
 		initialiseParameterMonitoringDefinitions();
+		constexpr uint16_t numberOfNotifications = 0;
 
-		Message request(OnBoardMonitoringService::ServiceType, OnBoardMonitoringService::ReportOutOfLimits,
-		                Message::TC, 0);
-		MessageParser::execute(request);
+		requestOutOfLimitsReport();
 
-		// The TM[12,11] out-of-limits report generation is tracked in issue #334
-		CHECK(ServiceTests::count() == 0);
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.serviceType == OnBoardMonitoringService::ServiceType);
+		CHECK(report.messageType == OnBoardMonitoringService::OutOfLimitsReport);
+		CHECK(report.readUint16() == numberOfNotifications);
 		CHECK(ServiceTests::hasNoErrors());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("The report includes the transitions to out-of-limit statuses and keeps them in the list") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		const auto withinLimits = static_cast<uint32_t>(limitCheck.getLowLimit());
+		const auto aboveHighLimit = static_cast<uint32_t>(limitCheck.getHighLimit()) + 1;
+		const auto belowLowLimit = static_cast<uint32_t>(limitCheck.getLowLimit()) - 1;
+		constexpr size_t numberOfTransitions = 4;
+		constexpr uint16_t numberOfNotifications = 2;
+
+		checkAt(limitCheck, CheckMockTimes[0], withinLimits);
+		checkAt(limitCheck, CheckMockTimes[1], aboveHighLimit);
+		checkAt(limitCheck, CheckMockTimes[2], belowLowLimit);
+		checkAt(limitCheck, CheckMockTimes[3], withinLimits);
+		requestOutOfLimitsReport();
+
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == OnBoardMonitoringService::OutOfLimitsReport);
+		CHECK(report.readUint16() == numberOfNotifications);
+		checkLimitCheckNotification(report,
+		                            {PMON::WithinLimits, PMON::AboveHighLimit, Time::DefaultCUC(CheckMockTimes[1]),
+		                             static_cast<double>(aboveHighLimit)},
+		                            limitCheck.getHighLimit());
+		checkLimitCheckNotification(report,
+		                            {PMON::AboveHighLimit, PMON::BelowLowLimit, Time::DefaultCUC(CheckMockTimes[2]),
+		                             static_cast<double>(belowLowLimit)},
+		                            limitCheck.getLowLimit());
+		CHECK(limitCheck.getCheckTransitions().size() == numberOfTransitions);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("An expected value check notification includes the mask and the expected value") {
+		initialiseParameterMonitoringDefinitions();
+		auto* expectedValueCheck =
+		    dynamic_cast<PMONExpectedValueCheck*>(&onBoardMonitoringService.getPMONDefinition(ExpectedValueCheckId).get());
+		REQUIRE(expectedValueCheck != nullptr);
+		auto& param = dynamic_cast<Parameter<uint16_t>&>(expectedValueCheck->monitoredParameter.get());
+		const auto unexpectedValue = static_cast<uint16_t>(expectedValueCheck->getExpectedValue() + 1);
+		constexpr uint16_t numberOfNotifications = 1;
+		expectedValueCheck->setRepetitionNumber(SingleCheckRepetitionNumber);
+		expectedValueCheck->setUnexpectedValueEvent(PMON::NoEventDefinitionId);
+		param.setValue(unexpectedValue);
+
+		expectedValueCheck->performCheck();
+		requestOutOfLimitsReport();
+
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.readUint16() == numberOfNotifications);
+		CHECK(report.read<PMONDefinitionId>() == ExpectedValueCheckId);
+		CHECK(report.read<ParameterId>() == ExpectedValueCheckMonitoredParameterId);
+		CHECK(report.read<PMON::CheckType>() == PMON::CheckType::ExpectedValue);
+		CHECK(report.read<PMONBitMask>() == expectedValueCheck->getMask());
+		CHECK(report.readDouble() == unexpectedValue);
+		CHECK(report.read<PMONExpectedValue>() == expectedValueCheck->getExpectedValue());
+		CHECK(report.read<PMON::CheckingStatus>() == PMON::Unchecked);
+		CHECK(report.read<PMON::CheckingStatus>() == PMON::UnexpectedValue);
+		CHECK(report.read<Time::DefaultCUC>() == TimeGetter::getCurrentTimeDefaultCUC());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("A delta check notification includes the threshold crossed") {
+		initialiseParameterMonitoringDefinitions();
+		auto* deltaCheck = dynamic_cast<PMONDeltaCheck*>(&onBoardMonitoringService.getPMONDefinition(DeltaCheckId).get());
+		REQUIRE(deltaCheck != nullptr);
+		constexpr uint32_t initialValue = 10;
+		const auto valueAboveHighThreshold =
+		    initialValue + static_cast<uint32_t>((deltaCheck->getHighDeltaThreshold() + 1) * CheckInterval.count());
+		constexpr uint16_t numberOfNotifications = 1;
+		deltaCheck->setRepetitionNumber(SingleCheckRepetitionNumber);
+		deltaCheck->setAboveHighThresholdEvent(PMON::NoEventDefinitionId);
+
+		checkAt(*deltaCheck, CheckMockTimes[0], initialValue);
+		checkAt(*deltaCheck, CheckMockTimes[1], valueAboveHighThreshold);
+		requestOutOfLimitsReport();
+
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.readUint16() == numberOfNotifications);
+		CHECK(report.read<PMONDefinitionId>() == DeltaCheckId);
+		CHECK(report.read<ParameterId>() == DeltaCheckMonitoredParameterId);
+		CHECK(report.read<PMON::CheckType>() == PMON::CheckType::Delta);
+		CHECK(report.readDouble() == valueAboveHighThreshold);
+		CHECK(report.read<DeltaThreshold>() == deltaCheck->getHighDeltaThreshold());
+		CHECK(report.read<PMON::CheckingStatus>() == PMON::Invalid);
+		CHECK(report.read<PMON::CheckingStatus>() == PMON::AboveHighThreshold);
+		CHECK(report.read<Time::DefaultCUC>() == Time::DefaultCUC(CheckMockTimes[1]));
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+TEST_CASE("Check Transition Report", "[service][st12]") {
+	SECTION("By default, the check that records a transition reports it") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		const auto aboveHighLimit = static_cast<uint32_t>(limitCheck.getHighLimit()) + 1;
+		constexpr uint16_t numberOfNotifications = 1;
+		setMonitoredValue(limitCheck, aboveHighLimit);
+
+		onBoardMonitoringService.checkAll();
+
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.serviceType == OnBoardMonitoringService::ServiceType);
+		CHECK(report.messageType == OnBoardMonitoringService::CheckTransitionReport);
+		CHECK(report.readUint16() == numberOfNotifications);
+		checkLimitCheckNotification(report,
+		                            {PMON::Unchecked, PMON::AboveHighLimit, TimeGetter::getCurrentTimeDefaultCUC(),
+		                             static_cast<double>(aboveHighLimit)},
+		                            limitCheck.getHighLimit());
+		CHECK(limitCheck.getCheckTransitions().empty());
+
+		onBoardMonitoringService.checkAll();
+		CHECK(ServiceTests::count() == 1);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("A transition is reported after the maximum transition reporting delay") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		constexpr uint16_t transitionReportingDelay = 2;
+		onBoardMonitoringService.maximumTransitionReportingDelay = transitionReportingDelay;
+		setMonitoredValue(limitCheck, static_cast<uint32_t>(limitCheck.getHighLimit()) + 1);
+
+		onBoardMonitoringService.checkAll();
+		for (uint16_t interval = 0; interval < transitionReportingDelay; interval++) {
+			CHECK(ServiceTests::count() == 0);
+			onBoardMonitoringService.checkAll();
+		}
+
+		REQUIRE(ServiceTests::count() == 1);
+		CHECK(ServiceTests::get(0).messageType == OnBoardMonitoringService::CheckTransitionReport);
+		CHECK(limitCheck.getCheckTransitions().empty());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("The list is reported once it holds CheckTransitionListSize transitions") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		const auto withinLimits = static_cast<uint32_t>(limitCheck.getLowLimit());
+		const auto aboveHighLimit = static_cast<uint32_t>(limitCheck.getHighLimit()) + 1;
+		constexpr PMONLimit noLimitCrossed = 0;
+		onBoardMonitoringService.maximumTransitionReportingDelay = LongestTransitionReportingDelay;
+
+		for (uint8_t transition = 0; transition < CheckTransitionListSize; transition++) {
+			CHECK(ServiceTests::count() == 0);
+			setMonitoredValue(limitCheck, transition % 2 == 0 ? withinLimits : aboveHighLimit);
+			onBoardMonitoringService.checkAll();
+		}
+
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == OnBoardMonitoringService::CheckTransitionReport);
+		CHECK(report.readUint16() == CheckTransitionListSize);
+		const Time::DefaultCUC checkTime = TimeGetter::getCurrentTimeDefaultCUC();
+		PMON::CheckingStatus previousStatus = PMON::Unchecked;
+		for (uint8_t transition = 0; transition < CheckTransitionListSize; transition++) {
+			const bool isWithinLimits = transition % 2 == 0;
+			const PMON::CheckingStatus currentStatus = isWithinLimits ? PMON::WithinLimits : PMON::AboveHighLimit;
+			// Returning within the limits crosses the high limit again
+			const PMONLimit limitCrossed = previousStatus == PMON::Unchecked ? noLimitCrossed : limitCheck.getHighLimit();
+			checkLimitCheckNotification(report,
+			                            {previousStatus, currentStatus, checkTime,
+			                             static_cast<double>(isWithinLimits ? withinLimits : aboveHighLimit)},
+			                            limitCrossed);
+			previousStatus = currentStatus;
+		}
+		CHECK(limitCheck.getCheckTransitions().empty());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Checks never fill the check transition list") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		const auto withinLimits = static_cast<uint32_t>(limitCheck.getLowLimit());
+		const auto aboveHighLimit = static_cast<uint32_t>(limitCheck.getHighLimit()) + 1;
+		constexpr size_t numberOfTransitions = 100;
+		onBoardMonitoringService.maximumTransitionReportingDelay = LongestTransitionReportingDelay;
+
+		for (size_t transition = 0; transition < numberOfTransitions; transition++) {
+			const bool isAboveHighLimit = transition % 2 == 0;
+			setMonitoredValue(limitCheck, isAboveHighLimit ? aboveHighLimit : withinLimits);
+			onBoardMonitoringService.checkAll();
+			CHECK(limitCheck.getCheckingStatus() == (isAboveHighLimit ? PMON::AboveHighLimit : PMON::WithinLimits));
+		}
+
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::count() == numberOfTransitions / CheckTransitionListSize);
+		for (uint64_t reportIndex = 0; reportIndex < ServiceTests::count(); reportIndex++) {
+			Message& report = ServiceTests::get(reportIndex);
+			CHECK(report.messageType == OnBoardMonitoringService::CheckTransitionReport);
+			CHECK(report.readUint16() == CheckTransitionListSize);
+		}
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("The delay counts while the parameter monitoring function is disabled") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		constexpr uint16_t transitionReportingDelay = 1;
+		onBoardMonitoringService.maximumTransitionReportingDelay = transitionReportingDelay;
+		setMonitoredValue(limitCheck, static_cast<uint32_t>(limitCheck.getHighLimit()) + 1);
+
+		onBoardMonitoringService.checkAll();
+		disableParameterMonitoringFunction();
+		CHECK(ServiceTests::count() == 0);
+		onBoardMonitoringService.checkAll();
+
+		REQUIRE(ServiceTests::count() == 1);
+		CHECK(ServiceTests::get(0).messageType == OnBoardMonitoringService::CheckTransitionReport);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Deleting all definitions deletes their check transitions") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		constexpr uint16_t noTransitionReportingDelay = 0;
+		constexpr uint16_t numberOfNotifications = 0;
+		onBoardMonitoringService.maximumTransitionReportingDelay = LongestTransitionReportingDelay;
+		setMonitoredValue(limitCheck, static_cast<uint32_t>(limitCheck.getHighLimit()) + 1);
+		onBoardMonitoringService.checkAll();
+
+		disableParameterMonitoringFunction();
+		Message deleteAllRequest(OnBoardMonitoringService::ServiceType,
+		                         OnBoardMonitoringService::DeleteAllParameterMonitoringDefinitions, Message::TC, 0);
+		MessageParser::execute(deleteAllRequest);
+		onBoardMonitoringService.maximumTransitionReportingDelay = noTransitionReportingDelay;
+		onBoardMonitoringService.checkAll();
+		requestOutOfLimitsReport();
+
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == OnBoardMonitoringService::OutOfLimitsReport);
+		CHECK(report.readUint16() == numberOfNotifications);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Deleting a definition reports its check transitions first") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		const auto aboveHighLimit = static_cast<uint32_t>(limitCheck.getHighLimit()) + 1;
+		const PMONLimit highLimit = limitCheck.getHighLimit();
+		constexpr uint16_t numberOfIds = 1;
+		constexpr uint16_t numberOfNotifications = 1;
+		constexpr uint16_t noDefinitions = 0;
+		onBoardMonitoringService.maximumTransitionReportingDelay = LongestTransitionReportingDelay;
+		setMonitoredValue(limitCheck, aboveHighLimit);
+		onBoardMonitoringService.checkAll();
+		limitCheck.setMonitoringEnabled(false);
+
+		Message deleteRequest(OnBoardMonitoringService::ServiceType,
+		                      OnBoardMonitoringService::DeleteParameterMonitoringDefinitions, Message::TC, 0);
+		deleteRequest.appendUint16(numberOfIds);
+		deleteRequest.append<PMONDefinitionId>(LimitCheckId);
+		MessageParser::execute(deleteRequest);
+
+		CHECK(onBoardMonitoringService.getCount(LimitCheckId) == noDefinitions);
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == OnBoardMonitoringService::CheckTransitionReport);
+		CHECK(report.readUint16() == numberOfNotifications);
+		checkLimitCheckNotification(report,
+		                            {PMON::Unchecked, PMON::AboveHighLimit, TimeGetter::getCurrentTimeDefaultCUC(),
+		                             static_cast<double>(aboveHighLimit)},
+		                            highLimit);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Modifying a definition reports its check transitions with the limit they crossed") {
+		auto& limitCheck = initialiseSingleLimitCheck();
+		const auto aboveHighLimit = static_cast<uint32_t>(limitCheck.getHighLimit()) + 1;
+		const PMONLimit crossedHighLimit = limitCheck.getHighLimit();
+		const PMONLimit modifiedHighLimit = crossedHighLimit + 1;
+		constexpr uint16_t numberOfIds = 1;
+		constexpr uint16_t numberOfNotifications = 1;
+		onBoardMonitoringService.maximumTransitionReportingDelay = LongestTransitionReportingDelay;
+		setMonitoredValue(limitCheck, aboveHighLimit);
+		onBoardMonitoringService.checkAll();
+
+		Message modifyRequest(OnBoardMonitoringService::ServiceType,
+		                      OnBoardMonitoringService::ModifyParameterMonitoringDefinitions, Message::TC, 0);
+		modifyRequest.appendUint16(numberOfIds);
+		modifyRequest.append<PMONDefinitionId>(LimitCheckId);
+		modifyRequest.append<ParameterId>(LimitCheckMonitoredParameterId);
+		modifyRequest.append<PMONRepetitionNumber>(SingleCheckRepetitionNumber);
+		modifyRequest.append<PMON::CheckType>(PMON::CheckType::Limit);
+		modifyRequest.append<PMONLimit>(limitCheck.getLowLimit());
+		modifyRequest.append<EventDefinitionId>(PMON::NoEventDefinitionId);
+		modifyRequest.append<PMONLimit>(modifiedHighLimit);
+		modifyRequest.append<EventDefinitionId>(PMON::NoEventDefinitionId);
+		MessageParser::execute(modifyRequest);
+
+		CHECK(limitCheck.getHighLimit() == modifiedHighLimit);
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == OnBoardMonitoringService::CheckTransitionReport);
+		CHECK(report.readUint16() == numberOfNotifications);
+		checkLimitCheckNotification(report,
+		                            {PMON::Unchecked, PMON::AboveHighLimit, TimeGetter::getCurrentTimeDefaultCUC(),
+		                             static_cast<double>(aboveHighLimit)},
+		                            crossedHighLimit);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -2157,8 +2574,8 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
-		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
-		CHECK(pmon.getCheckTransitions()[0].second == PMON::ExpectedValue);
+		CHECK(pmon.getCheckTransitions()[0].previousStatus == PMON::Unchecked);
+		CHECK(pmon.getCheckTransitions()[0].currentStatus == PMON::ExpectedValue);
 
 		// Second transition: ExpectedValue -> UnexpectedValue
 		param->setValue(5);
@@ -2166,11 +2583,11 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 			pmon.performCheck();
 		}
 		// Check newest transition
-		CHECK(pmon.getCheckTransitions()[1].first == PMON::ExpectedValue);
-		CHECK(pmon.getCheckTransitions()[1].second == PMON::UnexpectedValue);
+		CHECK(pmon.getCheckTransitions()[1].previousStatus == PMON::ExpectedValue);
+		CHECK(pmon.getCheckTransitions()[1].currentStatus == PMON::UnexpectedValue);
 		// Check previous transition
-		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
-		CHECK(pmon.getCheckTransitions()[0].second == PMON::ExpectedValue);
+		CHECK(pmon.getCheckTransitions()[0].previousStatus == PMON::Unchecked);
+		CHECK(pmon.getCheckTransitions()[0].currentStatus == PMON::ExpectedValue);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -2188,8 +2605,8 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		for (int i = 0; i < TestCheckCount; i++) {
 			pmon.performCheck();
 		}
-		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
-		CHECK(pmon.getCheckTransitions()[0].second == PMON::WithinLimits);
+		CHECK(pmon.getCheckTransitions()[0].previousStatus == PMON::Unchecked);
+		CHECK(pmon.getCheckTransitions()[0].currentStatus == PMON::WithinLimits);
 
 		// Second transition: WithinLimits -> BelowLowLimit
 		param.setValue(1);
@@ -2197,11 +2614,11 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 			pmon.performCheck();
 		}
 		// Check newest transition
-		CHECK(pmon.getCheckTransitions()[1].first == PMON::WithinLimits);
-		CHECK(pmon.getCheckTransitions()[1].second == PMON::BelowLowLimit);
+		CHECK(pmon.getCheckTransitions()[1].previousStatus == PMON::WithinLimits);
+		CHECK(pmon.getCheckTransitions()[1].currentStatus == PMON::BelowLowLimit);
 		// Check previous transition
-		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
-		CHECK(pmon.getCheckTransitions()[0].second == PMON::WithinLimits);
+		CHECK(pmon.getCheckTransitions()[0].previousStatus == PMON::Unchecked);
+		CHECK(pmon.getCheckTransitions()[0].currentStatus == PMON::WithinLimits);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -2221,8 +2638,8 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 			param.setValue(prevValue);
 			pmon.performCheck();
 		}
-		CHECK(pmon.getCheckTransitions()[0].first == PMON::Invalid);
-		CHECK(pmon.getCheckTransitions()[0].second == PMON::WithinThreshold);
+		CHECK(pmon.getCheckTransitions()[0].previousStatus == PMON::Invalid);
+		CHECK(pmon.getCheckTransitions()[0].currentStatus == PMON::WithinThreshold);
 
 		// Second transition: WithinThreshold -> AboveHighThreshold
 		prevValue = 0;
@@ -2235,11 +2652,11 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 			pmon.performCheck();
 		}
 		// Check newest transition
-		CHECK(pmon.getCheckTransitions()[1].first == PMON::WithinThreshold);
-		CHECK(pmon.getCheckTransitions()[1].second == PMON::AboveHighThreshold);
+		CHECK(pmon.getCheckTransitions()[1].previousStatus == PMON::WithinThreshold);
+		CHECK(pmon.getCheckTransitions()[1].currentStatus == PMON::AboveHighThreshold);
 		// Check previous transition
-		CHECK(pmon.getCheckTransitions()[0].first == PMON::Invalid);
-		CHECK(pmon.getCheckTransitions()[0].second == PMON::WithinThreshold);
+		CHECK(pmon.getCheckTransitions()[0].previousStatus == PMON::Invalid);
+		CHECK(pmon.getCheckTransitions()[0].currentStatus == PMON::WithinThreshold);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -2268,6 +2685,35 @@ TEST_CASE("Transition List Management", "[service][st12]") {
 		CHECK(static_cast<size_t>(ServiceTests::countThrownErrors(ErrorHandler::PMONCheckTransitionsFull)) ==
 		      numberOfTransitions - CheckTransitionListSize);
 		CHECK(ServiceTests::count() == numberOfTransitions / 2);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("A transition holds the value of its last check and the time of the first check of its run") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
+
+		constexpr PMONRepetitionNumber repetitionNumber = 3;
+		constexpr size_t numberOfTransitions = 1;
+		pmon.setRepetitionNumber(repetitionNumber);
+		const auto withinLimits = static_cast<uint32_t>(pmon.getLowLimit());
+		const auto aboveHighLimit = static_cast<uint32_t>(pmon.getHighLimit()) + 1;
+		const uint32_t furtherAboveHighLimit = aboveHighLimit + 1;
+
+		// The check within the limits starts a new run of checks
+		checkAt(pmon, CheckMockTimes[0], aboveHighLimit);
+		checkAt(pmon, CheckMockTimes[1], withinLimits);
+		checkAt(pmon, CheckMockTimes[2], aboveHighLimit);
+		checkAt(pmon, CheckMockTimes[3], aboveHighLimit);
+		checkAt(pmon, CheckMockTimes[4], furtherAboveHighLimit);
+
+		REQUIRE(pmon.getCheckTransitions().size() == numberOfTransitions);
+		const auto& transition = pmon.getCheckTransitions().front();
+		CHECK(transition.previousStatus == PMON::Unchecked);
+		CHECK(transition.currentStatus == PMON::AboveHighLimit);
+		CHECK(transition.value == furtherAboveHighLimit);
+		CHECK(transition.time == Time::DefaultCUC(CheckMockTimes[2]));
 
 		ServiceTests::reset();
 		Services.reset();
