@@ -125,36 +125,25 @@ public:
 	    ServiceTypeNum serviceType, uint8_t numOfMessages) const;
 
 	/**
-	 * Checks whether the requested report type is present in the application process configuration.
-	 * Reports a NonExistentReportTypeDefinition error if it is not.
-	 *
-	 * @return True: if the report type exists in the configuration.
-	 */
-	bool checkReportTypeInConfiguration(const Message& request, ApplicationProcessId applicationID,
-	    ServiceTypeNum serviceType, MessageTypeNum messageType) const;
-
-	/**
 	 * Deletes every definition containing the requested application process ID, from the application process
-	 * configuration. Reports an ElementNotInArray internal error if no definition of the application process
-	 * existed. Callers check the application process first.
+	 * configuration. Reports a NonExistentApplicationProcess error if the application process has no definition.
 	 */
-	void deleteApplicationProcess(ApplicationProcessId applicationID);
+	void deleteApplicationProcess(const Message& request, ApplicationProcessId applicationID);
 
 	/**
 	 * Deletes the requested service type definition from the application process configuration. The deletion of the
 	 * last service type definition of an application process implicitly deletes the application process definition.
-	 * Reports an ElementNotInArray internal error if the definition did not exist. Callers check the service type
-	 * first.
+	 * Reports a NonExistentServiceTypeDefinition error if the definition doesn't exist.
 	 */
-	void deleteServiceType(ApplicationProcessId applicationID, ServiceTypeNum serviceType);
+	void deleteServiceType(const Message& request, ApplicationProcessId applicationID, ServiceTypeNum serviceType);
 
 	/**
 	 * Deletes the requested report type from the application process configuration. If the deletion results in an
 	 * empty service type definition, it deletes the corresponding service type definition as well.
-	 * Reports an ElementNotInArray internal error if the report type did not exist. Callers check the report type
-	 * first.
+	 * Reports a NonExistentReportTypeDefinition error if the report type isn't in the configuration.
 	 */
-	void deleteReportType(ApplicationProcessId applicationID, ServiceTypeNum serviceType, MessageTypeNum messageType);
+	void deleteReportType(const Message& request, ApplicationProcessId applicationID, ServiceTypeNum serviceType,
+	    MessageTypeNum messageType);
 
 	/**
 	 * @return true if the specified application process exists in the definitions map, false otherwise.
@@ -201,7 +190,7 @@ private:
 	 *
 	 * @return True: if the maximum number of service type definitions has already been reached.
 	 */
-	bool checkMaxServiceTypesReached(const Message& request, ApplicationProcessId applicationID);
+	bool checkMaxServiceTypesReached(const Message& request, ApplicationProcessId applicationID) const;
 
 	/**
 	 * Checks if the maximum number of report type definitions per service type definition is reached.
@@ -212,12 +201,6 @@ private:
 	 */
 	bool checkMaxReportTypesReached(const Message& request, ApplicationProcessId applicationID,
 	    ServiceTypeNum serviceType) const;
-
-	/**
-	 * @return true if the maximum number of service type definitions per application process has been reached,
-	 * false otherwise.
-	 */
-	bool isMaxServiceTypesReached(ApplicationProcessId applicationID) const;
 
 	/**
 	 * Skips the report type definitions of a single service type block inside an 'add/delete report types' request,

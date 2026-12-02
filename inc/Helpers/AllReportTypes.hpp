@@ -27,7 +27,7 @@ namespace AllReportTypes {
 	};
 
 	/**
-	 * The report-generating services enabled in this build, with their report types. It and reportTypesOf() use only
+	 * The report-generating services enabled in this build, with their report types. It and findReportTypes() use only
 	 * constexpr data because the ST[14] and ST[15] constructors read them during static initialization.
 	 */
 	extern const etl::span<const ServiceReportTypes> MessagesOfService;
@@ -35,6 +35,6 @@ namespace AllReportTypes {
 	/**
 	 * @return The report types of the service type, or an empty span if MessagesOfService doesn't list it.
 	 */
-	ReportTypes reportTypesOf(ServiceTypeNum serviceType);
+	ReportTypes findReportTypes(ServiceTypeNum serviceType);
 
 } // namespace AllReportTypes
