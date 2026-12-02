@@ -71,7 +71,7 @@ public:
 	 * @param call Whether to also call the notifier function immediately, to ensure that a change is
 	 * made.
 	 */
-	void setNotifier(Notifier _notifier, bool call=true) {
+	void setNotifier(Notifier _notifier, bool call = true) {
 		notifier = _notifier;
 
 		if (call) {
