@@ -189,6 +189,17 @@ private:
 	 */
 	void createContentSummary(Message& report, const String<ECSSPacketStoreIdSize>& packetStoreId);
 
+	/**
+	 * Deletes a packet store for TC[15,21]. Reports an error and keeps the packet store if it doesn't exist, its storage
+	 * is enabled or it has a retrieval in progress.
+	 */
+	void deletePacketStore(const Message& request, const String<ECSSPacketStoreIdSize>& idToDelete);
+
+	/**
+	 * Calls deletePacketStore for every packet store, for a TC[15,21] without packet store IDs.
+	 */
+	void deleteAllPacketStores(const Message& request);
+
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 15;
 
