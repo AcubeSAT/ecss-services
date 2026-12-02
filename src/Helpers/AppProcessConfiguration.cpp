@@ -124,7 +124,6 @@ bool ApplicationProcessConfiguration::checkServiceTypeInConfiguration(Message& r
 }
 
 void ApplicationProcessConfiguration::deleteApplicationProcess(const Message& request, ApplicationProcessId applicationID) {
-	// The keys sort by application process first, which puts all definitions of one application process in one range.
 	const auto firstDefinition = definitions.lower_bound(AppServiceKey{applicationID, std::numeric_limits<ServiceTypeNum>::min()});
 	const auto afterLastDefinition = definitions.upper_bound(AppServiceKey{applicationID, std::numeric_limits<ServiceTypeNum>::max()});
 	if (firstDefinition == afterLastDefinition) {
