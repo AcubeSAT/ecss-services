@@ -463,31 +463,18 @@ TEST_CASE("TC[11,4] Activity insertion identifies each activity by its request",
 	CHECK(scheduledActivities.at(0)->request == request);
 }
 
-TEST_CASE("TC[11,4] Activity insertion with a request that cannot be executed", "[service][st11]") {
+TEST_CASE("TC[11,4] Activity insertion with a request for another application process", "[service][st11]") {
 	Services.reset();
 	constexpr ApplicationProcessId otherApplicationId = ApplicationId + 1;
-	constexpr ServiceTypeNum unknownServiceType = std::numeric_limits<ServiceTypeNum>::max();
 	constexpr uint16_t numberOfInstructions = 2;
 	constexpr std::chrono::seconds releaseDelay = 100s;
 	const Time::DefaultCUC releaseTime = TimeGetter::getCurrentTimeDefaultCUC() + releaseDelay;
 	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	Message unexecutableRequest;
-
-	SECTION("Addressed to another application process") {
-		unexecutableRequest = Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, otherApplicationId);
-	}
-
-	SECTION("Unknown service type") {
-		unexecutableRequest = Message(unknownServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	}
-
-	SECTION("Report message type of a known service") {
-		unexecutableRequest = Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTestReport, Message::TC, ApplicationId);
-	}
+	const Message otherApplicationRequest(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, otherApplicationId);
 
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
 	receivedMessage.appendUint16(numberOfInstructions);
-	appendInstruction(receivedMessage, releaseTime, unexecutableRequest);
+	appendInstruction(receivedMessage, releaseTime, otherApplicationRequest);
 	appendInstruction(receivedMessage, releaseTime, request);
 
 	MessageParser::execute(receivedMessage);

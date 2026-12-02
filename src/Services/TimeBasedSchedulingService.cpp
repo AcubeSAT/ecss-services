@@ -68,7 +68,7 @@ void TimeBasedSchedulingService::insertActivities(Message& request) {
 			continue;
 		}
 		ScheduledActivity newActivity{MessageParser::parse(requestData, requestSize), {}, releaseTime};
-		if (not isExecutable(newActivity.request)) {
+		if ((newActivity.request.packetType != Message::TC) || (newActivity.request.applicationId != ApplicationId)) {
 			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
 			continue;
 		}
@@ -99,11 +99,6 @@ bool TimeBasedSchedulingService::canInsertActivity(const Message& request, const
 	const Time::DefaultCUC currentTime(TimeGetter::getCurrentTimeDefaultCUC());
 	return (request.applicationId == ApplicationId) && (not scheduledActivities.full()) &&
 	       (releaseTime >= (currentTime + ECSSTimeMarginForActivation)) && (requestSize <= MaxRequestSize);
-}
-
-bool TimeBasedSchedulingService::isExecutable(const Message& scheduledRequest) {
-	return (scheduledRequest.packetType == Message::TC) && (scheduledRequest.applicationId == ApplicationId) &&
-	       MessageParser::canExecute(scheduledRequest);
 }
 
 void TimeBasedSchedulingService::timeShiftAllActivities(Message& request) {

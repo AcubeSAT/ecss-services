@@ -131,14 +131,8 @@ private:
 
 	/**
 	 * Checks whether the TC[11,4] instruction with the given release time and request size can add an activity.
-	 * isExecutable() checks the request after it is parsed.
 	 */
 	bool canInsertActivity(const Message& request, const Time::DefaultCUC& releaseTime, uint16_t requestSize) const;
-
-	/**
-	 * Checks whether a parsed request is a TC for this application process and of a type that this build executes
-	 */
-	static bool isExecutable(const Message& scheduledRequest);
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 11;
@@ -224,8 +218,7 @@ public:
 	 * The checks performed on the request of each instruction (ECSS 6.11.4.5f) are:
 	 * - the request is a TC packet that @ref MessageParser::parse accepts,
 	 * - the request is addressed to @ref ApplicationId,
-	 * - the request is at most @ref MaxRequestSize bytes long,
-	 * - @ref MessageParser::canExecute accepts the service type and message type of the request.
+	 * - the request is at most @ref MaxRequestSize bytes long.
 	 * @param request Provide the received message as a parameter
 	 * @todo (#230) Definition of the time format is required
 	 * @throws ExecutionStartError If there is request to be inserted and the maximum
