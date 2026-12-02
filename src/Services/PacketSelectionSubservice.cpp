@@ -73,12 +73,12 @@ void PacketSelectionSubservice::deleteReportTypesFromAppProcessConfiguration(Mes
 		const ApplicationProcessId applicationID = request.read<ApplicationProcessId>();
 		const uint8_t numOfServices = request.readUint8();
 
-		if (not configuration.checkApplicationInConfiguration(request, applicationID, numOfServices)) {
+		if (numOfServices == 0) {
+			configuration.deleteApplicationProcess(request, applicationID);
 			continue;
 		}
 
-		if (numOfServices == 0) {
-			configuration.deleteApplicationProcess(applicationID);
+		if (not configuration.checkApplicationInConfiguration(request, applicationID, numOfServices)) {
 			continue;
 		}
 
@@ -86,22 +86,19 @@ void PacketSelectionSubservice::deleteReportTypesFromAppProcessConfiguration(Mes
 			const ServiceTypeNum serviceType = request.read<ServiceTypeNum>();
 			const uint8_t numOfMessages = request.readUint8();
 
-			if (not configuration.checkServiceTypeInConfiguration(request, applicationID, serviceType, numOfMessages)) {
+			if (numOfMessages == 0) {
+				configuration.deleteServiceType(request, applicationID, serviceType);
 				continue;
 			}
 
-			if (numOfMessages == 0) {
-				configuration.deleteServiceType(applicationID, serviceType);
+			if (not configuration.checkServiceTypeInConfiguration(request, applicationID, serviceType, numOfMessages)) {
 				continue;
 			}
 
 			for (uint8_t message = 0; message < numOfMessages; message++) {
 				const MessageTypeNum messageType = request.read<MessageTypeNum>();
 
-				if (not configuration.checkReportTypeInConfiguration(request, applicationID, serviceType, messageType)) {
-					continue;
-				}
-				configuration.deleteReportType(applicationID, serviceType, messageType);
+				configuration.deleteReportType(request, applicationID, serviceType, messageType);
 			}
 		}
 	}

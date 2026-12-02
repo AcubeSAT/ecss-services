@@ -777,33 +777,21 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 		resetPacketSelection();
 	}
 
-	SECTION("Deleting an application process that was not validated beforehand") {
+	SECTION("Deleting an application process without definitions, next to one that has them") {
+		Message request(StorageAndRetrievalService::ServiceType,
+		                StorageAndRetrievalService::MessageType::DeleteReportTypesFromAppProcessConfiguration,
+		                Message::TC, ApplicationId);
 		constexpr ApplicationProcessId configuredApplicationID = ApplicationId + 1;
 		const ServiceTypeNum serviceType = ForwardingAndPacketHelper::services[0];
 		ApplicationProcessConfiguration configuration;
-		configuration.definitions[std::make_pair(configuredApplicationID, serviceType)];
+		configuration.definitions.insert({std::make_pair(configuredApplicationID, serviceType), {}});
 
-		configuration.deleteApplicationProcess(ApplicationId);
+		configuration.deleteApplicationProcess(request, ApplicationId);
 
 		constexpr uint8_t expectedErrors = 1;
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::ElementNotInArray) == expectedErrors);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentApplicationProcess) == expectedErrors);
 		REQUIRE(configuration.isServiceAdded(configuredApplicationID, serviceType));
 		REQUIRE(configuration.countServicesOfApplication(ApplicationId) == 0);
-
-		resetPacketSelection();
-	}
-
-	SECTION("Deleting a report type that was not validated beforehand") {
-		constexpr ApplicationProcessId applicationID = ApplicationId;
-		const ServiceTypeNum serviceType = ForwardingAndPacketHelper::services[0];
-		ApplicationProcessConfiguration configuration;
-		configuration.definitions[std::make_pair(applicationID, serviceType)].push_back(ForwardingAndPacketHelper::messages1[0]);
-
-		configuration.deleteReportType(applicationID, serviceType, ForwardingAndPacketHelper::messages1[1]);
-
-		constexpr uint8_t expectedErrors = 1;
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::ElementNotInArray) == expectedErrors);
-		REQUIRE(configuration.isReportTypeAdded(applicationID, serviceType, ForwardingAndPacketHelper::messages1[0]));
 
 		resetPacketSelection();
 	}
@@ -851,6 +839,41 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentReportTypeDefinition) == expectedErrorsPerKind);
 		REQUIRE(definitions.size() == std::size(ForwardingAndPacketHelper::services));
 		REQUIRE(definitions[std::make_pair(applicationID, serviceType)].size() == std::size(ForwardingAndPacketHelper::messages1));
+
+		resetPacketSelection();
+	}
+
+	SECTION("Deleting the last report type of a service type twice in one request") {
+		constexpr ApplicationProcessId applicationID = ApplicationId;
+		constexpr uint8_t numOfApplications = 1;
+		constexpr uint8_t numOfServices = 1;
+		constexpr uint8_t copiesOfReportType = 2;
+		const ServiceTypeNum serviceType = ForwardingAndPacketHelper::services[0];
+		const MessageTypeNum messageType = ForwardingAndPacketHelper::messages1[0];
+
+		auto packetStoreID = addPacketStoreToPacketSelection();
+		auto& definitions = packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions;
+		definitions[std::make_pair(applicationID, serviceType)].push_back(messageType);
+
+		Message request(StorageAndRetrievalService::ServiceType,
+		                StorageAndRetrievalService::MessageType::DeleteReportTypesFromAppProcessConfiguration,
+		                Message::TC, ApplicationId);
+		request.appendFixedString(packetStoreID);
+		request.appendUint8(numOfApplications);
+		request.append<ApplicationProcessId>(applicationID);
+		request.appendUint8(numOfServices);
+		request.append<ServiceTypeNum>(serviceType);
+		request.appendUint8(copiesOfReportType);
+		for (uint8_t copy = 0; copy < copiesOfReportType; copy++) {
+			request.append<MessageTypeNum>(messageType);
+		}
+
+		MessageParser::execute(request);
+
+		constexpr uint8_t expectedErrors = 1;
+		CHECK(ServiceTests::count() == expectedErrors);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentReportTypeDefinition) == expectedErrors);
+		REQUIRE(definitions.empty());
 
 		resetPacketSelection();
 	}
