@@ -52,13 +52,13 @@ TEST_CASE("Add report types to the packet selection subservice") {
 			for (uint8_t serviceIndex = 0; serviceIndex < std::size(ForwardingAndPacketHelper::services); serviceIndex++) {
 				auto appServicePair = std::make_pair(appID, ForwardingAndPacketHelper::services[serviceIndex]);
 				const auto messages = ForwardingAndPacketHelper::messagesOfService(serviceIndex);
-				REQUIRE(definitions.find(appServicePair) != definitions.end());
-				REQUIRE(definitions[appServicePair].size() == messages.size());
+				const auto definition = definitions.find(appServicePair);
+				REQUIRE(definition != definitions.end());
+				const auto& reportTypes = definition->second;
+				REQUIRE(reportTypes.size() == messages.size());
 
 				for (auto messageType: messages) {
-					REQUIRE(std::find(definitions[appServicePair].begin(),
-					                  definitions[appServicePair].end(),
-					                  messageType) != definitions[appServicePair].end());
+					REQUIRE(std::find(reportTypes.begin(), reportTypes.end(), messageType) != reportTypes.end());
 				}
 			}
 		}
@@ -121,10 +121,13 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		request.append<ApplicationProcessId>(ApplicationId);
 		request.appendUint8(ForwardingAndPacketHelper::AllServiceTypes);
 
+		auto& configuration = packetSelection.packetStoreAppProcessConfig[packetStoreID];
+		REQUIRE(not configuration.isApplicationEnabled(ApplicationId));
+
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::count() == 0);
-		REQUIRE(packetSelection.packetStoreAppProcessConfig[packetStoreID].isApplicationEnabled(ApplicationId));
+		REQUIRE(configuration.isApplicationEnabled(ApplicationId));
 
 		resetPacketSelection();
 	}
@@ -141,7 +144,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 
 		auto& definitions = packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions;
 		for (auto serviceType: ForwardingAndPacketHelper::allServices) {
-			definitions[std::make_pair(applicationID, serviceType)];
+			definitions.insert({std::make_pair(applicationID, serviceType), {}});
 		}
 		CHECK(definitions.size() == ECSSMaxServiceTypeDefinitions);
 
@@ -308,11 +311,11 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		for (auto appID: ForwardingAndPacketHelper::applications) {
 			for (auto& serviceType: ForwardingAndPacketHelper::services) {
 				auto appServicePair = std::make_pair(appID, serviceType);
-				REQUIRE(definitions.find(appServicePair) != definitions.end());
-				REQUIRE(definitions[appServicePair].size() == reportTypesPerService);
-				REQUIRE(std::find(definitions[appServicePair].begin(),
-				                  definitions[appServicePair].end(),
-				                  ForwardingAndPacketHelper::messages1[0]) != definitions[appServicePair].end());
+				const auto definition = definitions.find(appServicePair);
+				REQUIRE(definition != definitions.end());
+				const auto& reportTypes = definition->second;
+				REQUIRE(reportTypes.size() == reportTypesPerService);
+				REQUIRE(std::find(reportTypes.begin(), reportTypes.end(), ForwardingAndPacketHelper::messages1[0]) != reportTypes.end());
 			}
 		}
 
@@ -689,9 +692,11 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::count() == 0);
-		REQUIRE(definitions[appServicePair].size() == std::size(ForwardingAndPacketHelper::messages1) - numOfMessages);
-		REQUIRE(std::find(definitions[appServicePair].begin(), definitions[appServicePair].end(),
-		                  ForwardingAndPacketHelper::messages1[1]) != definitions[appServicePair].end());
+		const auto definition = definitions.find(appServicePair);
+		REQUIRE(definition != definitions.end());
+		const auto& reportTypes = definition->second;
+		REQUIRE(reportTypes.size() == std::size(ForwardingAndPacketHelper::messages1) - numOfMessages);
+		REQUIRE(std::find(reportTypes.begin(), reportTypes.end(), ForwardingAndPacketHelper::messages1[1]) != reportTypes.end());
 
 		Message secondRequest(StorageAndRetrievalService::ServiceType,
 		                      StorageAndRetrievalService::MessageType::DeleteReportTypesFromAppProcessConfiguration,
@@ -753,7 +758,7 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 		auto& configuration = packetSelection.packetStoreAppProcessConfig[packetStoreID];
 		auto& definitions = configuration.definitions;
 		for (auto serviceType: extraServiceTypes) {
-			definitions[std::make_pair(applicationID, serviceType)];
+			definitions.insert({std::make_pair(applicationID, serviceType), {}});
 		}
 		const auto otherApplicationDefinitions = std::size(ForwardingAndPacketHelper::services);
 		REQUIRE(definitions.size() ==

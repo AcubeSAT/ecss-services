@@ -46,6 +46,8 @@ namespace ForwardingAndPacketHelper {
 
 	/**
 	 * The application processes that the validInvalid* requests address, in order. The first one hosts the service.
+	 * Those requests mix valid and invalid instructions: each test leaves one of the other two uncontrolled, and checks
+	 * that only the invalid instructions are rejected.
 	 */
 	static inline ApplicationProcessId validInvalidApplications[] = {ApplicationId, ApplicationId + 1, ApplicationId + 2};
 
@@ -53,14 +55,26 @@ namespace ForwardingAndPacketHelper {
 
 	void duplicateReportTypes(Message& request);
 
+	/**
+	 * Appends a request for validInvalidApplications. The first application process asks for the service types in
+	 * redundantServices and the others for services, each with the report types of messagesOfService.
+	 */
 	void validInvalidReportTypes(Message& request);
 
 	void validAllReportsOfService(Message& request);
 
+	/**
+	 * Like validInvalidReportTypes, with the first two application processes asking for all report types of each
+	 * service type.
+	 */
 	void validInvalidAllReportsOfService(Message& request);
 
 	void validAllReportsOfApp(Message& request);
 
+	/**
+	 * Appends a request for validInvalidApplications. The first two application processes ask for all their report
+	 * types, and the third for the report types of services.
+	 */
 	void validInvalidAllReportsOfApp(Message& request);
 
 	uint8_t countServicesWithOneReportType();

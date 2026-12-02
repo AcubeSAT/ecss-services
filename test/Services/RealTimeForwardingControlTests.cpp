@@ -28,13 +28,13 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 			for (uint8_t serviceIndex = 0; serviceIndex < std::size(ForwardingAndPacketHelper::services); serviceIndex++) {
 				auto appServicePair = std::make_pair(appID, ForwardingAndPacketHelper::services[serviceIndex]);
 				const auto messages = ForwardingAndPacketHelper::messagesOfService(serviceIndex);
-				REQUIRE(applicationProcesses.find(appServicePair) != applicationProcesses.end());
-				REQUIRE(applicationProcesses[appServicePair].size() == messages.size());
+				const auto definition = applicationProcesses.find(appServicePair);
+				REQUIRE(definition != applicationProcesses.end());
+				const auto& reportTypes = definition->second;
+				REQUIRE(reportTypes.size() == messages.size());
 
 				for (auto messageType: messages) {
-					REQUIRE(std::find(applicationProcesses[appServicePair].begin(),
-					                  applicationProcesses[appServicePair].end(),
-					                  messageType) != applicationProcesses[appServicePair].end());
+					REQUIRE(std::find(reportTypes.begin(), reportTypes.end(), messageType) != reportTypes.end());
 				}
 			}
 		}
@@ -73,10 +73,13 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 		request.append<ApplicationProcessId>(ApplicationId);
 		request.appendUint8(ForwardingAndPacketHelper::AllServiceTypes);
 
+		auto& configuration = realTimeForwarding.applicationProcessConfiguration;
+		REQUIRE(not configuration.isApplicationEnabled(ApplicationId));
+
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::count() == 0);
-		REQUIRE(realTimeForwarding.applicationProcessConfiguration.isApplicationEnabled(ApplicationId));
+		REQUIRE(configuration.isApplicationEnabled(ApplicationId));
 
 		ServiceTests::reset();
 	}
@@ -91,7 +94,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		auto& definitions = realTimeForwarding.applicationProcessConfiguration.definitions;
 		for (auto serviceType: ForwardingAndPacketHelper::allServices) {
-			definitions[std::make_pair(applicationID, serviceType)];
+			definitions.insert({std::make_pair(applicationID, serviceType), {}});
 		}
 		CHECK(definitions.size() == ECSSMaxServiceTypeDefinitions);
 
@@ -208,11 +211,11 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 		for (auto appID: ForwardingAndPacketHelper::applications) {
 			for (auto& serviceType: ForwardingAndPacketHelper::services) {
 				auto appServicePair = std::make_pair(appID, serviceType);
-				REQUIRE(applicationProcesses.find(appServicePair) != applicationProcesses.end());
-				REQUIRE(applicationProcesses[appServicePair].size() == reportTypesPerService);
-				REQUIRE(std::find(applicationProcesses[appServicePair].begin(),
-				                  applicationProcesses[appServicePair].end(),
-				                  ForwardingAndPacketHelper::messages1[0]) != applicationProcesses[appServicePair].end());
+				const auto definition = applicationProcesses.find(appServicePair);
+				REQUIRE(definition != applicationProcesses.end());
+				const auto& reportTypes = definition->second;
+				REQUIRE(reportTypes.size() == reportTypesPerService);
+				REQUIRE(std::find(reportTypes.begin(), reportTypes.end(), ForwardingAndPacketHelper::messages1[0]) != reportTypes.end());
 			}
 		}
 

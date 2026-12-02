@@ -61,9 +61,9 @@ namespace ForwardingAndPacketHelper {
 
 		for (uint8_t appIndex = 0; appIndex < std::size(validInvalidApplications); appIndex++) {
 			request.append<ApplicationProcessId>(validInvalidApplications[appIndex]);
-			const bool isFirstApplication = appIndex == 0;
-			const uint8_t numOfServicesPerApp = isFirstApplication ? std::size(redundantServices) : std::size(services);
-			const ServiceTypeNum* servicesToPick = isFirstApplication ? redundantServices : services;
+			const bool isFirstApplication = (appIndex == 0);
+			const uint8_t numOfServicesPerApp = (isFirstApplication ? std::size(redundantServices) : std::size(services));
+			const ServiceTypeNum* servicesToPick = (isFirstApplication ? redundantServices : services);
 			request.appendUint8(numOfServicesPerApp);
 
 			for (uint8_t serviceIndex = 0; serviceIndex < numOfServicesPerApp; serviceIndex++) {
@@ -92,9 +92,9 @@ namespace ForwardingAndPacketHelper {
 
 		for (uint8_t appIndex = 0; appIndex < std::size(validInvalidApplications); appIndex++) {
 			request.append<ApplicationProcessId>(validInvalidApplications[appIndex]);
-			const bool isFirstApplication = appIndex == 0;
-			const uint8_t numOfServicesPerApp = isFirstApplication ? std::size(redundantServices) : std::size(services);
-			const ServiceTypeNum* servicesToPick = isFirstApplication ? redundantServices : services;
+			const bool isFirstApplication = (appIndex == 0);
+			const uint8_t numOfServicesPerApp = (isFirstApplication ? std::size(redundantServices) : std::size(services));
+			const ServiceTypeNum* servicesToPick = (isFirstApplication ? redundantServices : services);
 			request.appendUint8(numOfServicesPerApp);
 
 			for (uint8_t serviceIndex = 0; serviceIndex < numOfServicesPerApp; serviceIndex++) {
@@ -154,7 +154,7 @@ namespace ForwardingAndPacketHelper {
 		     serviceType < std::numeric_limits<ServiceTypeNum>::max() and
 		     configuration.countServicesOfApplication(applicationID) < serviceTypes;
 		     serviceType++) {
-			configuration.definitions[std::make_pair(applicationID, serviceType)];
+			configuration.definitions.insert({std::make_pair(applicationID, serviceType), {}});
 		}
 	}
 
