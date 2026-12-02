@@ -246,7 +246,7 @@ bool StorageAndRetrievalService::packetStoreExists(const String<ECSSPacketStoreI
 }
 
 void StorageAndRetrievalService::executeOnPacketStores(Message& request,
-                                                       const std::function<void(PacketStore&)>& function) {
+                                                       const etl::delegate<void(PacketStore&)>& function) {
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
 	if (numOfPacketStores == 0) {
 		for (auto& packetStore: packetStores) {
@@ -262,7 +262,7 @@ void StorageAndRetrievalService::executeOnPacketStores(Message& request,
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
 			continue;
 		}
-		function(packetStores[packetStoreId]);
+		function(packetStore->second);
 	}
 }
 

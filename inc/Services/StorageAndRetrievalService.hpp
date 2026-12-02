@@ -5,6 +5,7 @@
 #include "Helpers/PacketStore.hpp"
 #include "PacketSelectionSubservice.hpp"
 #include "Service.hpp"
+#include "etl/delegate.h"
 #include "etl/flat_map.h"
 
 /**
@@ -271,9 +272,10 @@ public:
 	 * packet store. Implemented to reduce duplication. If N = 0, then function is applied to all packet stores.
 	 * Incorrect packet store IDs are ignored and generate an error.
 
-	 * @param function the job to be done after the error checking.
+	 * @param function the job to be done after the error checking. The etl::delegate doesn't own the callable it refers
+	 * to.
 	 */
-	void executeOnPacketStores(Message& request, const std::function<void(PacketStore&)>& function);
+	void executeOnPacketStores(Message& request, const etl::delegate<void(PacketStore&)>& function);
 
 	/**
 	 * TC[15,1] request to enable the packet stores' storage function
