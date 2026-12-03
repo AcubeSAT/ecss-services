@@ -594,6 +594,9 @@ TEST_CASE("Enabling the storage of packet stores") {
 		initializePacketStores();
 		auto packetStoreIds = validPacketStoreIds();
 		padWithZeros(packetStoreIds);
+		for (auto& packetStoreId: packetStoreIds) {
+			storageAndRetrieval.getPacketStore(packetStoreId).storageEnabled = false;
+		}
 
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
 
