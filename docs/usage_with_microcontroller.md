@@ -303,9 +303,9 @@ void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() 
 	PacketStoreId statsId("stats");
 	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
 	ApplicationProcessConfiguration config;
+	config.addAllReportsOfApplication(ApplicationId);
 	packetStoreAppProcessConfig.insert({statsId, config});
 }
-
 ```
 
 7. @ref RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures
@@ -323,7 +323,8 @@ void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStruct
 ST[14] and ST[15] also keep a list of the application processes they control, in `controlledApplications`. They can only
 add report types for application processes in that list. The constructors add the application process that hosts the
 service (`ApplicationId`), which counts towards `ECSSMaxControlledApplicationProcesses`. A platform that controls other
-application processes adds them in the two functions above, so that they are added again after `Services.reset()`:
+application processes adds them in `initializePacketSelectionSubServiceStructures()` and
+`initializeRealTimeForwardingServiceStructures()`, so that they are added again after `Services.reset()`:
 
 ```cpp
 controlledApplications.push_back(otherApplicationId);
