@@ -279,13 +279,16 @@ void FunctionManagementService::initializeFunctionMap() {
 5. @ref StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures
 
 The StorageAndRetrievalService is responsible for storing generated telemetry in packet stores. Towards that goal, each
-platform needs to initialize their own packet store map - otherwise no telemetry will be stored.
+platform needs to initialize their own packet store map - otherwise no telemetry will be stored. TC[15,x] requests carry
+the packet store ID as `ECSSPacketStoreIdSize` bytes padded with zeros. An ID without the padding matches no request.
 
 ```cpp
 void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures() {
+	PacketStoreId statsId("stats");
+	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
 	PacketStore packetStore;
 	packetStore.storageEnabled = true;
-	packetStores.insert({"stats", packetStore});
+	packetStores.insert({statsId, packetStore});
 }
 ```
 
@@ -297,8 +300,10 @@ Towards that goal, each platform needs to initialize their own controlledApplica
 
 ```cpp
 void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {
+	PacketStoreId statsId("stats");
+	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
 	ApplicationProcessConfiguration config;
-	packetStoreAppProcessConfig.insert({"stats", config});
+	packetStoreAppProcessConfig.insert({statsId, config});
 }
 
 ```
