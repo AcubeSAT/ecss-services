@@ -60,11 +60,11 @@ void RealTimeForwardingControlService::deleteReportTypesFromAppProcessConfigurat
 		const ApplicationProcessId applicationID = request.read<ApplicationProcessId>();
 		uint8_t const numOfServices = request.readUint8();
 
-		if (not applicationProcessConfiguration.checkApplicationInConfiguration(request, applicationID, numOfServices)) {
+		if (numOfServices == 0) {
+			applicationProcessConfiguration.deleteApplicationProcess(request, applicationID);
 			continue;
 		}
-		if (numOfServices == 0) {
-			applicationProcessConfiguration.deleteApplicationProcess(applicationID);
+		if (not applicationProcessConfiguration.checkApplicationInConfiguration(request, applicationID, numOfServices)) {
 			continue;
 		}
 
@@ -72,21 +72,18 @@ void RealTimeForwardingControlService::deleteReportTypesFromAppProcessConfigurat
 			const ServiceTypeNum serviceType = request.read<ServiceTypeNum>();
 			uint8_t const numOfMessages = request.readUint8();
 
-			if (not applicationProcessConfiguration.checkServiceTypeInConfiguration(request, applicationID, serviceType, numOfMessages)) {
+			if (numOfMessages == 0) {
+				applicationProcessConfiguration.deleteServiceType(request, applicationID, serviceType);
 				continue;
 			}
-			if (numOfMessages == 0) {
-				applicationProcessConfiguration.deleteServiceType(applicationID, serviceType);
+			if (not applicationProcessConfiguration.checkServiceTypeInConfiguration(request, applicationID, serviceType, numOfMessages)) {
 				continue;
 			}
 
 			for (uint8_t currentMessageNumber = 0; currentMessageNumber < numOfMessages; currentMessageNumber++) {
 				const MessageTypeNum messageType = request.read<MessageTypeNum>();
 
-				if (not applicationProcessConfiguration.checkReportTypeInConfiguration(request, applicationID, serviceType, messageType)) {
-					continue;
-				}
-				applicationProcessConfiguration.deleteReportType(applicationID, serviceType, messageType);
+				applicationProcessConfiguration.deleteReportType(request, applicationID, serviceType, messageType);
 			}
 		}
 	}

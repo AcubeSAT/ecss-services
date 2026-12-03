@@ -10,11 +10,10 @@ TimeBasedSchedulingService::TimeBasedSchedulingService() {
 
 Time::DefaultCUC TimeBasedSchedulingService::executeScheduledActivity(const Time::DefaultCUC& currentTime) {
 
-	if (currentTime >= scheduledActivities.front().requestReleaseTime && !scheduledActivities.empty()) {
-		if (scheduledActivities.front().requestID.applicationID == ApplicationId) {
-			MessageParser::execute(scheduledActivities.front().request);
-		}
+	if ((!scheduledActivities.empty()) && currentTime >= scheduledActivities.front().requestReleaseTime) {
+		Message request = scheduledActivities.front().request;
 		scheduledActivities.pop_front();
+		MessageParser::execute(request);
 	}
 
 	if (!scheduledActivities.empty()) {
@@ -58,7 +57,7 @@ void TimeBasedSchedulingService::insertActivities(Message& request) {
 		const Time::DefaultCUC currentTime(TimeGetter::getCurrentTimeDefaultCUC());
 
 		const Time::DefaultCUC releaseTime(request.readDefaultCUCTimeStamp());
-		if ((scheduledActivities.available() == 0) || (releaseTime < (currentTime + ECSSTimeMarginForActivation))) {
+		if ((request.applicationId != ApplicationId) || (scheduledActivities.available() == 0) || (releaseTime < (currentTime + ECSSTimeMarginForActivation))) {
 			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
 			request.skipBytes(ECSSTCRequestStringSize);
 		} else {
@@ -206,7 +205,7 @@ void TimeBasedSchedulingService::detailReportActivitiesByID(Message& request) {
 		receivedRequestID.sequenceCount = request.read<SequenceCount>();
 
 		if (matchedActivities.full()) {
-			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
+			ErrorHandler::reportError(request, ErrorHandler::TimeBasedScheduleReportIsFull);
 			continue;
 		}
 
@@ -240,7 +239,7 @@ void TimeBasedSchedulingService::summaryReportActivitiesByID(Message& request) {
 		receivedRequestID.sequenceCount = request.read<SequenceCount>();
 
 		if (matchedActivities.full()) {
-			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
+			ErrorHandler::reportError(request, ErrorHandler::TimeBasedScheduleReportIsFull);
 			continue;
 		}
 

@@ -5,6 +5,7 @@
 #include "Helpers/PacketStore.hpp"
 #include "PacketSelectionSubservice.hpp"
 #include "Service.hpp"
+#include "etl/delegate.h"
 #include "etl/flat_map.h"
 
 /**
@@ -232,6 +233,17 @@ private:
 	 */
 	void initializeStorageAndRetrievalServiceStructures();
 
+	/**
+	 * Deletes a packet store for TC[15,21]. Reports an error and keeps the packet store if it doesn't exist, its storage
+	 * is enabled or it has a retrieval in progress.
+	 */
+	void deletePacketStore(const Message& request, const PacketStoreId& idToDelete);
+
+	/**
+	 * Calls deletePacketStore for every packet store, for a TC[15,21] without packet store IDs.
+	 */
+	void deleteAllPacketStores(const Message& request);
+
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 15;
 
@@ -309,9 +321,10 @@ public:
 	 * packet store. Implemented to reduce duplication. If N = 0, then function is applied to all packet stores.
 	 * Incorrect packet store IDs are ignored and generate an error.
 
-	 * @param function the job to be done after the error checking.
+	 * @param function the job to be done after the error checking. The etl::delegate doesn't own the callable it refers
+	 * to.
 	 */
-	void executeOnPacketStores(Message& request, const std::function<void(PacketStore&)>& function);
+	void executeOnPacketStores(Message& request, const etl::delegate<void(PacketStore&)>& function);
 
 	/**
 	 * TC[15,1] request to enable the packet stores' storage function

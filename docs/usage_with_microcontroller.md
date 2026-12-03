@@ -134,7 +134,7 @@ void Service::releaseMessage(Message& message) {
 
 The @ref ErrorHandler::logError is responsible for logging errors for debugging purposes.
 
-@note Any generated errors are already transmitted to the ground segment via @ref Service::storeMessage. The @ref
+@note Any generated errors are already transmitted to the ground segment via @ref Service::handleMessage. The @ref
 ErrorHandler::logError function is used strictly for debugging purposes, and can be left empty if desired.
 
 An example definition can be as follows:
@@ -153,6 +153,18 @@ void ErrorHandler::logError(ErrorType errorType) {
 	LOG_ERROR << "Error: " << errorType;
 }
 ```
+
+To log failed ETL checks, such as a push onto a full container, call @ref ErrorHandler::registerEtlErrorLogger. For
+example, you can add this to your `ErrorHandler.cpp`:
+
+```cpp
+[[maybe_unused]] const int etlErrorLoggerRegistered = (ErrorHandler::registerEtlErrorLogger(), 0);
+```
+
+If an ETL check can fail in an interrupt handler, your `Logger::log` must be safe to call there.
+
+ETL does not call `assert()` on a failed check, even in builds that define `DEBUG`. If you want the program to halt,
+register your own callback in place of the error logger.
 
 ### Using the Timer
 
@@ -267,13 +279,16 @@ void FunctionManagementService::initializeFunctionMap() {
 5. @ref StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures
 
 The StorageAndRetrievalService is responsible for storing generated telemetry in packet stores. Towards that goal, each
-platform needs to initialize their own packet store map - otherwise no telemetry will be stored.
+platform needs to initialize their own packet store map - otherwise no telemetry will be stored. TC[15,x] requests carry
+the packet store ID as `ECSSPacketStoreIdSize` bytes padded with zeros. An ID without the padding matches no request.
 
 ```cpp
 void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures() {
+	PacketStoreId statsId("stats");
+	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
 	PacketStore packetStore;
 	packetStore.storageEnabled = true;
-	packetStores.insert({"stats", packetStore});
+	packetStores.insert({statsId, packetStore});
 }
 ```
 
@@ -285,10 +300,12 @@ Towards that goal, each platform needs to initialize their own controlledApplica
 
 ```cpp
 void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {
+	PacketStoreId statsId("stats");
+	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
 	ApplicationProcessConfiguration config;
-	packetStoreAppProcessConfig.insert({"stats", config});
+	config.addAllReportsOfApplication(ApplicationId);
+	packetStoreAppProcessConfig.insert({statsId, config});
 }
-
 ```
 
 7. @ref RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures
@@ -306,7 +323,8 @@ void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStruct
 ST[14] and ST[15] also keep a list of the application processes they control, in `controlledApplications`. They can only
 add report types for application processes in that list. The constructors add the application process that hosts the
 service (`ApplicationId`), which counts towards `ECSSMaxControlledApplicationProcesses`. A platform that controls other
-application processes adds them in the two functions above, so that they are added again after `Services.reset()`:
+application processes adds them in `initializePacketSelectionSubServiceStructures()` and
+`initializeRealTimeForwardingServiceStructures()`, so that they are added again after `Services.reset()`:
 
 ```cpp
 controlledApplications.push_back(otherApplicationId);

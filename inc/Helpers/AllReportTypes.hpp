@@ -1,7 +1,5 @@
 #pragma once
-#include "etl/flat_map.h"
 #include "etl/span.h"
-#include "ECSS_Definitions.hpp"
 #include "Helpers/TypeDefinitions.hpp"
 
 /**
@@ -20,13 +18,23 @@ namespace AllReportTypes {
 	 */
 	using ReportTypes = etl::span<const MessageTypeNum>;
 
-	using ReportTypesPerService = etl::flat_map<ServiceTypeNum, ReportTypes, ECSSMaxServiceTypeDefinitions>;
+	/**
+	 * A report-generating service type and its report types.
+	 */
+	struct ServiceReportTypes {
+		ServiceTypeNum serviceType;
+		ReportTypes reportTypes;
+	};
 
 	/**
-	 * Returns the flat map containing all the report types, per service. The key is the ServiceType and the value
-	 * is a span over the report types. It is built on first use, so that the platform initialization called by the
-	 * ST[14] and ST[15] constructors can read it during static initialization.
+	 * The report-generating services enabled in this build, with their report types. It and findReportTypes() use only
+	 * constexpr data because the ST[14] and ST[15] constructors read them during static initialization.
 	 */
-	const ReportTypesPerService& getMessagesOfService();
+	extern const etl::span<const ServiceReportTypes> MessagesOfService;
+
+	/**
+	 * @return The report types of the service type, or an empty span if MessagesOfService doesn't list it.
+	 */
+	ReportTypes findReportTypes(ServiceTypeNum serviceType);
 
 } // namespace AllReportTypes

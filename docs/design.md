@@ -52,7 +52,7 @@ digraph H {
     rankdir=LR
 
     Message [label="TM Message",URL="@ref Message",shape=box,style=filled,color="#039be5"]
-    D [label="storeMessage()",fontname="monospace"]
+    D [label="handleMessage()",fontname="monospace"]
 
     subgraph cluster_0 {
         style=filled
@@ -102,7 +102,7 @@ relevant TC, if needed.
 
 ### Message generation
 
-After creating a Message and populating it with data, it can then be sent on its way. The @ref Service::storeMessage
+After creating a Message and populating it with data, it can then be sent on its way. The @ref Service::handleMessage
 function is responsible for propagating the TC message to the next layer.
 
 The next step can be:

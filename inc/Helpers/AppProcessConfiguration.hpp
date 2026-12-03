@@ -58,7 +58,7 @@ public:
 	/**
 	 * Replaces the definition of the specified service type with all of its report types, as specified in ECSS
 	 * 6.14.3.4.1l and 6.15.4.4.1n. Reports an ElementNotInArray internal error if the service type is unknown to
-	 * AllReportTypes, since callers are expected to have validated it beforehand.
+	 * AllReportTypes. Callers check the service type first.
 	 */
 	void addAllReportsOfService(ApplicationProcessId applicationID, ServiceTypeNum serviceType);
 
@@ -85,8 +85,8 @@ public:
 	 * Performs the necessary error checking/logging for an application process ID of an 'add report types' request.
 	 * Also, skips the necessary bytes from the request message, in case of an invalid request.
 	 * Reports a NotControlledApplication error for invalid requests. Reaching the maximum number of service types does
-	 * not invalidate the application, since it only rejects instructions that imply a new service type definition,
-	 * as specified in ECSS 6.14.3.4.1f and 6.15.4.4.1h.
+	 * not invalidate the application. ECSS 6.14.3.4.1f and 6.15.4.4.1h reject only the instructions that imply a new
+	 * service type definition.
 	 *
 	 * @return True: if the application is valid and passes all the necessary error checking.
 	 */
@@ -125,36 +125,25 @@ public:
 	    ServiceTypeNum serviceType, uint8_t numOfMessages) const;
 
 	/**
-	 * Checks whether the requested report type is present in the application process configuration.
-	 * Reports a NonExistentReportTypeDefinition error if it is not.
-	 *
-	 * @return True: if the report type exists in the configuration.
-	 */
-	bool checkReportTypeInConfiguration(const Message& request, ApplicationProcessId applicationID,
-	    ServiceTypeNum serviceType, MessageTypeNum messageType) const;
-
-	/**
 	 * Deletes every definition containing the requested application process ID, from the application process
-	 * configuration. Reports an ElementNotInArray internal error if no definition of the application process
-	 * existed, since callers are expected to have validated the application process beforehand.
+	 * configuration. Reports a NonExistentApplicationProcess error if the application process has no definition.
 	 */
-	void deleteApplicationProcess(ApplicationProcessId applicationID);
+	void deleteApplicationProcess(const Message& request, ApplicationProcessId applicationID);
 
 	/**
 	 * Deletes the requested service type definition from the application process configuration. The deletion of the
 	 * last service type definition of an application process implicitly deletes the application process definition.
-	 * Reports an ElementNotInArray internal error if the definition did not exist, since callers are expected to
-	 * have validated the service type beforehand.
+	 * Reports a NonExistentServiceTypeDefinition error if the definition doesn't exist.
 	 */
-	void deleteServiceType(ApplicationProcessId applicationID, ServiceTypeNum serviceType);
+	void deleteServiceType(const Message& request, ApplicationProcessId applicationID, ServiceTypeNum serviceType);
 
 	/**
 	 * Deletes the requested report type from the application process configuration. If the deletion results in an
 	 * empty service type definition, it deletes the corresponding service type definition as well.
-	 * Reports an ElementNotInArray internal error if the report type did not exist, since callers are expected to
-	 * have validated the report type beforehand.
+	 * Reports a NonExistentReportTypeDefinition error if the report type isn't in the configuration.
 	 */
-	void deleteReportType(ApplicationProcessId applicationID, ServiceTypeNum serviceType, MessageTypeNum messageType);
+	void deleteReportType(const Message& request, ApplicationProcessId applicationID, ServiceTypeNum serviceType,
+	    MessageTypeNum messageType);
 
 	/**
 	 * @return true if the specified application process exists in the definitions map, false otherwise.
@@ -201,23 +190,17 @@ private:
 	 *
 	 * @return True: if the maximum number of service type definitions has already been reached.
 	 */
-	bool checkMaxServiceTypesReached(const Message& request, ApplicationProcessId applicationID);
+	bool checkMaxServiceTypesReached(const Message& request, ApplicationProcessId applicationID) const;
 
 	/**
 	 * Checks if the maximum number of report type definitions per service type definition is reached.
 	 * Reports a MaxReportTypesReached error if it is, or an ElementNotInArray internal error if the service type is
-	 * unknown to AllReportTypes, since callers are expected to have validated it beforehand.
+	 * unknown to AllReportTypes. Callers check the service type first.
 	 *
 	 * @return True: if the maximum number of report type definitions has already been reached.
 	 */
 	bool checkMaxReportTypesReached(const Message& request, ApplicationProcessId applicationID,
 	    ServiceTypeNum serviceType) const;
-
-	/**
-	 * @return true if the maximum number of service type definitions per application process has been reached,
-	 * false otherwise.
-	 */
-	bool isMaxServiceTypesReached(ApplicationProcessId applicationID) const;
 
 	/**
 	 * Skips the report type definitions of a single service type block inside an 'add/delete report types' request,
