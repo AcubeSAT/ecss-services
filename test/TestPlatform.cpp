@@ -26,6 +26,8 @@ Time::DefaultCUC TimeGetter::getCurrentTimeDefaultCUC() {
 	return timeCUC;
 }
 
+[[maybe_unused]] const int etlErrorLoggerRegistered = (ErrorHandler::registerEtlErrorLogger(), 0);
+
 // Explicit template specializations for the logError() function
 template void ErrorHandler::logError(const Message&, ErrorHandler::AcceptanceErrorType);
 template void ErrorHandler::logError(const Message&, ErrorHandler::ExecutionStartErrorType);
