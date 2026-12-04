@@ -176,20 +176,18 @@ namespace Filesystem {
 		return false;
 	}
 
-	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newDirectoryName) {
+	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath) {
 		if (const etl::optional<NodeType> nodeType = getNodeType(oldPath); not nodeType) {
 			return etl::unexpected(DirectoryRenameError::DirectoryDoesNotExist);
 		}
 
-		if (directoryContainsLockedFile(oldPath.data())) {
+		if (directoryContainsLockedFile(oldPath)) {
 			return etl::unexpected(DirectoryRenameError::DirectoryContainsLockedFile);
 		}
 
-		const fs::path oldFullPath = oldPath.data();
-		const fs::path newFullPath = oldFullPath.parent_path() / newDirectoryName.data();
-		try {
-			fs::rename(oldFullPath, newFullPath);
-		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
+		std::error_code ec;
+		fs::rename(oldPath.data(), newPath.data(), ec);
+		if (ec) {
 			return etl::unexpected(DirectoryRenameError::UnknownError);
 		}
 

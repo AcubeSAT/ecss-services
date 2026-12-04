@@ -133,10 +133,10 @@ namespace Filesystem {
 	/**
 	 * Renames a directory using platform specific filesystem functions
 	 * @param oldPath A String representing the path on the filesystem
-	 * @param newDirectoryName A String representing the new name of the directory
+	 * @param newPath A String representing the new path of the directory, in the same repository
 	 * @return Optionally, a directory rename error.
 	 */
-	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newDirectoryName);
+	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath);
 
 	/**
 	 * Gets the file metadata

@@ -330,7 +330,7 @@ void FileManagementService::renameDirectory(Message& message) {
 		return;
 	}
 
-	if (auto result = Filesystem::renameDirectory(oldFullPath, newDirectoryName.data()); !result.has_value()) {
+	if (auto result = Filesystem::renameDirectory(oldFullPath, newFullPath); !result.has_value()) {
 		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
 		switch (result.error()) {
 			case Filesystem::DirectoryRenameError::DirectoryDoesNotExist: {

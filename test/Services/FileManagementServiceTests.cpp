@@ -690,10 +690,7 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 	SECTION("Repository contains locked file") {
 		std::ofstream fileAsRepository("st23/directory_to_rename/file");
 		fileAsRepository.close();
-		fs::perms permissions = fs::status("st23/directory_to_rename/file").permissions();
-		auto newPermissions = permissions & ~fs::perms::owner_write;
-		std::error_code ec;
-		fs::permissions("st23/directory_to_rename/file", newPermissions, ec);
+		REQUIRE(Filesystem::lockFile("st23/directory_to_rename/file").has_value());
 		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
 		String<ECSSTCRequestStringSize> repo = "st23";
 		String<ECSSTCRequestStringSize> directory = "directory_to_rename";
