@@ -495,7 +495,8 @@ public:
 		 */
 		InvalidReportingInterval = 75,
 		/**
-		 * An abort of all file copy operations involving a repository path was requested while no file copy operations are on-going
+		 * An abort of all file copy operations involving a repository path was requested while no file copy operations
+		 * are on-going
 		 */
 		NoActiveFileCopyOperationsFound = 76,
 		/**

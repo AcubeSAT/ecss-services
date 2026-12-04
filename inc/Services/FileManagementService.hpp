@@ -96,6 +96,10 @@ public:
 		DisablePeriodicReportingOfFileCopy = 24
 	};
 
+	/**
+	 * A file copy or move operation that a TC[23,14] or TC[23,15] request started, from its registration to its
+	 * completion.
+	 */
 	struct FileCopyOperation {
 
 		/**
@@ -110,23 +114,35 @@ public:
 			FAILED = 5
 		};
 
+		/**
+		 * Whether the operation copies or moves the file
+		 */
 		enum class Type : uint8_t {
 			COPY = 0,
 			MOVE = 1
 		};
 
+		/**
+		 * Whether an operation is on hold, as getOperationSuspensionStatus() returns it
+		 */
 		enum class SuspensionStatus : uint8_t {
 			SUSPENDED = 0,
 			NOT_SUSPENDED = 1,
 			NOT_FOUND = 255
 		};
 
+		/**
+		 * Possible errors returned while an operation is registered
+		 */
 		enum class OperationRegistrationError : uint8_t {
 			MAXIMUM_CONCURRENT_OPERATIONS_REACHED = 0,
 			OPERATION_ID_ALREADY_EXISTS = 1,
 			UNKNOWN_ERROR = 255
 		};
 
+		/**
+		 * Possible errors returned while the progress of an operation is updated
+		 */
 		enum class OperationProgressUpdateError : uint8_t {
 			FILE_COPY_OPERATION_NOT_FOUND = 0,
 			INVALID_OPERATION_STATE_TRANSITION = 1,
@@ -141,6 +157,9 @@ public:
 		uint32_t bytesTransferred = 0;
 		uint32_t totalBytes = 0;
 		uint32_t startTime = 0;
+		/**
+		 * The request that started the operation, which the reports of its completion of execution refer to
+		 */
 		Message requestMessage;
 
 		FileCopyOperation() : sourcePath(""), targetPath("") {}
@@ -176,6 +195,10 @@ public:
 			requestMessage = Message();
 		}
 
+		/**
+		 * Moves the operation to @p newState, if isValidStateTransition() allows it.
+		 * @return true if the state changed, false otherwise.
+		 */
 		bool setState(const State newState) {
 			if (isValidStateTransition(state, newState)) {
 				state = newState;
@@ -200,6 +223,9 @@ public:
 			return true;
 		}
 
+		/**
+		 * Returns the progress of the transfer, as a percentage of the file size
+		 */
 		[[nodiscard]] uint8_t getProgressPercentage() const {
 			if (totalBytes == 0) {
 				return 0;
@@ -207,6 +233,9 @@ public:
 			return static_cast<uint8_t>((bytesTransferred * 100ULL) / totalBytes); // NOLINT(cppcoreguidelines-avoid-magic-numbers)
 		}
 
+		/**
+		 * Returns whether the operation is on-going: pending, in progress or on hold
+		 */
 		[[nodiscard]] bool isActive() const {
 			return state != State::IDLE && state != State::COMPLETED && state != State::FAILED;
 		}
@@ -219,10 +248,16 @@ public:
 			return isInRepository(sourcePath, repositoryPath) || isInRepository(targetPath, repositoryPath);
 		}
 
+		/**
+		 * Checks whether one path lies within a repository path, as involvesRepositoryPath() describes.
+		 */
 		static bool isInRepository(const etl::istring& path, const etl::istring& repositoryPath) {
 			return repositoryPath.empty() || (path.size() > repositoryPath.size() && path.find(repositoryPath) == 0 && path[repositoryPath.size()] == '/');
 		}
 
+		/**
+		 * Returns whether an operation can move from the state @p from to the state @p to
+		 */
 		static bool isValidStateTransition(const State from, const State to) {
 			switch (from) {
 				case State::PENDING:
@@ -623,6 +658,9 @@ private:
 		return path;
 	}
 
+	/**
+	 * The operation identifier and the full source and target paths of a TC[23,14] or TC[23,15] request
+	 */
 	struct FileCopyRequest {
 		uint16_t operationId = 0;
 		Filesystem::Path sourceFullPath = "";
@@ -661,16 +699,39 @@ private:
 		const Filesystem::Path& targetFullPath,
 		FileCopyOperation::Type operationType);
 
+	/**
+	 * Reads a TC[23,14] or TC[23,15] request.
+	 */
 	static FileCopyRequest parseFileCopyRequest(Message& message);
 
+	/**
+	 * Returns whether at least one file copy operation is in @p state
+	 */
 	bool hasFileCopyOperationInState(FileCopyOperation::State state) const;
 
-	// File Copy Subservice State
+	/**
+	 * The slots of the file copy operations. A slot in the IDLE state holds no operation.
+	 */
 	std::array<FileCopyOperation, MaxConcurrentFileCopyOperations> fileCopyOperations{};
+
+	/**
+	 * The number of slots that hold an operation
+	 */
 	uint8_t activeFileCopyOperationCount = InitialOperationCount;
+
+	/**
+	 * Whether TC[23,22] enabled the periodic reporting of the file copy status
+	 */
 	bool periodicFileCopyReportingEnabled = InitialPeriodicReportingState;
+
+	/**
+	 * The file copy status reporting interval, in milliseconds
+	 */
 	uint16_t fileCopyReportingIntervalMs = DefaultFileCopyReportingIntervalMs;
 
+	/**
+	 * The identifiers of the on-going file copy operations, which no new operation can reuse
+	 */
 	struct OperationIdManager {
 		std::array<uint16_t, MaxConcurrentFileCopyOperations> activeIds{};
 		uint8_t activeCount = 0;

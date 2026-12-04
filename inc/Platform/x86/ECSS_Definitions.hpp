@@ -265,8 +265,8 @@ inline constexpr uint16_t ApplicationId = 1;
 inline constexpr uint32_t MaxValidMemoryIds = 8;
 
 /**
- * Maximum number of filesystems that can be registered with the FileSystemRegistry.
- * Covers onboard-local, onboard-remote, and ground-remote roles as required by ECSS 6.23.5.
+ * Maximum number of filesystems that can be registered with the FileSystemRegistry, which holds the file systems that
+ * ECSS 6.23.5.1a asks to declare. x86 registers one on-board and one remote file system.
  */
 inline constexpr uint8_t ECSSMaxRegisteredFileSystems = 2;
 

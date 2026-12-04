@@ -7,24 +7,37 @@
 
 namespace Filesystem {
 
+	/**
+	 * Whether file copy operations can use a file system as their source, their destination or both, as ECSS
+	 * 6.23.5.1a asks to declare
+	 */
 	enum class FileSystemRole : uint8_t {
 		SourceOnly,
 		DestinationOnly,
 		SourceAndDestination
 	};
 
+	/**
+	 * Where a file system is: on board and local, on board and remote, or on the ground
+	 */
 	enum class FileSystemKind : uint8_t {
 		OnboardLocal,
 		OnboardRemote,
 		GroundRemote
 	};
 
+	/**
+	 * A file system that the file copy subservice can access. The paths of its objects start with its prefix.
+	 */
 	struct FileSystemDescriptor {
 		Path prefix;
 		FileSystemRole role;
 		FileSystemKind kind;
 	};
 
+	/**
+	 * The file systems that registerFileSystem() registered
+	 */
 	inline etl::vector<FileSystemDescriptor, ECSSMaxRegisteredFileSystems> fileSystems{}; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 	/**
