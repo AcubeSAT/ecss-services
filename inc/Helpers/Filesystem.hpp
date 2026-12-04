@@ -7,7 +7,6 @@
 #include "etl/vector.h"
 
 namespace Filesystem {
-	enum class NodeType : uint8_t;
 	constexpr size_t FullPathSize = ECSSMaxStringSize;
 	using Path = String<FullPathSize>;
 
@@ -26,6 +25,17 @@ namespace Filesystem {
 		bool isLocked;
 	};
 
+	/**
+	 * The type of a node in the file system, with the object type values of ECSS Table 8-28
+	 */
+	enum class NodeType : uint8_t {
+		File = 0,
+		Directory = 1
+	};
+
+	/**
+	 * An object of a repository, as a TM[23,13] repository content summary reports it
+	 */
 	struct DirectoryContentSummaryNotification {
 		NodeType nodeType{};
 		ObjectPath objectName;
@@ -38,7 +48,7 @@ namespace Filesystem {
 	constexpr uint8_t MaxDirectoryNotifications = 32;
 
 	/**
-	 * The repository content summary notification
+	 * The objects of a repository, which a TM[23,13] repository content summary reports
 	 */
 	struct DirectoryContentSummary {
 		etl::vector<DirectoryContentSummaryNotification, MaxDirectoryNotifications> notifications;
@@ -46,15 +56,6 @@ namespace Filesystem {
 		 * Set when the repository holds more objects than notifications can hold
 		 */
 		bool isTruncated = false;
-	};
-
-
-	/**
-	 * The type of a node in the file system, with the object type values of ECSS Table 8-28
-	 */
-	enum class NodeType : uint8_t {
-		File = 0,
-		Directory = 1
 	};
 
 	/**
@@ -102,6 +103,9 @@ namespace Filesystem {
 		UnknownError = 255
 	};
 
+	/**
+	 * Possible errors returned by the filesystem during a repository content summary
+	 */
 	enum class ReportDirectorySummaryError : uint8_t {
 		DirectoryDoesNotExist = 0,
 		PathLeadsToFile = 1,
@@ -156,6 +160,7 @@ namespace Filesystem {
 	 * Generates a directory content summary containing the directory path, and for each object
 	 * found, the object name, and type (file, directory).
 	 * @param path A String representing the path on the filesystem
+	 * @return Either the objects of the directory, or a ReportDirectorySummaryError.
 	 */
 	etl::expected<DirectoryContentSummary, ReportDirectorySummaryError> reportDirectorySummary(const Path& path);
 

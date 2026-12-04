@@ -363,7 +363,6 @@ void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryP
 	storeMessage(report);
 }
 
-
 uint32_t FileManagementService::getUnallocatedMemory() {
 	return Filesystem::getUnallocatedMemory();
 }

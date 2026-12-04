@@ -1,7 +1,6 @@
 #include "Helpers/Filesystem.hpp"
 #include <filesystem>
 #include <fstream>
-#include <optional>
 #include <system_error>
 
 /**

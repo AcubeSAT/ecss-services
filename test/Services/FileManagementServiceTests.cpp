@@ -653,9 +653,9 @@ TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
 
 	SECTION("Files and directories") {
 		const std::map<std::string, Filesystem::NodeType> expectedObjects = {
-		    {"directory2", Filesystem::NodeType::Directory},
-		    {"file1", Filesystem::NodeType::File},
-		    {"file2", Filesystem::NodeType::File}};
+			{"directory2", Filesystem::NodeType::Directory},
+			{"file1", Filesystem::NodeType::File},
+			{"file2", Filesystem::NodeType::File}};
 		fs::create_directories("st23/directory/directory2");
 		std::ofstream("st23/directory/file1").close();
 		std::ofstream("st23/directory/file2").close();
