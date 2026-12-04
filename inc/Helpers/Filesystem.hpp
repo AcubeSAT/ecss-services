@@ -77,6 +77,9 @@ namespace Filesystem {
 		UnknownError = 255
 	};
 
+	/**
+	 * Possible errors returned by the filesystem during directory renaming
+	 */
 	enum class DirectoryRenameError : uint8_t {
 		DirectoryDoesNotExist = 0,
 		DirectoryContainsLockedFile = 1,

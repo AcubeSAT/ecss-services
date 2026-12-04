@@ -320,7 +320,7 @@ void FileManagementService::renameDirectory(Message& message) {
 	}
 
 	if (auto directoryType = Filesystem::getNodeType(oldFullPath);
-	    not isValidObjectName(oldDirectoryName) || not directoryType || directoryType.value() != Filesystem::NodeType::Directory) {
+		not isValidObjectName(oldDirectoryName) || not directoryType || directoryType.value() != Filesystem::NodeType::Directory) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
 	}

@@ -176,7 +176,7 @@ namespace Filesystem {
 		return false;
 	}
 
-	etl::expected<void,DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newDirectoryName) {
+	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newDirectoryName) {
 		if (const etl::optional<NodeType> nodeType = getNodeType(oldPath); not nodeType) {
 			return etl::unexpected(DirectoryRenameError::DirectoryDoesNotExist);
 		}
