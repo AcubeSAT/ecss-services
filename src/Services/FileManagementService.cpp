@@ -228,7 +228,7 @@ void FileManagementService::findFiles(Message& message) {
 
 	if (auto repositoryType = Filesystem::getNodeType(repositoryPath);
 		not repositoryType.has_value() || repositoryType.value() != Filesystem::NodeType::Directory) {
-		ErrorHandler::reportError(message,ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
 	}
 

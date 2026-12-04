@@ -25,6 +25,9 @@ namespace Filesystem {
 		bool isLocked;
 	};
 
+	/**
+	 * Maximum number of files that can be reported in a single TM[23,8] found files report.
+	 */
 	constexpr size_t MaxFoundFiles = 16;
 
 	/**
@@ -131,7 +134,7 @@ namespace Filesystem {
 	etl::optional<FileDeletionError> deleteFile(const Path& path);
 
 	/**
-	 * Finds a file using platofrm specific filesystem functions
+	 * Finds a file using platform specific filesystem functions
 	 * @param path A string representing the path on the filesystem
 	 * @return Optionally, a file search error. If no errors occur, returns the found file(s) full path.
 	 */

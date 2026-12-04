@@ -117,37 +117,50 @@ namespace Filesystem {
 	etl::result<FoundFiles, FileSearchError> findFiles(const Path& path) {
 		FoundFiles files;
 
-		const fs::path full_path(path.data());
-		const fs::path directory = full_path.parent_path();
-		const std::string pattern = full_path.filename().string();
+		const fs::path fullPath(path.data());
+		const fs::path directory = fullPath.parent_path();
+		const std::string pattern = fullPath.filename().string();
 
 		if (!exists(directory) || !is_directory(directory)) {
 			return FileSearchError::DirectoryDoesNotExist;
 		}
 
 		auto matchesPattern = [](const std::string& name, const std::string& pat) -> bool {
-			size_t fi = 0, pi = 0, starPi = std::string::npos, starFi = 0;
+			size_t fi = 0;
+			size_t pi = 0;
+			size_t starPi = std::string::npos;
+			size_t starFi = 0;
 			while (fi < name.size()) {
 				if (pi < pat.size() && (pat[pi] == name[fi] || pat[pi] == '*')) {
-					if (pat[pi] == '*') { starPi = pi++; starFi = fi; }
-					else { ++fi; ++pi; }
+					if (pat[pi] == '*') {
+						starPi = pi++;
+						starFi = fi;
+					} else {
+						++fi;
+						++pi;
+					}
 				} else if (starPi != std::string::npos) {
-					pi = starPi + 1; fi = ++starFi;
-				} else { return false; }
+					pi = starPi + 1;
+					fi = ++starFi;
+				} else {
+					return false;
+				}
 			}
-			while (pi < pat.size() && pat[pi] == '*') ++pi;
+			while (pi < pat.size() && pat[pi] == '*') {
+				++pi;
+			}
 			return pi == pat.size();
 		};
 
 		for (const auto& entry : fs::directory_iterator(directory)) {
 			if (is_regular_file(entry.path())) {
-				std::string full_file_path = entry.path().string();
+				std::string fullFilePath = entry.path().string();
 				if (const std::string filename = entry.path().filename().string(); matchesPattern(filename, pattern)) {
 					if (files.paths.full()) {
 						files.isTruncated = true;
 						break;
 					}
-					files.paths.emplace_back(full_file_path.data());
+					files.paths.emplace_back(fullFilePath.data());
 				}
 			}
 		}

@@ -137,9 +137,9 @@ public:
 	 * TM[23,8] Create a report containing the full paths of all files found by TC[23,7] find a file.
 	 * @param repositoryPath The repository path used in the originating TC[23,7] request.
 	 * @param searchPattern The search pattern used in the originating TC[23,7] request.
-	 * @param foundFile Collection of absolute paths for every file that matched the search pattern.
+	 * @param foundFiles Collection of absolute paths for every file that matched the search pattern.
 	 */
-	void foundFilesReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& searchPattern,const Filesystem::FoundFiles& foundFile);
+	void foundFilesReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& searchPattern, const Filesystem::FoundFiles& foundFiles);
 
 	/**
      * TC[23,9] Create a directory on the filesystem
