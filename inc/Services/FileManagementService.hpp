@@ -156,7 +156,6 @@ public:
 		Filesystem::ObjectPath targetPath;
 		uint32_t bytesTransferred = 0;
 		uint32_t totalBytes = 0;
-		uint32_t startTime = 0;
 		/**
 		 * The request that started the operation, which the reports of its completion of execution refer to
 		 */
@@ -176,7 +175,6 @@ public:
 			state = State::PENDING;
 			bytesTransferred = 0;
 			totalBytes = 0;
-			startTime = 0;
 			requestMessage = message;
 		}
 
@@ -191,8 +189,6 @@ public:
 			targetPath.clear();
 			bytesTransferred = 0;
 			totalBytes = 0;
-			startTime = 0;
-			requestMessage = Message();
 		}
 
 		/**
@@ -205,22 +201,6 @@ public:
 				return true;
 			}
 			return false;
-		}
-
-		/**
-		 * Checks if the file copy operation involves the given repository path and the state transition is valid, and
-		 * successful.
-		 * @tparam From The current state of the file copy operation.
-		 * @tparam To The state the caller wants the file copy operation to transition to.
-		 * @param repositoryPath The repository path that must be involved with the file copy operation.
-		 * @return True if the operation state is changed or does not involve the given path, false otherwise.
-		 */
-		template <State From, State To>
-		bool updateOperationStateIfMatchesPath(const etl::istring& repositoryPath) {
-			if (state == From && involvesRepositoryPath(repositoryPath)) {
-				return setState(To);
-			}
-			return true;
 		}
 
 		/**
@@ -245,14 +225,8 @@ public:
 		 * no leading or trailing slashes. The root path is empty and covers every operation.
 		 */
 		[[nodiscard]] bool involvesRepositoryPath(const etl::istring& repositoryPath) const {
-			return isInRepository(sourcePath, repositoryPath) || isInRepository(targetPath, repositoryPath);
-		}
-
-		/**
-		 * Checks whether one path lies within a repository path, as involvesRepositoryPath() describes.
-		 */
-		static bool isInRepository(const etl::istring& path, const etl::istring& repositoryPath) {
-			return repositoryPath.empty() || (path.size() > repositoryPath.size() && path.find(repositoryPath) == 0 && path[repositoryPath.size()] == '/');
+			return Filesystem::isInRepository(sourcePath, repositoryPath) ||
+				Filesystem::isInRepository(targetPath, repositoryPath);
 		}
 
 		/**

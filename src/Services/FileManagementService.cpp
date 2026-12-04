@@ -342,7 +342,7 @@ void FileManagementService::resumeFileCopyOperations(Message& message) {
 			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdNotFound);
 			continue;
 		}
-		operation->updateOperationStateIfMatchesPath<FileCopyOperation::State::ON_HOLD, FileCopyOperation::State::PENDING>(ObjectPath(""));
+		operation->setState(FileCopyOperation::State::PENDING);
 	}
 }
 
@@ -386,7 +386,9 @@ void FileManagementService::resumeFileCopyOperationsInPath(Message& message) {
 	auto requestedPath = message.readOctetString<Filesystem::ObjectPathSize>();
 	const auto repositoryPath = getRepositoryPath(requestedPath);
 	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		fileCopyOperations[i].updateOperationStateIfMatchesPath<FileCopyOperation::State::ON_HOLD, FileCopyOperation::State::PENDING>(repositoryPath);
+		if (fileCopyOperations[i].involvesRepositoryPath(repositoryPath)) {
+			fileCopyOperations[i].setState(FileCopyOperation::State::PENDING);
+		}
 	}
 }
 
@@ -435,17 +437,14 @@ void FileManagementService::disablePeriodicFileCopyStatusReporting(const Message
 }
 
 FileManagementService::FileCopyRequest FileManagementService::parseFileCopyRequest(Message& message) {
-	FileCopyRequest request;
-	request.operationId = message.readUint16();
+	const uint16_t operationId = message.readUint16();
 	auto sourceRepositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto sourceFileName = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto targetRepositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto targetFileName = message.readOctetString<Filesystem::ObjectPathSize>();
 
-	request.sourceFullPath = getFullPath(sourceRepositoryPath, sourceFileName);
-	request.targetFullPath = getFullPath(targetRepositoryPath, targetFileName);
-
-	return request;
+	return {operationId, getFullPath(sourceRepositoryPath, sourceFileName),
+		getFullPath(targetRepositoryPath, targetFileName)};
 }
 
 bool FileManagementService::validateFileCopyOperationRegistration(

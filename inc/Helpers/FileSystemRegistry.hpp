@@ -52,12 +52,12 @@ namespace Filesystem {
 	}
 
 	/**
-	 * Finds the first registered filesystem whose prefix matches the start of @p repoPath.
+	 * Finds the first registered filesystem whose prefix is a repository path that holds @p repoPath.
 	 * @return The matching descriptor, or etl::nullopt if no registered filesystem covers the path.
 	 */
 	inline etl::optional<FileSystemDescriptor> findFileSystemForPath(const Path& repoPath) {
 		for (const auto& fs : fileSystems) {
-			if (repoPath.find(fs.prefix) == 0) {
+			if (isInRepository(repoPath, fs.prefix)) {
 				return fs;
 			}
 		}

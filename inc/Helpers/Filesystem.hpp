@@ -163,6 +163,18 @@ namespace Filesystem {
 	}
 
 	/**
+	 * Checks whether a path lies within a repository path, matching whole directory names. The repository path has
+	 * no leading or trailing slashes. The root path is empty and covers every path.
+	 * @param path A String representing a path on the filesystem
+	 * @param repositoryPath A String representing the repository path
+	 * @return true if the path lies within the repository path, false otherwise.
+	 */
+	inline bool isInRepository(const etl::istring& path, const etl::istring& repositoryPath) {
+		const size_t end = repositoryPath.size();
+		return repositoryPath.empty() || (path.size() > end && path.find(repositoryPath) == 0 && path[end] == '/');
+	}
+
+	/**
 	 * Locks a file using the filesystem functions.
 	 * @param path A String representing the path on the filesystem
 	 */

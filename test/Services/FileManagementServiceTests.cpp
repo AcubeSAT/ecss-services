@@ -601,8 +601,6 @@ TEST_CASE("Delete a directory TC[23,10]", "[service][st23]") {
 }
 
 TEST_CASE("Copy a file TC[23,14], service st23", "[service][st23]") {
-	Filesystem::initializeFileSystems();
-
 	auto createFile = [](const char* path, const char* data = "") {
 		std::ofstream f(path);
 		f << data;
@@ -812,8 +810,6 @@ TEST_CASE("Copy a file TC[23,14], service st23", "[service][st23]") {
 }
 
 TEST_CASE("Move a file TC[23,15], service st23", "[service][st23]") {
-	Filesystem::initializeFileSystems();
-
 	auto createFile = [](const char* path, const char* data = "") {
 		std::ofstream f(path);
 		f << data;
@@ -989,7 +985,6 @@ TEST_CASE("Suspend file copy operations TC[23,16]", "[service][st23]") {
 	SECTION("Suspend a copy that hasn't started") {
 		constexpr uint8_t operationCount = 1;
 		constexpr uint16_t operationId = 103;
-		Filesystem::initializeFileSystems();
 		ServiceTests::reset();
 		fs::remove_all("st23");
 		fs::create_directories("st23/source");
@@ -1067,6 +1062,24 @@ TEST_CASE("Resume file copy operations TC[23,17]", "[service][st23]") {
 		CHECK(ServiceTests::countErrors() == 0);
 		CHECK(op1->state == FileManagementService::FileCopyOperation::State::PENDING);
 		CHECK(op2->state == FileManagementService::FileCopyOperation::State::PENDING);
+	}
+
+	SECTION("Resume leaves an operation that is not on hold as it is") {
+		constexpr uint8_t operationCount = 1;
+		constexpr uint16_t operationId = 203;
+		ServiceTests::reset();
+		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
+		Services.fileManagement.addFileCopyOperation(operationId, "source/file", "dest/file",
+			FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
+		auto* op = Services.fileManagement.findFileCopyOperation(operationId);
+		REQUIRE(op != nullptr);
+		op->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ResumeFileCopyOperation, Message::TC, 0);
+		message.appendUint8(operationCount);
+		message.appendUint16(operationId);
+		MessageParser::execute(message);
+		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(op->state == FileManagementService::FileCopyOperation::State::IN_PROGRESS);
 	}
 
 	SECTION("Resumed operation completes") {
@@ -1155,7 +1168,6 @@ TEST_CASE("Abort file copy operations TC[23,18]", "[service][st23]") {
 		constexpr uint8_t operationCount = 1;
 		constexpr uint16_t operationId = 303;
 		constexpr int abortedOperations = 1;
-		Filesystem::initializeFileSystems();
 		ServiceTests::reset();
 		fs::remove_all("st23");
 		fs::create_directories("st23/source");

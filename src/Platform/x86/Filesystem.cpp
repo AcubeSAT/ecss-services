@@ -5,7 +5,6 @@
 #include <system_error>
 
 #include "Helpers/FileSystemRegistry.hpp"
-#include "Helpers/FilepathValidators.hpp"
 #include "Platform/x86/Helpers/TestFilesystem.hpp"
 #include "ServicePool.hpp"
 #include "Services/FileManagementService.hpp"
@@ -287,10 +286,6 @@ namespace Filesystem {
 	}
 
 	etl::expected<void, FileSystemInitializationError> initializeFileSystems() {
-		using Filesystem::FileSystemDescriptor;
-		using Filesystem::FileSystemRole;
-		using Filesystem::FileSystemKind;
-
 		if (!registerFileSystem(FileSystemDescriptor{Path("st23"), FileSystemRole::SourceAndDestination, FileSystemKind::OnboardLocal})) {
 			return etl::unexpected(FileSystemInitializationError::FileSystemListIsFull);
 		}
