@@ -110,10 +110,6 @@ namespace Filesystem {
 		FileDoesNotExist = 1
 	};
 
-	enum class FileSystemInitializationError : uint8_t {
-		FileSystemListIsFull = 0
-	};
-
 	/**
 	 * Creates a file using platform specific filesystem functions
 	 * @param path A String representing the path on the filesystem
@@ -191,11 +187,6 @@ namespace Filesystem {
 	void moveFile(uint16_t operationId);
 
 	/**
-	 * Initializes all filesystems.
-	 */
-	etl::expected<void, FileSystemInitializationError> initializeFileSystems();
-
-	/**
 	 * Gets the current file lock status
 	 * @param path A String representing the path on the filesystem
 	 * @return The FileLockStatus value
@@ -216,11 +207,5 @@ namespace Filesystem {
 	 * @return true if the copy file operation is allowed, false otherwise.
 	 */
 	bool copyOperationInvolvesLocalPath(const Path& source, const Path& destination);
-
-	/**
-	 * Runs the copy and move operations that copyFile() and moveFile() queued, in the place of the FreeRTOS task
-	 * that transfers files. Suspended operations stay queued. Used for testing.
-	 */
-	void runFileCopyTask();
 
 } // namespace Filesystem

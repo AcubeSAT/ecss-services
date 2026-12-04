@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include "Platform/x86/Helpers/TestFilesystem.hpp"
 #include "ServiceTests.hpp"
 
 namespace fs = std::filesystem;

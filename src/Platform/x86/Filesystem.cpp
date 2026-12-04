@@ -6,6 +6,7 @@
 
 #include "Helpers/FileSystemRegistry.hpp"
 #include "Helpers/FilepathValidators.hpp"
+#include "Platform/x86/Helpers/TestFilesystem.hpp"
 #include "ServicePool.hpp"
 #include "Services/FileManagementService.hpp"
 
