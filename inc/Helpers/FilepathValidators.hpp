@@ -27,5 +27,5 @@ namespace FilepathValidators {
 	 * @param pattern the pattern to validate.
 	 * @return an error if the pattern is invalid, nothing otherwise.
 	 */
-	etl::expected<void, FilePatternError> validateSearchPattern(const etl::string<Filesystem::ObjectPathSize>& pattern);
+	etl::expected<void, FilePatternError> validateSearchPattern(const Filesystem::ObjectPath& pattern);
 } //namespace FilepathValidators

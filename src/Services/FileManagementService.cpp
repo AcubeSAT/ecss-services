@@ -220,13 +220,14 @@ void FileManagementService::findFiles(Message& message) {
 	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto searchPattern = message.readOctetString<Filesystem::ObjectPathSize>();
 	const auto fullPath = getFullPath(repositoryPath, searchPattern);
+	const auto repositoryFullPath = getRepositoryPath(repositoryPath);
 
-	if (findWildcardPosition(getRepositoryPath(repositoryPath))) {
+	if (findWildcardPosition(repositoryFullPath)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
 		return;
 	}
 
-	if (auto repositoryType = Filesystem::getNodeType(repositoryPath);
+	if (auto repositoryType = Filesystem::getNodeType(repositoryFullPath);
 		not repositoryType.has_value() || repositoryType.value() != Filesystem::NodeType::Directory) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
@@ -237,26 +238,23 @@ void FileManagementService::findFiles(Message& message) {
 		return;
 	}
 
-	const auto result = Filesystem::findFiles(fullPath);
-
-	if (not result.has_value()) {
-		constexpr ErrorHandler::ExecutionCompletionErrorType error =
-			ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError;
-		ErrorHandler::reportError(message, error);
+	Filesystem::FoundFiles foundFiles;
+	if (Filesystem::findFiles(fullPath, foundFiles)) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
 		return;
 	}
 
 	const size_t headerSize = sizeof(uint16_t) + repositoryPath.size() + sizeof(uint16_t) + searchPattern.size() + sizeof(uint8_t);
-	const auto& paths = result.value().paths;
+	const auto& paths = foundFiles.paths;
 	const size_t reportSize = std::accumulate(paths.begin(), paths.end(), headerSize, [](size_t size, const auto& path) {
 		return size + sizeof(uint16_t) + path.size();
 	});
-	if (result.value().isTruncated || reportSize >= ECSSMaxMessageSize) {
+	if (foundFiles.isTruncated || reportSize >= ECSSMaxMessageSize) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectsDoNotFitInReport);
 		return;
 	}
 
-	foundFilesReport(repositoryPath, searchPattern, result.value());
+	foundFilesReport(repositoryPath, searchPattern, foundFiles);
 }
 
 void FileManagementService::foundFilesReport(const ObjectPath& repositoryPath, const ObjectPath& searchPattern, const Filesystem::FoundFiles& foundFiles) {

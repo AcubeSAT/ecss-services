@@ -3,6 +3,8 @@
 #include <fstream>
 #include <system_error>
 
+#include "Services/FileManagementService.hpp"
+
 /**
  * Implementation of a filesystem using C++'s standard library for x86 file access.
  *
@@ -114,9 +116,7 @@ namespace Filesystem {
 		return {};
 	}
 
-	etl::result<FoundFiles, FileSearchError> findFiles(const Path& path) {
-		FoundFiles files;
-
+	etl::optional<FileSearchError> findFiles(const Path& path, FoundFiles& foundFiles) {
 		const fs::path fullPath(path.data());
 		const fs::path directory = fullPath.parent_path();
 		const std::string pattern = fullPath.filename().string();
@@ -131,8 +131,8 @@ namespace Filesystem {
 			size_t starPi = std::string::npos;
 			size_t starFi = 0;
 			while (fi < name.size()) {
-				if (pi < pat.size() && (pat[pi] == name[fi] || pat[pi] == '*')) {
-					if (pat[pi] == '*') {
+				if (pi < pat.size() && (pat[pi] == name[fi] || pat[pi] == FileManagementService::Wildcard)) {
+					if (pat[pi] == FileManagementService::Wildcard) {
 						starPi = pi++;
 						starFi = fi;
 					} else {
@@ -146,7 +146,7 @@ namespace Filesystem {
 					return false;
 				}
 			}
-			while (pi < pat.size() && pat[pi] == '*') {
+			while (pi < pat.size() && pat[pi] == FileManagementService::Wildcard) {
 				++pi;
 			}
 			return pi == pat.size();
@@ -156,15 +156,15 @@ namespace Filesystem {
 			if (is_regular_file(entry.path())) {
 				std::string fullFilePath = entry.path().string();
 				if (const std::string filename = entry.path().filename().string(); matchesPattern(filename, pattern)) {
-					if (files.paths.full()) {
-						files.isTruncated = true;
+					if (foundFiles.paths.full()) {
+						foundFiles.isTruncated = true;
 						break;
 					}
-					files.paths.emplace_back(fullFilePath.data());
+					foundFiles.paths.emplace_back(fullFilePath.data());
 				}
 			}
 		}
-		return files;
+		return {};
 	}
 
 	etl::result<Attributes, FileAttributeError> getFileAttributes(const Path& path) {

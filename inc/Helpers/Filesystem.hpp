@@ -136,9 +136,10 @@ namespace Filesystem {
 	/**
 	 * Finds a file using platform specific filesystem functions
 	 * @param path A string representing the path on the filesystem
-	 * @return Optionally, a file search error. If no errors occur, returns the found file(s) full path.
+	 * @param foundFiles Receives the full paths of the found files
+	 * @return Optionally, a file search error. If no errors occur, returns etl::nullopt
 	 */
-	etl::result<FoundFiles, FileSearchError> findFiles(const Path& path);
+	etl::optional<FileSearchError> findFiles(const Path& path, FoundFiles& foundFiles);
 
 	/**
 	 * Creates a directory using platform specific filesystem functions

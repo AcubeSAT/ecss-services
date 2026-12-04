@@ -11,13 +11,13 @@ namespace FilepathValidators {
 		return wildcardPosition;
 	}
 
-	etl::expected<void, FilePatternError> validateSearchPattern(const etl::string<Filesystem::ObjectPathSize>&pattern) {
+	etl::expected<void, FilePatternError> validateSearchPattern(const Filesystem::ObjectPath& pattern) {
 		if (pattern.empty()) {
 			return etl::unexpected(FilePatternError::EmptyPattern);
 		}
 		constexpr std::array<char, 8> IllegalCharacters = {'<', '>', ':', '"', '/', '\\', '|', '?'};
 
-		if (pattern.find_first_of(IllegalCharacters.data(), 0, IllegalCharacters.size()) != etl::string<Filesystem::ObjectPathSize>::npos) {
+		if (pattern.find_first_of(IllegalCharacters.data(), 0, IllegalCharacters.size()) != Filesystem::ObjectPath::npos) {
 			return etl::unexpected(FilePatternError::IllegalCharacter);
 		}
 
