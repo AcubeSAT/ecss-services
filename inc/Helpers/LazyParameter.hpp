@@ -1,8 +1,8 @@
 #ifndef ECSS_SERVICES_LAZYPARAMETER_HPP
 #define ECSS_SERVICES_LAZYPARAMETER_HPP
 
+#include <etl/delegate.h>
 #include <etl/optional.h>
-#include <functional>
 #include "Parameter.hpp"
 
 /**
@@ -27,8 +27,9 @@ class LazyParameter : public ParameterBase {
 public:
 	/**
 	 * The type of the function that returns the current value of this parameter.
+	 * The etl::delegate doesn't own the callable it refers to. The callable has to outlive this parameter.
 	 */
-	using Getter = std::function<DataType()>;
+	using Getter = etl::delegate<DataType()>;
 
 	/**
 	 * LazyParameter constructor without a getter function.
@@ -44,21 +45,33 @@ public:
 	 * @param getter
 	 * @param fallback
 	 */
-	explicit LazyParameter(const Getter& getter, const DataType& fallback = DataType{}) : getter(getter), fallback(fallback) {}
+	explicit LazyParameter(Getter getter, const DataType& fallback = DataType{}) : getter(getter), fallback(fallback) {}
+
+	/**
+	 * A temporary getter would be destroyed before this parameter calls it.
+	 */
+	template <typename Callable, typename = std::enable_if_t<std::is_invocable_v<Callable&>>>
+	explicit LazyParameter(const Callable&& getter, const DataType& fallback = DataType{}) = delete;
 
 	/**
 	 * Set a getter function for this parameter. The getter function is called
 	 * whenever a value for this parameter is requested.
 	 */
-	void setGetter(const Getter& _getter) {
+	void setGetter(Getter _getter) {
 		LazyParameter::getter = _getter;
 	}
+
+	/**
+	 * A temporary getter would be destroyed before this parameter calls it.
+	 */
+	template <typename Callable>
+	void setGetter(const Callable&& _getter) = delete;
 
 	/**
 	 * Remove the getter function of this parameter.
 	 */
 	void unsetGetter() {
-		getter.reset();
+		getter.clear();
 	}
 
 	/**
@@ -68,10 +81,7 @@ public:
 	 * the "expensive" getter function.
 	 */
 	etl::optional<DataType> getValue() {
-		if (getter) {
-			return (*getter)();
-		}
-		return {};
+		return getter.call_if();
 	}
 
 	inline double getValueAsDouble() override {
@@ -92,7 +102,7 @@ public:
 
 	inline void appendValueToMessage(Message& message) override {
 		if (getter) {
-			message.append<DataType>((*getter)());
+			message.append<DataType>(getter());
 		} else {
 			message.append<DataType>(fallback);
 			ErrorHandler::reportError(message, ErrorHandler::ParameterValueMissing);
@@ -104,7 +114,7 @@ public:
 		ErrorHandler::reportError(message, ErrorHandler::ParameterReadOnly);
 	};
 private:
-	etl::optional<Getter> getter;
+	Getter getter;
 	DataType fallback;
 };
 
