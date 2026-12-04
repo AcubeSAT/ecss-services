@@ -161,16 +161,14 @@ namespace Filesystem {
 		}
 	}
 
-	etl::expected<DirectoryContentSummary, ReportDirectorySummaryError> reportDirectorySummary(const Path& path) {
-		DirectoryContentSummary contentSummary;
-
+	etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary) {
 		etl::optional<NodeType> nodeType = getNodeType(path);
 		if (not nodeType) {
-			return etl::unexpected(ReportDirectorySummaryError::DirectoryDoesNotExist);
+			return ReportDirectorySummaryError::DirectoryDoesNotExist;
 		}
 
 		if (nodeType.value() == NodeType::File) {
-			return etl::unexpected(ReportDirectorySummaryError::PathLeadsToFile);
+			return ReportDirectorySummaryError::PathLeadsToFile;
 		}
 
 		const fs::path dir(path.c_str());
@@ -185,17 +183,17 @@ namespace Filesystem {
 					notification.nodeType = NodeType::Directory;
 				}
 
-				if (contentSummary.notifications.full()) {
-					contentSummary.isTruncated = true;
+				if (summary.notifications.full()) {
+					summary.isTruncated = true;
 					break;
 				}
-				contentSummary.notifications.push_back(notification);
+				summary.notifications.push_back(notification);
 			}
 		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
-			return etl::unexpected(ReportDirectorySummaryError::UnknownError);
+			return ReportDirectorySummaryError::UnknownError;
 		}
 
-		return contentSummary;
+		return {};
 	}
 
 	uint32_t getUnallocatedMemory() {

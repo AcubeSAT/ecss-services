@@ -160,9 +160,10 @@ namespace Filesystem {
 	 * Generates a directory content summary containing the directory path, and for each object
 	 * found, the object name, and type (file, directory).
 	 * @param path A String representing the path on the filesystem
-	 * @return Either the objects of the directory, or a ReportDirectorySummaryError.
+	 * @param summary Receives the objects of the directory
+	 * @return Optionally, a directory summary error. If no errors occur, returns etl::nullopt
 	 */
-	etl::expected<DirectoryContentSummary, ReportDirectorySummaryError> reportDirectorySummary(const Path& path);
+	etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
 
 	/**
 	 * Gets the file metadata

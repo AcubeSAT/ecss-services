@@ -317,10 +317,10 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 		return;
 	}
 
-	auto result = Filesystem::reportDirectorySummary(fullPath);
-	if (!result.has_value()) {
+	Filesystem::DirectoryContentSummary summary;
+	if (auto summaryError = Filesystem::reportDirectorySummary(fullPath, summary)) {
 		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
-		switch (result.error()) {
+		switch (summaryError.value()) {
 			case Filesystem::ReportDirectorySummaryError::DirectoryDoesNotExist: {
 				error = ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist;
 				break;
@@ -339,16 +339,16 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 	}
 
 	const size_t headerSize = sizeof(uint16_t) + repositoryPath.size() + sizeof(uint8_t);
-	const auto& notifications = result.value().notifications;
+	const auto& notifications = summary.notifications;
 	const size_t reportSize = std::accumulate(notifications.begin(), notifications.end(), headerSize, [](size_t size, const auto& notification) {
 		return size + sizeof(notification.nodeType) + sizeof(uint16_t) + notification.objectName.size();
 	});
-	if (result.value().isTruncated || reportSize >= ECSSMaxMessageSize) {
+	if (summary.isTruncated || reportSize >= ECSSMaxMessageSize) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectsDoNotFitInReport);
 		return;
 	}
 
-	summaryDirectoryReport(repositoryPath, result.value());
+	summaryDirectoryReport(repositoryPath, summary);
 }
 
 void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary) {
