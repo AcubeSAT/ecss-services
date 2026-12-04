@@ -33,14 +33,41 @@ public:
 	 */
 	inline static constexpr size_t MaxPossibleFileSizeBytes = 4096;
 
-	// File Copy Subservice Configuration Constants
-	static constexpr uint8_t MaxConcurrentFileCopyOperations = 10;
-	static constexpr uint16_t DefaultFileCopyReportingIntervalMs = 1000;
-	static constexpr uint16_t MinFileCopyReportingIntervalMs = 1000;
-	static constexpr uint16_t MaxFileCopyReportingIntervalMs = 60000;
-	static constexpr bool InitialPeriodicReportingState = false;
-	static constexpr uint8_t InitialOperationCount = 0;
-	static constexpr uint16_t InvalidOperationId = 0;
+	/**
+	 * The maximum number of file copy and move operations that can be on-going at the same time. Each operation keeps
+	 * a copy of its request, about 1 KB, to report the completion of its execution.
+	 */
+	inline static constexpr uint8_t MaxConcurrentFileCopyOperations = 3;
+
+	/**
+	 * The file copy status reporting interval, in milliseconds, until a TC[23,22] sets one.
+	 */
+	inline static constexpr uint16_t DefaultFileCopyReportingIntervalMs = 1000;
+
+	/**
+	 * The shortest file copy status reporting interval, in milliseconds, that a TC[23,22] can set.
+	 */
+	inline static constexpr uint16_t MinFileCopyReportingIntervalMs = 1000;
+
+	/**
+	 * The longest file copy status reporting interval, in milliseconds, that a TC[23,22] can set.
+	 */
+	inline static constexpr uint16_t MaxFileCopyReportingIntervalMs = 60000;
+
+	/**
+	 * Whether the periodic reporting of the file copy status is enabled at start-up.
+	 */
+	inline static constexpr bool InitialPeriodicReportingState = false;
+
+	/**
+	 * The number of on-going file copy operations at start-up.
+	 */
+	inline static constexpr uint8_t InitialOperationCount = 0;
+
+	/**
+	 * The operation identifier of a file copy operation slot that holds no operation.
+	 */
+	inline static constexpr uint16_t InvalidOperationId = 0;
 
 	enum MessageType : uint8_t {
 		CreateFile = 1,
