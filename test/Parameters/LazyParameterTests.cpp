@@ -7,10 +7,11 @@ TEST_CASE("Lazy Parameter: Getter") {
 	LazyParameter<uint32_t> parameter;
 	CHECK(parameter.getValue().has_value() == false);
 
-	parameter.setGetter([]() -> auto{
+	auto getter = []() -> auto{
 		static uint32_t value = 99100;
 		return value++;
-	});
+	};
+	parameter.setGetter(getter);
 
 	CHECK(parameter.getValue().value() == 99100);
 	CHECK(parameter.getValue().value() == 99101);
@@ -25,12 +26,11 @@ TEST_CASE("Lazy Parameter: Getter") {
 TEST_CASE("Lazy Parameter: Messages") {
 	constexpr int16_t fallback = -1;
 	constexpr int16_t value = 42;
+	auto getter = []() -> auto{
+		return value;
+	};
 
-	LazyParameter<int16_t> parameter(
-	    []() -> auto{
-		    return value;
-	    },
-	    fallback);
+	LazyParameter<int16_t> parameter(getter, fallback);
 
 	SECTION("Getter works") {
 		Message message(0, 0, Message::TC);
@@ -67,6 +67,7 @@ TEST_CASE("Lazy Parameter: Messages") {
 
 TEST_CASE("Lazy Parameter: Enumerated and negative float values") {
 	enum class ScopedEnum : int16_t { NegativeValue = -3, Value = 2 };
+	auto getEnumValue = []() -> auto{ return ScopedEnum::Value; };
 
 	LazyParameter<ScopedEnum> enumParameter(ScopedEnum::NegativeValue);
 	ParameterBase& enumBase = enumParameter;
@@ -74,18 +75,20 @@ TEST_CASE("Lazy Parameter: Enumerated and negative float values") {
 	CHECK(enumBase.getValueAsDouble() == -3);
 	CHECK(enumBase.getValueAsUint64() == static_cast<uint64_t>(-3));
 
-	enumParameter.setGetter([]() -> auto{ return ScopedEnum::Value; });
+	enumParameter.setGetter(getEnumValue);
 
 	CHECK(enumBase.getValueAsDouble() == 2);
 	CHECK(enumBase.getValueAsUint64() == 2);
 
-	LazyParameter<ScopedEnum> enumParameterWithoutFallback([]() -> auto{ return ScopedEnum::Value; });
+	LazyParameter<ScopedEnum> enumParameterWithoutFallback(getEnumValue);
 	LazyParameter<ScopedEnum> enumParameterWithoutGetter;
 
 	CHECK(enumParameterWithoutFallback.getValueAsDouble() == 2);
 	CHECK(enumParameterWithoutGetter.getValueAsDouble() == 0);
 
-	LazyParameter<float> floatParameter([]() -> auto{ return -12.5F; });
+	constexpr float negativeFloat = -12.5F;
+	auto getNegativeFloat = []() -> auto{ return negativeFloat; };
+	LazyParameter<float> floatParameter(getNegativeFloat);
 	ParameterBase& floatBase = floatParameter;
 
 	CHECK(floatBase.getValueAsUint64() == static_cast<uint64_t>(-12));
@@ -101,9 +104,10 @@ TEST_CASE("Lazy Parameter: Complex Types") {
 	}
 
 	SECTION("Set value") {
-		parameter.setGetter([]() -> Time::DefaultCUC {
+		auto getter = []() -> Time::DefaultCUC {
 			return Time::DefaultCUC(200_t);
-		});
+		};
+		parameter.setGetter(getter);
 
 		CHECK(parameter.getValue().value() == Time::DefaultCUC{200_t});
 		CHECK(std::isnan(parameter.getValueAsDouble()));
@@ -112,14 +116,32 @@ TEST_CASE("Lazy Parameter: Complex Types") {
 	SECTION("Numeric conversions don't call the getter") {
 		constexpr uint64_t nonNumericValueAsUint64 = 0;
 		bool getterCalled = false;
-		parameter.setGetter([&getterCalled]() -> Time::DefaultCUC {
+		auto getter = [&getterCalled]() -> Time::DefaultCUC {
 			getterCalled = true;
 			return Time::DefaultCUC{};
-		});
+		};
+		parameter.setGetter(getter);
 		ParameterBase& base = parameter;
 
 		CHECK(std::isnan(base.getValueAsDouble()));
 		CHECK(base.getValueAsUint64() == nonNumericValueAsUint64);
 		CHECK_FALSE(getterCalled);
 	}
+}
+
+static constexpr uint16_t FreeFunctionValue = 7;
+
+static uint16_t getFreeFunctionValue() {
+	return FreeFunctionValue;
+}
+
+TEST_CASE("Lazy Parameter: Free function getter") {
+	using Getter = LazyParameter<uint16_t>::Getter;
+
+	LazyParameter<uint16_t> constructedParameter(Getter::create<getFreeFunctionValue>());
+	LazyParameter<uint16_t> parameter;
+	parameter.setGetter(Getter::create<getFreeFunctionValue>());
+
+	CHECK(constructedParameter.getValue().value() == FreeFunctionValue);
+	CHECK(parameter.getValue().value() == FreeFunctionValue);
 }

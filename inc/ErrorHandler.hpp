@@ -1,6 +1,7 @@
 #ifndef PROJECT_ERRORHANDLER_HPP
 #define PROJECT_ERRORHANDLER_HPP
 
+#include <etl/exception.h>
 #include <type_traits>
 #include "Helpers/TypeDefinitions.hpp"
 
@@ -26,6 +27,11 @@ private:
 	 */
 	template <typename ErrorType>
 	static void logError(ErrorType errorType);
+
+	/**
+	 * Log a failed ETL check to a logging facility.
+	 */
+	static void logEtlError(const etl::exception& etlError);
 
 public:
 	enum InternalErrorType {
@@ -132,7 +138,12 @@ public:
 		/**
 		 * A full bounded packet store discarded a new packet (ST[15])
 		 */
-		PacketStoreFull = 24
+		PacketStoreFull = 24,
+
+		/**
+		 * Attempt to insert an element whose key is already in a map
+		 */
+		DuplicateMapKey = 25,
 	};
 
 	/**
@@ -156,7 +167,7 @@ public:
 		 */
 		StringTooShort = 4,
 		/**
-		 * Cannot parse a Message, because there is an error in its secondary header
+		 * Cannot parse a Message, because there is an error in its secondary header or its data does not fit in a Message
 		 */
 		UnacceptableMessage = 5
 	};
@@ -437,49 +448,60 @@ public:
 		 */
 		RepositoryPathLeadsToFile = 62,
 		/**
-		 * PMON Check Type is requested, but it is missing (ST[12])
+		 * Attempt to add or modify a parameter monitoring definition, but the instruction refers to an unknown check
+		 * type (ST[12])
 		 */
-		 PMONCheckTypeMissing = 63,
+		PMONCheckTypeInvalid = 63,
 		/**
 		 * Attempt to load, dump, or check a memory area whose data length exceeds the transfer buffer (ST[06])
 		 */
 		UnableToHandleMemoryDataLength = 64,
 		/**
+		 * Attempt to modify a parameter monitoring definition, but the instruction refers to a check type that is not
+		 * the one used in that parameter monitoring definition (ST[12]).
+		 */
+		DifferentParameterMonitoringDefinitionAndCheckType = 65,
+		/**
+		 * Attempt to report more scheduled activities than a time-based schedule detail or summary report can hold
+		 * (ST[11])
+		 */
+		TimeBasedScheduleReportIsFull = 66,
+		/**
 		 * The file copy operation ID requested is already in use by another process
 		 */
-		FileCopyOperationIdAlreadyInUse = 67,
+		FileCopyOperationIdAlreadyInUse = 69,
 		/**
 		 * A file copy operation was requested on a repository
 		 */
-		FileCopyOperationRequestedOnDirectory = 68,
+		FileCopyOperationRequestedOnDirectory = 70,
 		/**
 		 * A file copy operation was requested to copy a file from a remote repository to a remote repository
 		 */
-		FileCopyOperationRequestedFromRemoteToRemoteRepository = 69,
+		FileCopyOperationRequestedFromRemoteToRemoteRepository = 71,
 		/**
 		 * A file copy operation was requested on a file that is locked
 		 */
-		FileCopyOperationRequestedOnLockedFile = 70,
+		FileCopyOperationRequestedOnLockedFile = 72,
 		/**
 		 * The maximum allowed copy operations are already active
 		 */
-		MaximumNumberOfFileCopyOperationsReached = 71,
+		MaximumNumberOfFileCopyOperationsReached = 73,
 		/**
 		 * File copy operation ID does not exist
 		 */
-		FileCopyOperationIdNotFound = 72,
+		FileCopyOperationIdNotFound = 74,
 		/**
 		 * The requested reporting interval is invalid
 		 */
-		InvalidReportingInterval = 73,
+		InvalidReportingInterval = 75,
 		/**
 		 * An abort of all file copy operations involving a repository path was requested while no file copy operations are on-going
 		 */
-		NoActiveFileCopyOperationsFound = 74,
+		NoActiveFileCopyOperationsFound = 76,
 		/**
 		 * An invalid state transition was requested on a FileCopyOperation
 		 */
-		InvalidStateTransition = 75,
+		InvalidStateTransition = 77,
 	};
 
 	/**
@@ -642,6 +664,11 @@ public:
 	 * @param line Optional source line from a failed assertion.
 	 */
 	static void reportInternalError(InternalErrorType errorCode, const char* file = nullptr, int line = 0);
+
+	/**
+	 * Register a callback that logs failed ETL checks, such as a push onto a full container.
+	 */
+	static void registerEtlErrorLogger();
 
 	/**
 	 * Make an assertion, to ensure that a runtime condition is met.
