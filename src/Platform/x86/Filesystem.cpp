@@ -206,33 +206,33 @@ namespace Filesystem {
 			Services.fileManagement.notifyOperationFailure(operationId,FileCopyError::DestinationFileAlreadyExists);
 			return;
 		}
-	    std::ifstream sourceStream(source, std::ios::binary);
-	    if (!sourceStream.is_open()) {
-    		Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
-	        Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::ReadFailure);
-	        return;
-	    }
-	    std::ofstream destinationStream(destination, std::ios::binary);
-	    if (!destinationStream.is_open()) {
-    		Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
-	        Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
-	        return;
-	    }
-	    size_t fileSize = fs::file_size(source);
-	    char buffer[ChunkSize];
-	    size_t transferred = 0;
-	    while (sourceStream.read(buffer, ChunkSize) || sourceStream.gcount() > 0) {
-	        std::streamsize bytesRead = sourceStream.gcount();
-	        destinationStream.write(buffer, bytesRead);
-	        if (!destinationStream) {
-	            sourceStream.close();
-	            destinationStream.close();
-	            fs::remove(destination);
-        		Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
-	            Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
-	            return;
-	        }
-	        transferred += static_cast<size_t>(bytesRead);
+		std::ifstream sourceStream(source, std::ios::binary);
+		if (!sourceStream.is_open()) {
+			Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
+			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::ReadFailure);
+			return;
+		}
+		std::ofstream destinationStream(destination, std::ios::binary);
+		if (!destinationStream.is_open()) {
+			Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
+			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
+			return;
+		}
+		size_t fileSize = fs::file_size(source);
+		char buffer[ChunkSize];
+		size_t transferred = 0;
+		while (sourceStream.read(buffer, ChunkSize) || sourceStream.gcount() > 0) {
+			std::streamsize bytesRead = sourceStream.gcount();
+			destinationStream.write(buffer, bytesRead);
+			if (!destinationStream) {
+				sourceStream.close();
+				destinationStream.close();
+				fs::remove(destination);
+				Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
+				Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
+				return;
+			}
+			transferred += static_cast<size_t>(bytesRead);
 			if (auto result = Services.fileManagement.updateOperationProgress(operationId, transferred, fileSize);
 				!result.has_value()) {
 				Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
@@ -247,7 +247,7 @@ namespace Filesystem {
 				}
 				return;
 			}
-	    }
+		}
 		if constexpr (IsMove) {
 			if (!fs::remove(source)) {
 				Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
@@ -256,8 +256,8 @@ namespace Filesystem {
 			}
 		}
 		sourceStream.close();
-	    destinationStream.close();
-	    Services.fileManagement.notifyOperationSuccess(operationId);
+		destinationStream.close();
+		Services.fileManagement.notifyOperationSuccess(operationId);
 	}
 
 	void runFileCopyTask() {

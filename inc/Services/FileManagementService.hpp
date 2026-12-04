@@ -598,8 +598,8 @@ private:
 
 	struct FileCopyRequest {
 		uint16_t operationId = 0;
-   		Filesystem::Path sourceFullPath = "";
-   		Filesystem::Path targetFullPath = "";
+		Filesystem::Path sourceFullPath = "";
+		Filesystem::Path targetFullPath = "";
 	};
 
 	/**
@@ -628,11 +628,11 @@ private:
 	 * @return false If validation fails or the operation cannot be registered.
 	 */
 	bool validateFileCopyOperationRegistration(
-	    const Message& message,
-	    uint16_t operationId,
-	    const Filesystem::Path& sourceFullPath,
-	    const Filesystem::Path& targetFullPath,
-	    FileCopyOperation::Type operationType);
+		const Message& message,
+		uint16_t operationId,
+		const Filesystem::Path& sourceFullPath,
+		const Filesystem::Path& targetFullPath,
+		FileCopyOperation::Type operationType);
 
 	static FileCopyRequest parseFileCopyRequest(Message& message);
 
