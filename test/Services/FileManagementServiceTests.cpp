@@ -447,6 +447,15 @@ static void requestFindFiles(const char* repositoryPath, const char* searchPatte
 	MessageParser::execute(request);
 }
 
+/**
+ * Skips the repository path and the search pattern of a TM[23,8] report and reads the number of found files
+ */
+static uint8_t readFileCount(Message& report) {
+	report.readOctetString<Filesystem::ObjectPathSize>();
+	report.readOctetString<Filesystem::ObjectPathSize>();
+	return report.readUint8();
+}
+
 TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 	constexpr int expectedErrors = 1;
 	fs::create_directory("st23");
@@ -463,9 +472,50 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(report.messageType == FileManagementService::MessageType::FoundFilesReport);
-		report.readOctetString<Filesystem::ObjectPathSize>();
-		report.readOctetString<Filesystem::ObjectPathSize>();
+		CHECK(readFileCount(report) == expectedFiles);
+	}
+
+	SECTION("Files that don't match and files in sub-directories are left out") {
+		constexpr uint8_t expectedFiles = 1;
+		const String<Filesystem::FullPathSize> foundFile = "st23/file1.txt";
+		std::ofstream(foundFile.c_str()).close();
+		std::ofstream("st23/file2.png").close();
+		std::ofstream("st23/other.txt").close();
+		fs::create_directory("st23/fileDirectory");
+		std::ofstream("st23/fileDirectory/file3.txt").close();
+
+		requestFindFiles("st23", "file*.txt");
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(readFileCount(report) == expectedFiles);
+		CHECK(report.readOctetString<Filesystem::FullPathSize>() == foundFile);
+	}
+
+	SECTION("No file matches") {
+		constexpr uint8_t expectedFiles = 0;
+		const String<ECSSTCRequestStringSize> repo = "st23";
+		const String<ECSSTCRequestStringSize> searchPattern = "*.txt";
+		std::ofstream("st23/file.png").close();
+
+		requestFindFiles(repo.c_str(), searchPattern.c_str());
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == FileManagementService::MessageType::FoundFilesReport);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
 		CHECK(report.readUint8() == expectedFiles);
+		CHECK(report.readPosition == report.dataSize);
+	}
+
+	SECTION("Repository path has leading and trailing slashes") {
+		const String<ECSSTCRequestStringSize> repo = "st23";
+
+		requestFindFiles("/st23/", "*");
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).readOctetString<Filesystem::ObjectPathSize>() == repo);
 	}
 
 	SECTION("Repository name has a wildcard") {
@@ -499,6 +549,8 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		requestFindFiles("st23", "");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidSearchPattern));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
 	}
 
 	SECTION("Search pattern holds characters that object names can hold") {
@@ -516,6 +568,30 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
 		CHECK(report.readUint8() == expectedFiles);
 		CHECK(report.readOctetString<Filesystem::FullPathSize>() == foundFile);
+	}
+
+	SECTION("File name is as long as an object path") {
+		constexpr uint8_t expectedFiles = 1;
+		const std::string foundFile = "st23/" + std::string(Filesystem::ObjectPathSize, 'f');
+		std::ofstream(foundFile).close();
+
+		requestFindFiles("st23", "*");
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(readFileCount(report) == expectedFiles);
+		CHECK(report.readOctetString<Filesystem::FullPathSize>() == Filesystem::Path(foundFile.c_str()));
+	}
+
+	SECTION("File name is longer than an object path") {
+		constexpr size_t extraCharacters = 1;
+		std::ofstream("st23/" + std::string(Filesystem::ObjectPathSize + extraCharacters, 'f')).close();
+
+		requestFindFiles("st23", "*");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnknownExecutionCompletionError));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedCompletionOfExecution);
 	}
 
 	fs::remove_all("st23");
@@ -549,12 +625,18 @@ TEST_CASE("Find files beyond the report limits TC[23,7]", "[service][st23]") {
 	const String<ECSSTCRequestStringSize> repo = "st23";
 	fs::create_directory(repo.c_str());
 
-	SECTION("More files match than the filesystem returns") {
-		constexpr size_t extraFiles = 1;
-		for (size_t file = 0; file < Filesystem::MaxFoundFiles + extraFiles; file++) {
+	SECTION("Matching files that fill the filesystem's list") {
+		for (size_t file = 0; file < Filesystem::MaxFoundFiles; file++) {
 			std::ofstream("st23/file" + std::to_string(file)).close();
 		}
 
+		requestFindFiles(repo.c_str(), "file*");
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(readFileCount(ServiceTests::get(0)) == Filesystem::MaxFoundFiles);
+
+		ServiceTests::reset();
+		std::ofstream("st23/file" + std::to_string(Filesystem::MaxFoundFiles)).close();
 		requestFindFiles(repo.c_str(), "file*");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
