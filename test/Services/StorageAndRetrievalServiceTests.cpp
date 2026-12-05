@@ -1540,6 +1540,29 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 		Services.reset();
 	}
 
+	SECTION("Time window that starts and ends at the same time") {
+		constexpr uint64_t InstantTime = 7;
+		constexpr uint64_t RetrievedPackets = 1;
+		initializePacketStores();
+		addTelemetryPacketsInPacketStores();
+		const auto PacketStoreIds = validPacketStoreIds();
+		const PacketStoreId& packetStoreId = PacketStoreIds[0];
+
+		// ps2 holds one packet at the time of the window
+		startByTimeRangeRetrieval(packetStoreId, Time::DefaultCUC(InstantTime), Time::DefaultCUC(InstantTime));
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == RetrievedPackets);
+		uint64_t releasedMessage = 0;
+		releasedMessage = checkReleasedPacketTimes(releasedMessage, timestamps1, Time::DefaultCUC(InstantTime),
+		                                           Time::DefaultCUC(InstantTime));
+		CHECK(releasedMessage == RetrievedPackets);
+		checkByTimeRangeRetrievalDisabled(storageAndRetrieval.getPacketStore(packetStoreId));
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
 	SECTION("Time window that ends before the next request") {
 		constexpr auto WindowLength = std::chrono::seconds(10);
 		constexpr auto DelayAfterWindow = std::chrono::seconds(1);

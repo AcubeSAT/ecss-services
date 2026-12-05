@@ -360,7 +360,7 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 		const Time::DefaultCUC retrievalStartTime(request.read<Time::DefaultCUC>());
 		const Time::DefaultCUC retrievalEndTime(request.read<Time::DefaultCUC>());
 
-		if (retrievalStartTime >= retrievalEndTime) { //cppcheck-suppress knownConditionTrueFalse
+		if (retrievalStartTime > retrievalEndTime) { //cppcheck-suppress knownConditionTrueFalse
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidTimeWindow);
 			continue;
 		}
