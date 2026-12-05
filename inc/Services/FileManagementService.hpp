@@ -163,6 +163,22 @@ public:
 	void renameDirectory(Message& message);
 
 	/**
+	 * TC[23,12] Summary-report the content of a repository/directory.
+	 * Only reports direct children.
+	 * A repository with more objects than Filesystem::MaxDirectoryNotifications, or more than one TM[23,13] of
+	 * ECSSMaxMessageSize holds, is rejected. ECSS 5.4.11.3.2b rejects only responses longer than the largest CCSDS
+	 * packet.
+	 */
+	void reportSummaryDirectory(Message& message);
+
+	/**
+	 * TM[23,13] Create a report with the content of a repository/directory.
+	 * @param repositoryPath The repository path of the TC[23,12] request, without leading or trailing slashes.
+	 * @param summary The objects that the filesystem found in the repository.
+	 */
+	void summaryDirectoryReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary);
+
+	/**
 	 * Ask the FS for the available unallocated memory and return it.
 	 * 
 	 * @return uint32_t The bytes of available unallocated memory 
