@@ -1066,6 +1066,15 @@ TEST_CASE("Suspend/Resume/Abort operations in path TC[23,19-21]", "[service][st2
 		CHECK(otherOperation.state == State::ON_HOLD);
 	}
 
+	SECTION("Resume in path leaves an operation that is not on hold as it is") {
+		auto& operation = registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		auto& onHoldOperation = registerFileCopyOperation(SecondOperationId, State::ON_HOLD);
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::ResumeFileCopyOperationInPath, SourceRepository);
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(operation.state == State::IN_PROGRESS);
+		CHECK(onHoldOperation.state == State::PENDING);
+	}
+
 	SECTION("Abort operations in path") {
 		constexpr int abortedOperations = 1;
 		registerFileCopyOperation(OperationId, State::IN_PROGRESS);

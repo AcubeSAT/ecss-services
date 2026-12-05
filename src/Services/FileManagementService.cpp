@@ -395,15 +395,18 @@ void FileManagementService::abortFileCopyOperationsInPath(Message& message) {
 
 	auto requestedPath = message.readOctetString<Filesystem::ObjectPathSize>();
 	const auto repositoryPath = getRepositoryPath(requestedPath);
-	if (std::none_of(fileCopyOperations.begin(), fileCopyOperations.end(), [](const FileCopyOperation& operation) { return operation.isActive(); })) {
-		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::NoActiveFileCopyOperationsFound);
-		return;
-	}
-
+	bool foundOngoingOperation = false;
 	for (auto& operation: fileCopyOperations) {
-		if (operation.isActive() && operation.involvesRepositoryPath(repositoryPath)) {
+		if (not operation.isActive()) {
+			continue;
+		}
+		foundOngoingOperation = true;
+		if (operation.involvesRepositoryPath(repositoryPath)) {
 			failFileCopyOperation(operation, ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted);
 		}
+	}
+	if (not foundOngoingOperation) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::NoActiveFileCopyOperationsFound);
 	}
 }
 
