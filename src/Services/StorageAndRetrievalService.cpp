@@ -258,11 +258,16 @@ void StorageAndRetrievalService::endByTimeRangeRetrieval(PacketStore& packetStor
 	packetStore.retrievalEndTime = Time::DefaultCUC(0);
 }
 
+void StorageAndRetrievalService::endExpiredByTimeRangeRetrieval(PacketStore& packetStore,
+                                                                const Time::DefaultCUC& currentTime) {
+	if (packetStore.byTimeRangeRetrievalStatusEnabled and currentTime > packetStore.retrievalEndTime) {
+		endByTimeRangeRetrieval(packetStore);
+	}
+}
+
 void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::DefaultCUC timestamp) {
 	for (auto& packetStore: packetStores) {
-		if (packetStore.second.byTimeRangeRetrievalStatusEnabled and timestamp > packetStore.second.retrievalEndTime) {
-			endByTimeRangeRetrieval(packetStore.second);
-		}
+		endExpiredByTimeRangeRetrieval(packetStore.second, timestamp);
 		if (not packetStore.second.storageEnabled) {
 			continue;
 		}
@@ -897,6 +902,11 @@ void StorageAndRetrievalService::changeVirtualChannel(Message& request) {
 }
 
 void StorageAndRetrievalService::execute(Message& request) {
+	const Time::DefaultCUC CurrentTime = TimeGetter::getCurrentTimeDefaultCUC();
+	for (auto& packetStore: packetStores) {
+		endExpiredByTimeRangeRetrieval(packetStore.second, CurrentTime);
+	}
+
 	switch (request.messageType) {
 		case EnableStorageInPacketStores:
 			enableStorageFunction(request);

@@ -199,6 +199,21 @@ void executeForPacketStore(StorageAndRetrievalService::MessageType messageType, 
 	MessageParser::execute(request);
 }
 
+/**
+ * Executes a TC[15,9] that starts the by-time-range retrieval of one packet store.
+ */
+void startByTimeRangeRetrieval(const PacketStoreId& packetStoreId, const Time::DefaultCUC& retrievalStartTime,
+                               const Time::DefaultCUC& retrievalEndTime) {
+	constexpr NumOfPacketStores SinglePacketStore = 1;
+	Message request(StorageAndRetrievalService::ServiceType,
+	                StorageAndRetrievalService::MessageType::StartByTimeRangeRetrieval, Message::TC, ApplicationId);
+	request.appendUint16(SinglePacketStore);
+	request.appendString(packetStoreId);
+	request.append<Time::DefaultCUC>(retrievalStartTime);
+	request.append<Time::DefaultCUC>(retrievalEndTime);
+	MessageParser::execute(request);
+}
+
 TEST_CASE("Creating packet stores") {
 	SECTION("Valid packet store creation request") {
 		Message request(StorageAndRetrievalService::ServiceType,
@@ -1456,6 +1471,34 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 			REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled == false);
 			REQUIRE(packetStore.retrievalEndTime == Time::DefaultCUC());
 		}
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Time window that ends before the next request") {
+		constexpr auto WindowLength = std::chrono::seconds(10);
+		constexpr auto DelayAfterWindow = std::chrono::seconds(1);
+		initializePacketStores();
+		const auto PacketStoreIds = validPacketStoreIds();
+		const PacketStoreId& packetStoreId = PacketStoreIds[0];
+		const auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
+
+		const Time::DefaultCUC WindowStart = TimeGetter::getCurrentTimeDefaultCUC();
+		startByTimeRangeRetrieval(packetStoreId, WindowStart, WindowStart + WindowLength);
+		REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled);
+
+		// No message is stored after the end retrieval time, and the next request starts a new retrieval
+		UTCTimestamp timeAfterWindow = ServiceTests::getMockTime();
+		timeAfterWindow += WindowLength + DelayAfterWindow;
+		ServiceTests::setMockTime(timeAfterWindow);
+		const Time::DefaultCUC NewWindowStart = TimeGetter::getCurrentTimeDefaultCUC();
+		startByTimeRangeRetrieval(packetStoreId, NewWindowStart, NewWindowStart + WindowLength);
+
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled);
+		REQUIRE(packetStore.retrievalStartTime == NewWindowStart);
+		REQUIRE(packetStore.retrievalEndTime == NewWindowStart + WindowLength);
 
 		ServiceTests::reset();
 		Services.reset();

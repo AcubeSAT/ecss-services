@@ -87,10 +87,15 @@ private:
 	bool resumeOpenRetrieval(PacketStore& packetStore, const Message& request);
 
 	/**
-	 * Sets the by-time-range retrieval status of a packet store to "disabled" once the end retrieval time is reached,
-	 * as per requirement 6.15.3.5.1c(3).
+	 * Sets the by-time-range retrieval status of a packet store to "disabled" and clears its retrieval time window.
 	 */
 	static void endByTimeRangeRetrieval(PacketStore& packetStore);
+
+	/**
+	 * Ends the by-time-range retrieval of a packet store if the given time is later than its end retrieval time, as
+	 * per requirement 6.15.3.5.1c(3).
+	 */
+	static void endExpiredByTimeRangeRetrieval(PacketStore& packetStore, const Time::DefaultCUC& currentTime);
 
 	/**
 	 * Helper function that reads the packet store ID string from a TM[15] message
@@ -427,6 +432,8 @@ public:
 	/**
 	 * It is responsible to call the suitable function that executes a telecommand packet. The source of that packet
 	 * is the ground station.
+	 *
+	 * Every by-time-range retrieval whose end retrieval time has passed ends before the request is executed.
 	 *
 	 * @note This function is called from the main execute() that is defined in the file MessageParser.hpp
 	 * @param request Contains the necessary parameters to call the suitable subservice
