@@ -270,7 +270,8 @@ public:
 	/**
 	 * Given a request that contains a number N, followed by N packet store IDs, this method calls function on every
 	 * packet store. Implemented to reduce duplication. If N = 0, then function is applied to all packet stores.
-	 * Incorrect packet store IDs are ignored and generate an error.
+	 * Incorrect packet store IDs are ignored and generate an error. If \p function isn't valid, it returns without
+	 * reading the request.
 
 	 * @param function the job to be done after the error checking. The etl::delegate doesn't own the callable it refers
 	 * to.
