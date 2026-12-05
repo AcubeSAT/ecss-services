@@ -66,7 +66,8 @@ public:
 	 * Adds the specified message type to the specified application process and service type definition, if it is not
 	 * already there. Reports a MaxReportTypesReached error and adds nothing if the definition is full. A message type
 	 * that already exists in a definition that is not full is not an error, as specified in ECSS 6.14.3.4.1k and
-	 * 6.15.4.4.1m.
+	 * 6.15.4.4.1m. Reports an ElementNotInArray internal error if the service type is unknown to AllReportTypes.
+	 * Callers check the service type first.
 	 */
 	void checkAndAddReport(const Message& request, ApplicationProcessId applicationID, ServiceTypeNum serviceType,
 	    MessageTypeNum messageType);
@@ -175,16 +176,6 @@ private:
 	 * by checkAndAddReport, after the necessary error checking has been performed.
 	 */
 	void addReport(ApplicationProcessId applicationID, ServiceTypeNum serviceType, MessageTypeNum messageType);
-
-	/**
-	 * Checks if the maximum number of report type definitions per service type definition is reached.
-	 * Reports a MaxReportTypesReached error if it is, or an ElementNotInArray internal error if the service type is
-	 * unknown to AllReportTypes. Callers check the service type first.
-	 *
-	 * @return True: if the maximum number of report type definitions has already been reached.
-	 */
-	bool checkMaxReportTypesReached(const Message& request, ApplicationProcessId applicationID,
-	    ServiceTypeNum serviceType) const;
 
 	/**
 	 * Skips the report type definitions of a single service type block inside an 'add/delete report types' request,

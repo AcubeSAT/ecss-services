@@ -21,9 +21,16 @@ void ApplicationProcessConfiguration::addAllReportsOfService(ApplicationProcessI
 
 void ApplicationProcessConfiguration::checkAndAddReport(const Message& request, ApplicationProcessId applicationID,
     ServiceTypeNum serviceType, MessageTypeNum messageType) {
-	if (not checkMaxReportTypesReached(request, applicationID, serviceType)) {
-		addReport(applicationID, serviceType, messageType);
+	const auto reportTypes = AllReportTypes::findReportTypes(serviceType);
+	if (reportTypes.empty()) {
+		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
+		return;
 	}
+	if (countReportsOfService(applicationID, serviceType) >= reportTypes.size()) {
+		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MaxReportTypesReached);
+		return;
+	}
+	addReport(applicationID, serviceType, messageType);
 }
 
 void ApplicationProcessConfiguration::addReport(ApplicationProcessId applicationID, ServiceTypeNum serviceType,
@@ -70,20 +77,6 @@ bool ApplicationProcessConfiguration::checkServiceCanBeAdded(Message& request, A
 	}
 
 	return true;
-}
-
-bool ApplicationProcessConfiguration::checkMaxReportTypesReached(const Message& request, ApplicationProcessId applicationID,
-    ServiceTypeNum serviceType) const {
-	const auto reportTypes = AllReportTypes::findReportTypes(serviceType);
-	if (reportTypes.empty()) {
-		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
-		return true;
-	}
-	if (countReportsOfService(applicationID, serviceType) >= reportTypes.size()) {
-		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MaxReportTypesReached);
-		return true;
-	}
-	return false;
 }
 
 bool ApplicationProcessConfiguration::checkApplicationInConfiguration(Message& request, ApplicationProcessId applicationID,
