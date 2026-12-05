@@ -389,7 +389,7 @@ TEST_CASE("TC[11,4] Activity Insertion", "[service][st11]") {
 		receivedMessage.appendString(MessageParser::compose(testMessage1));
 		MessageParser::execute(receivedMessage); //timeService.insertActivities(receivedMessage);
 
-		REQUIRE(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+		REQUIRE(ServiceTests::thrownError(ErrorHandler::ReleaseTimeTooEarly));
 	}
 }
 
@@ -415,7 +415,7 @@ TEST_CASE("TC[11,4] Activity insertion with a request that fails to parse", "[se
 	receivedMessage.appendString(MessageParser::compose(request));
 
 	MessageParser::execute(receivedMessage);
-	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == 1);
+	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidScheduledRequest) == 1);
 
 	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
 	REQUIRE(scheduledActivities.size() == 1);
@@ -438,7 +438,7 @@ TEST_CASE("TC[11,4] Activity insertion addressed to another application process"
 
 	MessageParser::execute(receivedMessage);
 	CHECK(ServiceTests::countErrors() == numberOfInstructions);
-	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InstructionExecutionStartError) == numberOfInstructions);
+	CHECK(ServiceTests::countThrownErrors(ErrorHandler::ActivityForOtherApplicationProcess) == numberOfInstructions);
 	CHECK(unit_test::Tester::scheduledActivities(timeBasedService).empty());
 }
 
@@ -486,7 +486,7 @@ TEST_CASE("TC[11,4] Activity insertion with a request for another application pr
 
 	MessageParser::execute(receivedMessage);
 	CHECK(ServiceTests::countErrors() == SingleError);
-	CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+	CHECK(ServiceTests::thrownError(ErrorHandler::ActivityForOtherApplicationProcess));
 
 	const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
 	REQUIRE(ScheduledActivities.size() == SingleActivity);
@@ -523,9 +523,28 @@ TEST_CASE("TC[11,4] Activity insertion with a request larger than an activity ca
 		MessageParser::execute(receivedMessage);
 
 		CHECK(ServiceTests::countErrors() == SingleError);
-		CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+		CHECK(ServiceTests::thrownError(ErrorHandler::ScheduledRequestTooLarge));
 		CHECK(unit_test::Tester::scheduledActivities(timeBasedService).empty());
 	}
+}
+
+TEST_CASE("TC[11,4] Activity insertion into a full schedule", "[service][st11]") {
+	Services.reset();
+	constexpr uint16_t NumberOfInstructions = ECSSMaxNumberOfTimeSchedActivities + 1;
+	constexpr std::chrono::seconds ReleaseDelay = 100s;
+	const Time::DefaultCUC ReleaseTime = TimeGetter::getCurrentTimeDefaultCUC() + ReleaseDelay;
+	const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+
+	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
+	receivedMessage.appendUint16(NumberOfInstructions);
+	for (uint16_t i = 0; i < NumberOfInstructions; i++) {
+		appendInstruction(receivedMessage, ReleaseTime, Request);
+	}
+
+	MessageParser::execute(receivedMessage);
+	CHECK(ServiceTests::countErrors() == SingleError);
+	CHECK(ServiceTests::thrownError(ErrorHandler::TimeBasedScheduleIsFull));
+	CHECK(unit_test::Tester::scheduledActivities(timeBasedService).size() == ECSSMaxNumberOfTimeSchedActivities);
 }
 
 TEST_CASE("TC[11,4] Activity insertion with more instructions than its data holds", "[service][st11]") {

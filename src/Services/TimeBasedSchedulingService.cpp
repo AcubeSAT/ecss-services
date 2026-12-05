@@ -64,14 +64,29 @@ void TimeBasedSchedulingService::insertActivities(Message& request) {
 		const uint8_t* const RequestData = request.data.data() + request.readPosition;
 		request.skipBytes(*RequestSize);
 
-		if ((request.applicationId != ApplicationId) || scheduledActivities.full() ||
-		    (releaseTime < (currentTime + ECSSTimeMarginForActivation)) || (*RequestSize > MaxRequestSize)) {
-			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
+		if (request.applicationId != ApplicationId) {
+			ErrorHandler::reportError(request, ErrorHandler::ActivityForOtherApplicationProcess);
+			continue;
+		}
+		if (scheduledActivities.full()) {
+			ErrorHandler::reportError(request, ErrorHandler::TimeBasedScheduleIsFull);
+			continue;
+		}
+		if (releaseTime < (currentTime + ECSSTimeMarginForActivation)) {
+			ErrorHandler::reportError(request, ErrorHandler::ReleaseTimeTooEarly);
+			continue;
+		}
+		if (*RequestSize > MaxRequestSize) {
+			ErrorHandler::reportError(request, ErrorHandler::ScheduledRequestTooLarge);
 			continue;
 		}
 		ScheduledActivity newActivity{MessageParser::parse(RequestData, *RequestSize), {}, releaseTime};
-		if ((newActivity.request.packetType != Message::TC) || (newActivity.request.applicationId != ApplicationId)) {
-			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
+		if (newActivity.request.packetType != Message::TC) {
+			ErrorHandler::reportError(request, ErrorHandler::InvalidScheduledRequest);
+			continue;
+		}
+		if (newActivity.request.applicationId != ApplicationId) {
+			ErrorHandler::reportError(request, ErrorHandler::ActivityForOtherApplicationProcess);
 			continue;
 		}
 

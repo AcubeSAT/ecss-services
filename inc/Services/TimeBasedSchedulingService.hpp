@@ -217,14 +217,9 @@ public:
 	 * - the request is at most @ref MaxRequestSize bytes long.
 	 * @param request Provide the received message as a parameter
 	 * @todo (#230) Definition of the time format is required
-	 * @throws ExecutionStartError If there is request to be inserted and the maximum
-	 * number of activities in the current schedule has been reached, then an @ref
-	 * ErrorHandler::ExecutionStartErrorType is being issued.  Also if the release time of the
-	 * request is less than a set time margin, defined in @ref ECSS_TIME_MARGIN_FOR_ACTIVATION,
-	 * from the current time a @ref ErrorHandler::ExecutionStartErrorType is also issued. If the
-	 * request fails any of the checks above, a @ref ErrorHandler::ExecutionStartErrorType is also issued. If the
-	 * TC[11,4] has an application process ID other than @ref ApplicationId, a @ref
-	 * ErrorHandler::ExecutionStartErrorType is issued for each of its instructions.
+	 * @throws ExecutionStartError For each instruction that it rejects: @ref ErrorHandler::ActivityForOtherApplicationProcess,
+	 * @ref ErrorHandler::TimeBasedScheduleIsFull, @ref ErrorHandler::ReleaseTimeTooEarly,
+	 * @ref ErrorHandler::ScheduledRequestTooLarge or @ref ErrorHandler::InvalidScheduledRequest.
 	 * @throws AcceptanceError If an instruction runs past the end of the TC[11,4], a single @ref
 	 * ErrorHandler::MessageTooShort is issued and the rest of the TC[11,4] is not read.
 	 */
