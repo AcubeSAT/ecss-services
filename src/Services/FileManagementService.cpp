@@ -417,6 +417,72 @@ void FileManagementService::renameDirectory(Message& message) {
 	}
 }
 
+void FileManagementService::reportSummaryDirectory(Message& message) {
+	if (not message.assertTC(ServiceType, ReportSummaryDirectory)) {
+		return;
+	}
+
+	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	const auto fullPath = getRepositoryPath(repositoryPath);
+
+	if (findWildcardPosition(fullPath)) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
+		return;
+	}
+
+	const auto repositoryType = Filesystem::getNodeType(fullPath);
+	if (not repositoryType) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
+		return;
+	}
+
+	if (repositoryType.value() != Filesystem::NodeType::Directory) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::RepositoryPathLeadsToFile);
+		return;
+	}
+
+	Filesystem::DirectoryContentSummary summary;
+	if (auto summaryError = Filesystem::reportDirectorySummary(fullPath, summary)) {
+		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
+		switch (summaryError.value()) {
+			case Filesystem::ReportDirectorySummaryError::DirectoryDoesNotExist: {
+				error = ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist;
+				break;
+			}
+			default: {
+				error = ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError;
+				break;
+			}
+		}
+		ErrorHandler::reportError(message, error);
+		return;
+	}
+
+	const size_t headerSize = sizeof(uint16_t) + repositoryPath.size() + sizeof(uint8_t);
+	const auto& notifications = summary.notifications;
+	const size_t reportSize = std::accumulate(notifications.begin(), notifications.end(), headerSize, [](size_t size, const auto& notification) {
+		return size + sizeof(notification.nodeType) + sizeof(uint16_t) + notification.objectName.size();
+	});
+	if (summary.isTruncated || reportSize >= ECSSMaxMessageSize) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectsDoNotFitInReport);
+		return;
+	}
+
+	summaryDirectoryReport(repositoryPath, summary);
+}
+
+void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary) {
+	Message report = createTM(SummaryDirectoryReport);
+	report.appendOctetString(repositoryPath);
+	report.appendUint8(static_cast<uint8_t>(summary.notifications.size()));
+	for (const auto& notification: summary.notifications) {
+		report.appendUint8(static_cast<uint8_t>(notification.nodeType));
+		report.appendOctetString(notification.objectName);
+	}
+
+	handleMessage(report);
+}
+
 uint32_t FileManagementService::getUnallocatedMemory() {
 	return Filesystem::getUnallocatedMemory();
 }
@@ -449,6 +515,9 @@ void FileManagementService::execute(Message& message) {
 			break;
 		case RenameDirectory:
 			renameDirectory(message);
+			break;
+		case ReportSummaryDirectory:
+			reportSummaryDirectory(message);
 			break;
 		default:
 			ErrorHandler::reportInternalError(ErrorHandler::OtherMessageType);

@@ -219,6 +219,30 @@ namespace Filesystem {
 		return {};
 	}
 
+	etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary) {
+		if (not getNodeType(path)) {
+			return ReportDirectorySummaryError::DirectoryDoesNotExist;
+		}
+
+		try {
+			for (const auto& entry : fs::directory_iterator(path.data())) {
+				if (summary.notifications.full()) {
+					summary.isTruncated = true;
+					break;
+				}
+				const std::string objectName = entry.path().filename().string();
+				if (objectName.size() > ObjectPathSize) {
+					return ReportDirectorySummaryError::UnknownError;
+				}
+				summary.notifications.push_back({(entry.is_directory() ? NodeType::Directory : NodeType::File), objectName.c_str()});
+			}
+		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
+			return ReportDirectorySummaryError::UnknownError;
+		}
+
+		return {};
+	}
+
 	uint32_t getUnallocatedMemory() {
 		// Dummy value for use during testing
 		return 42U;
