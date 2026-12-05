@@ -1,6 +1,5 @@
 #include "Services/MemoryManagementService.hpp"
-#include "ServicePool.hpp"
-#include "Services/RequestVerificationService.hpp"
+#include <algorithm>
 
 using namespace Filesystem;
 
@@ -182,56 +181,67 @@ void MemoryManagementService::StructuredDataMemoryManagementSubService::loadObje
 	}
 
 	const Path fullPath = request.readOctetString<FullPathSize>();
+	auto numberOfInstructions = request.read<InstructionType>();
+	if (numberOfInstructions == 0U) {
+		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NoInstructionsInRequest);
+		return;
+	}
 
-	auto remainingInstructions = request.read<InstructionType>();
-	bool hasError = false;
+	const auto attributes = getFileAttributes(fullPath);
+	if (not attributes.has_value()) {
+		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MemoryObjectDoesNotExist);
+		return;
+	}
 
-	while (remainingInstructions-- != 0U) {
+	if (attributes.value().isLocked) {
+		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MemoryObjectIsWriteProtected);
+		return;
+	}
+
+	const uint16_t instructionsPosition = request.readPosition;
+	if (not checkLoadInstructions(request, numberOfInstructions, attributes.value().sizeInBytes)) {
+		return;
+	}
+	request.resetRead();
+	request.skipBytes(instructionsPosition);
+
+	while (numberOfInstructions-- != 0U) {
 		const FileOffset offset = request.read<FileOffset>();
-		const FileDataLength dataLength = request.read<FileDataLength>();
+		const MemoryDataLength dataLength = request.read<MemoryDataLength>();
+		const etl::span<const uint8_t> data(request.data.data() + request.readPosition, dataLength);
+		request.skipBytes(dataLength);
 
-		etl::array<uint8_t, ChunkMaxFileSizeBytes> chunkData = {};
-		if (dataLength > chunkData.size()) {
-			// The remaining data of this instruction cannot be safely skipped, so parsing stops here
-			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MemoryBufferSizeError);
-			hasError = true;
-			break;
-		}
-		request.readString(chunkData.data(), static_cast<uint16_t>(dataLength));
-		auto result = writeFile(fullPath, offset, dataLength, chunkData);
-
-		if (!result.has_value()) {
-			hasError = true;
-			ErrorHandler::ExecutionStartErrorType error; // NOLINT(cppcoreguidelines-init-variables)
-
-			switch (result.error()) {
-				case FileWriteError::FileNotFound:
-					error = ErrorHandler::ExecutionStartErrorType::MemoryObjectDoesNotExist;
-					break;
-				case FileWriteError::InvalidBufferSize:
-					error = ErrorHandler::ExecutionStartErrorType::MemoryBufferSizeError;
-					break;
-				case FileWriteError::InvalidOffset:
-					error = ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset;
-					break;
-				case FileWriteError::WriteError:
-					error = ErrorHandler::ExecutionStartErrorType::MemoryWriteError;
-					break;
-				default:
-					error = ErrorHandler::ExecutionStartErrorType::UnknownMemoryWriteError;
-					break;
-			}
-			ErrorHandler::reportError(request, error);
-			break;
+		if (not writeFile(fullPath, offset, data).has_value()) {
+			ErrorHandler::reportError(request, ErrorHandler::ExecutionCompletionErrorType::MemoryWriteError);
+			return;
 		}
 	}
+}
 
-	if (!hasError) {
-		Services.requestVerification.successCompletionExecutionVerification(request);
-	} else {
-		Services.requestVerification.failCompletionExecutionVerification(request,
-			ErrorHandler::ExecutionCompletionErrorType::LoadObjectMemoryData);
+bool MemoryManagementService::StructuredDataMemoryManagementSubService::checkLoadInstructions(
+    Message& request, InstructionType numberOfInstructions, size_t objectSize) {
+	while (numberOfInstructions-- != 0U) {
+		if (not ErrorHandler::assertRequest(request.readPosition + InstructionHeaderSize <= request.dataSize, request,
+		                                    ErrorHandler::MessageTooShort)) {
+			return false;
+		}
+		const FileOffset offset = request.read<FileOffset>();
+		const MemoryDataLength dataLength = request.read<MemoryDataLength>();
+
+		if (not ErrorHandler::assertRequest(request.readPosition + dataLength <= request.dataSize, request,
+		                                    ErrorHandler::MessageTooShort)) {
+			return false;
+		}
+
+		if (offset > objectSize) {
+			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset);
+			return false;
+		}
+
+		request.skipBytes(dataLength);
+		objectSize = std::max(objectSize, static_cast<size_t>(offset) + dataLength);
 	}
+	return true;
 }
 
 void MemoryManagementService::StructuredDataMemoryManagementSubService::dumpObjectMemoryData(Message& request) const {
@@ -239,57 +249,93 @@ void MemoryManagementService::StructuredDataMemoryManagementSubService::dumpObje
 		return;
 	}
 
-	Message report = mainService.createTM(MemoryManagementService::MessageType::DumpedObjectMemoryDataReport);
 	const Path fullPath = request.readOctetString<FullPathSize>();
+	auto numberOfInstructions = request.read<InstructionType>();
+	if (numberOfInstructions == 0U) {
+		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NoInstructionsInRequest);
+		return;
+	}
 
-	auto remainingInstructions = request.read<InstructionType>();
+	const auto attributes = getFileAttributes(fullPath);
+	if (not attributes.has_value()) {
+		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MemoryObjectDoesNotExist);
+		return;
+	}
+	const size_t objectSize = attributes.value().sizeInBytes;
+
+	const uint16_t instructionsPosition = request.readPosition;
+	const auto validInstructions = countValidDumpInstructions(request, numberOfInstructions, fullPath, objectSize);
+	if (not validInstructions) {
+		return;
+	}
+	request.resetRead();
+	request.skipBytes(instructionsPosition);
+
+	Message report = mainService.createTM(DumpedObjectMemoryDataReport);
 	report.appendOctetString(fullPath);
-	report.append<InstructionType>(remainingInstructions);
+	report.append<InstructionType>(validInstructions.value());
 
-	while (remainingInstructions-- != 0U) {
+	while (numberOfInstructions-- != 0U) {
 		const FileOffset offset = request.read<FileOffset>();
-		const FileDataLength readLength = request.read<FileDataLength>();
-		appendDumpedStructuredData(request, report, fullPath, offset, readLength);
+		const MemoryDataLength readLength = request.read<MemoryDataLength>();
+		if (not isInsideObject(offset, readLength, objectSize)) {
+			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset);
+			continue;
+		}
+
+		if (not appendDumpedStructuredData(report, fullPath, offset, readLength)) {
+			ErrorHandler::reportError(request, ErrorHandler::ExecutionCompletionErrorType::MemoryReadError);
+			return;
+		}
 	}
 
 	mainService.storeMessage(report);
 }
 
-void MemoryManagementService::StructuredDataMemoryManagementSubService::appendDumpedStructuredData(
-    const Message& request, Message& report, const Path& filePath, const FileOffset offset,
-    const FileDataLength readLength) const {
-	etl::array<uint8_t, ChunkMaxFileSizeBytes> chunkData = {};
-	auto result = readFile(filePath, offset, readLength, chunkData);
+etl::optional<InstructionType> MemoryManagementService::StructuredDataMemoryManagementSubService::countValidDumpInstructions(
+    Message& request, InstructionType numberOfInstructions, const Path& fullPath, size_t objectSize) {
+	InstructionType validInstructions = 0;
+	size_t reportSize = sizeof(uint16_t) + fullPath.size() + sizeof(InstructionType);
 
-	if (!result.has_value()) {
-		ErrorHandler::ExecutionStartErrorType error; // NOLINT(cppcoreguidelines-init-variables)
-
-		switch (result.error()) {
-			case FileReadError::FileNotFound:
-				error = ErrorHandler::ExecutionStartErrorType::MemoryObjectDoesNotExist;
-				break;
-			case FileReadError::InvalidBufferSize:
-				error = ErrorHandler::ExecutionStartErrorType::MemoryBufferSizeError;
-				break;
-			case FileReadError::InvalidOffset:
-				error = ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset;
-				break;
-			case FileReadError::ReadError:
-				error = ErrorHandler::ExecutionStartErrorType::MemoryReadError;
-				break;
-			default:
-				error = ErrorHandler::ExecutionStartErrorType::UnknownMemoryReadError;
+	while (numberOfInstructions-- != 0U) {
+		if (not ErrorHandler::assertRequest(request.readPosition + InstructionHeaderSize <= request.dataSize, request,
+		                                    ErrorHandler::MessageTooShort)) {
+			return {};
 		}
-		ErrorHandler::reportError(request, error);
+		const FileOffset offset = request.read<FileOffset>();
+		const MemoryDataLength readLength = request.read<MemoryDataLength>();
 
-		report.append<FileOffset>(offset);
-		report.append<FileDataLength>(0);
-		return;
+		if (isInsideObject(offset, readLength, objectSize)) {
+			validInstructions++;
+			reportSize += InstructionHeaderSize + readLength;
+		}
+	}
+
+	if (reportSize >= ECSSMaxMessageSize) {
+		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::ObjectsDoNotFitInReport);
+		return {};
+	}
+	return validInstructions;
+}
+
+bool MemoryManagementService::StructuredDataMemoryManagementSubService::isInsideObject(FileOffset offset,
+                                                                                       MemoryDataLength length,
+                                                                                       size_t objectSize) {
+	return static_cast<uint64_t>(offset) + length <= objectSize;
+}
+
+bool MemoryManagementService::StructuredDataMemoryManagementSubService::appendDumpedStructuredData(
+    Message& report, const Path& fullPath, FileOffset offset, MemoryDataLength readLength) {
+	String<ECSSMaxMessageSize> dumpedData("");
+	dumpedData.uninitialized_resize(readLength);
+	const etl::span<uint8_t> dumpedBytes(reinterpret_cast<uint8_t*>(dumpedData.data()), dumpedData.size());
+	if (not readFile(fullPath, offset, dumpedBytes).has_value()) {
+		return false;
 	}
 
 	report.append<FileOffset>(offset);
-	report.append<FileDataLength>(readLength);
-	report.appendString(String<ChunkMaxFileSizeBytes>(chunkData.data(), readLength));
+	report.appendOctetString(dumpedData);
+	return true;
 }
 
 void MemoryManagementService::execute(Message& message) {

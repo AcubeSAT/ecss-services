@@ -1,6 +1,8 @@
+#include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
+#include <iterator>
+#include <string>
 #include <Message.hpp>
 #include <Services/MemoryManagementService.hpp>
 #include <catch2/catch_all.hpp>
@@ -219,386 +221,424 @@ TEST_CASE("TC[6,9]", "[service][st06]") {
 }
 
 
+/**
+ * The directory that holds the memory objects of the TC[6,1] and TC[6,3] tests
+ */
+constexpr const char* ObjectDirectory = "st06";
+
+/**
+ * The memory object that the TC[6,1] and TC[6,3] tests load into and dump from
+ */
+constexpr const char* MemoryObjectPath = "st06/object";
+
+constexpr const char* MissingObjectPath = "st06/missing";
+
+/**
+ * The contents of the memory object at the start of each section
+ */
+const std::string InitialObjectContents = "0123456789";
+
+const std::string LoadedData = "abc";
+
+/**
+ * The byte that fills the data of the tests that need more data than a string holds
+ */
+constexpr char Filler = 'a';
+
+constexpr size_t MoreThanAString = 2 * ECSSMaxStringSize;
+
+constexpr FileOffset StartOfObject = 0;
+constexpr FileOffset BytesPastTheEnd = 1;
+constexpr MemoryDataLength OneByte = 1;
+
+constexpr InstructionType NoInstructions = 0;
+constexpr InstructionType OneInstruction = 1;
+constexpr InstructionType TwoInstructions = 2;
+constexpr InstructionType ThreeInstructions = 3;
+
+/**
+ * Replaces the contents of the memory object
+ */
+static void writeObject(const std::string& contents) {
+	std::ofstream(MemoryObjectPath, std::ios::binary) << contents;
+}
+
+/**
+ * Reads the whole memory object
+ */
+static std::string readObject() {
+	std::ifstream file(MemoryObjectPath, std::ios::binary);
+	return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+/**
+ * Creates a TC[6,1] or TC[6,3] request with its base and its number of instructions
+ */
+static Message createObjectRequest(MemoryManagementService::MessageType messageType, const char* base,
+                                   InstructionType numberOfInstructions) {
+	Message request(MemoryManagementService::ServiceType, messageType, Message::TC, ApplicationId);
+	request.appendOctetString(Path(base));
+	request.append<InstructionType>(numberOfInstructions);
+	return request;
+}
+
+/**
+ * Appends a TC[6,1] instruction that loads @p data at @p offset
+ */
+static void appendLoadInstruction(Message& request, FileOffset offset, const std::string& data) {
+	request.append<FileOffset>(offset);
+	request.appendOctetString(String<ECSSMaxMessageSize>(data.c_str()));
+}
+
+/**
+ * Appends a TC[6,3] instruction that dumps @p length bytes from @p offset
+ */
+static void appendDumpInstruction(Message& request, FileOffset offset, MemoryDataLength length) {
+	request.append<FileOffset>(offset);
+	request.append<MemoryDataLength>(length);
+}
+
+/**
+ * Reads the dumped data of a TM[6,4] notification, which follows its offset
+ */
+static std::string readDumpedData(Message& report) {
+	const auto dumpedData = report.readOctetString<ECSSMaxMessageSize>();
+	return {dumpedData.data(), dumpedData.size()};
+}
+
 TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
-	SECTION("Successful single instruction load") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TC, 1);
-		
-		String<FullPathSize> path = "memoryManagementTestFile.txt";
-		request.appendOctetString(path);
-		
-		request.append<InstructionType>(1);
-		
-		const FileOffset offset = 0;
-		const String<ChunkMaxFileSizeBytes> testData = "Hello World";
-		const FileDataLength dataLength = testData.size();
-		
-		request.append<FileOffset>(offset);
-		request.append<FileDataLength>(dataLength);
-		request.appendString(testData);
+	fs::remove_all(ObjectDirectory);
+	fs::create_directory(ObjectDirectory);
+	writeObject(InitialObjectContents);
 
-		const char* filename = "memoryManagementTestFile.txt";
-		std::filesystem::path fileNamePath = fs::path(filename);
-		std::ofstream file(filename);
-		for (size_t i = 0; i < 50; i++) {
-			file << i << " block\n";
-		}
-		file.close();
+	SECTION("Load data inside the object") {
+		constexpr FileOffset Offset = 2;
+		std::string expectedContents = InitialObjectContents;
+		expectedContents.replace(Offset, LoadedData.size(), LoadedData);
 
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendLoadInstruction(request, Offset, LoadedData);
 		MessageParser::execute(request);
-		Message response = ServiceTests::get(0);
-		REQUIRE(ServiceTests::count() == 1);
-		CHECK(response.messageType == RequestVerificationService::SuccessfulCompletionOfExecution);
-		ServiceTests::reset();
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == 0);
+		CHECK(readObject() == expectedContents);
 	}
-	SECTION("Multiple instruction load") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TC, 1);
 
-		String<FullPathSize> path = "memoryManagementTestFile.txt";
-		request.appendOctetString(path);
+	SECTION("Each instruction can start at the end that the instructions before it leave") {
+		const std::string SecondData = "XYZ";
+		const FileOffset FirstOffset = InitialObjectContents.size();
+		const FileOffset SecondOffset = FirstOffset + LoadedData.size();
 
-		// Two instructions
-		request.append<InstructionType>(2);
-
-		// First data block
-		const FileOffset offset1 = 0;
-		const String<ChunkMaxFileSizeBytes> testData1 = "First block";
-		const FileDataLength dataLength1 = testData1.size();
-
-		request.append<FileOffset>(offset1);
-		request.append<FileDataLength>(dataLength1);
-		request.appendString(testData1);
-
-		// Second data block
-		const FileOffset offset2 = 100;
-		const String<ChunkMaxFileSizeBytes> testData2 = "Second block";
-		const FileDataLength dataLength2 = testData2.size();
-
-		request.append<FileOffset>(offset2);
-		request.append<FileDataLength>(dataLength2);
-		request.appendString(testData2);
-
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendLoadInstruction(request, FirstOffset, LoadedData);
+		appendLoadInstruction(request, SecondOffset, SecondData);
 		MessageParser::execute(request);
 
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(readObject() == InitialObjectContents + LoadedData + SecondData);
+	}
+
+	SECTION("Load more data than a string holds") {
+		const std::string Data(MoreThanAString, Filler);
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, Data);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(readObject() == Data);
+	}
+
+	SECTION("Reject data that is shorter than its length") {
+		constexpr MemoryDataLength MissingBytes = 1;
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		request.append<FileOffset>(StartOfObject);
+		request.append<MemoryDataLength>(LoadedData.size() + MissingBytes);
+		request.appendString(String<ECSSMaxMessageSize>(LoadedData.c_str()));
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
 		REQUIRE(ServiceTests::hasOneMessage());
-		Message response = ServiceTests::get(0);
-		CHECK(response.messageType == RequestVerificationService::SuccessfulCompletionOfExecution);
-		ServiceTests::reset();
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
+		CHECK(readObject() == InitialObjectContents);
 	}
 
-	SECTION("File not found error") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TC, 1);
-
-		String<FullPathSize> path = "/nonexistent/file.txt";
-		request.appendOctetString(path);
-
-		request.append<InstructionType>(1);
-
-		const FileOffset offset = 0;
-		const String<ChunkMaxFileSizeBytes> testData1 = "First block";
-		const FileDataLength dataLength1 = testData1.size();
-
-		request.append<FileOffset>(offset);
-		request.append<FileDataLength>(dataLength1);
-		request.appendString(testData1);
-
+	SECTION("Reject a request with fewer instructions than N") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
 		MessageParser::execute(request);
 
-		REQUIRE(ServiceTests::count() == 2);
-
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MemoryObjectDoesNotExist) == 1);
-
-		Message completion = ServiceTests::get(1);
-		CHECK(completion.messageType == RequestVerificationService::FailedCompletionOfExecution);
-		ServiceTests::reset();
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(readObject() == InitialObjectContents);
 	}
 
-	SECTION("Invalid offset error") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TC, 1);
+	SECTION("An instruction that starts past the end rejects the whole request") {
+		const FileOffset OffsetPastTheEnd = InitialObjectContents.size() + BytesPastTheEnd;
 
-		String<FullPathSize> path = "memoryManagementTestFile.txt";
-		request.appendOctetString(path);
-
-		request.append<InstructionType>(1);
-
-		const FileOffset offset = 0xFFFF;
-		const String<ChunkMaxFileSizeBytes> testData = "Hello World";
-		const FileDataLength dataLength = testData.size();
-
-		request.append<FileOffset>(offset);
-		request.append<FileDataLength>(dataLength);
-		request.appendString(testData);
-
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		appendLoadInstruction(request, OffsetPastTheEnd, LoadedData);
 		MessageParser::execute(request);
 
-		REQUIRE(ServiceTests::count() == 2);
-
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset) == 1);
-
-		Message completion = ServiceTests::get(1);
-		CHECK(completion.messageType == RequestVerificationService::FailedCompletionOfExecution);
-		ServiceTests::reset();
+		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+		CHECK(readObject() == InitialObjectContents);
 	}
 
-	SECTION("Write error") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TC, 1);
-
-		String<FullPathSize> path = "memoryManagementTestBroken.txt";
-		request.appendOctetString(path);
-
-		request.append<InstructionType>(1);
-
-		const FileOffset offset = 0;
-		const String<ChunkMaxFileSizeBytes> testData = "Test data";
-		const FileDataLength dataLength = testData.size();
-
-		request.append<FileOffset>(offset);
-		request.append<FileDataLength>(dataLength);
-		request.appendString(testData);
-		const char* filename = "memoryManagementTestBroken.txt";
-		std::filesystem::path fileNamePath = fs::path(filename);
-		std::ofstream file(filename);
-		for (size_t i = 0; i < 50; i++) {
-			file << i << " block\n";
-		}
-		file.close();
-
-		std::filesystem::permissions(fileNamePath,
-		                             std::filesystem::perms::owner_read | std::filesystem::perms::group_read |
-		                                 std::filesystem::perms::others_read);
-
+	SECTION("Reject an object that does not exist") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MissingObjectPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 2);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MemoryWriteError) == 1);
-
-		Message completion = ServiceTests::get(1);
-		CHECK(completion.messageType == RequestVerificationService::FailedCompletionOfExecution);
-		ServiceTests::reset();
+		CHECK(ServiceTests::thrownError(ErrorHandler::MemoryObjectDoesNotExist));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
 	}
+
+	SECTION("Reject a directory") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, ObjectDirectory, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::MemoryObjectDoesNotExist));
+		REQUIRE(ServiceTests::hasOneMessage());
+	}
+
+	SECTION("Reject a locked object") {
+		REQUIRE(lockFile(Path(MemoryObjectPath)).has_value());
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::MemoryObjectIsWriteProtected));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+		CHECK(readObject() == InitialObjectContents);
+	}
+
+	SECTION("Reject a request without instructions") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, NoInstructions);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::NoInstructionsInRequest));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	}
+
+	SECTION("A failed write fails the completion of execution") {
+		fs::permissions(MemoryObjectPath, fs::perms::owner_write);
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::MemoryWriteError));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedCompletionOfExecution);
+		fs::permissions(MemoryObjectPath, fs::perms::owner_read | fs::perms::owner_write);
+		CHECK(readObject() == InitialObjectContents);
+	}
+
+	fs::remove_all(ObjectDirectory);
 }
 
 TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
-	SECTION("Successful single block dump") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::DumpObjectMemoryData, Message::TC, 1);
+	fs::remove_all(ObjectDirectory);
+	fs::create_directory(ObjectDirectory);
+	writeObject(InitialObjectContents);
 
-		String<FullPathSize> path = "memoryManagementTestFile.txt";
-		request.appendOctetString(path);
+	const size_t ReportHeaderSize = sizeof(uint16_t) + std::strlen(MemoryObjectPath) + sizeof(InstructionType) +
+	                                sizeof(FileOffset) + sizeof(MemoryDataLength);
+	const size_t LargestArea = ECSSMaxMessageSize - OneByte - ReportHeaderSize;
 
-		const char* filename = "memoryManagementTestFile.txt";
-		std::filesystem::path fileNamePath = fs::path(filename);
-		std::ofstream file(filename);
-		for (size_t i = 0; i < 50; i++) {
-			file << i << " block\n";
-		}
-		file.close();
+	SECTION("Dump one area") {
+		constexpr FileOffset Offset = 2;
+		constexpr MemoryDataLength Length = 5;
 
-		request.append<InstructionType>(1);
-		request.append<FileOffset>(2);
-		request.append<FileDataLength>(5);  // Request 10 bytes
-
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendDumpInstruction(request, Offset, Length);
 		MessageParser::execute(request);
 
-		REQUIRE(ServiceTests::count() == 1);
-		Message response = ServiceTests::get(0);
-		CHECK(response.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
-
-		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
-
-		CHECK(responsePath == path);
-
-		CHECK(response.read<InstructionType>() == 1);
-		CHECK(response.read<FileOffset>() == 2);
-		CHECK(response.read<FileDataLength>() == 5);
-		etl::array<uint8_t, 5> data = {};
-		response.readString(data.data(), 5);
-		String<5> dataString = String<5>(data.data(), 5);
-		CHECK(strcmp(dataString.data(), "block") == 0);
-		ServiceTests::reset();
-	}
-
-	SECTION("Multiple block dump") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::DumpObjectMemoryData, Message::TC, 1);
-
-		String<FullPathSize> path = "memoryManagementTestFile.txt";
-		request.appendOctetString(path);
-
-		request.append<InstructionType>(2);
-
-		// First block
-		request.append<FileOffset>(2);
-		request.append<FileDataLength>(5);
-
-		// Second block
-		request.append<FileOffset>(10);
-		request.append<FileDataLength>(5);
-
-		MessageParser::execute(request);
-
+		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(ServiceTests::hasOneMessage());
-		Message response = ServiceTests::get(0);
-		CHECK(response.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
-
-		// Verify response contains both blocks
-		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
-		CHECK(responsePath == path);
-
-		CHECK(response.read<InstructionType>() == 2);
-
-		// First block verification
-		CHECK(response.read<FileOffset>() == 2);
-		CHECK(response.read<FileDataLength>() == 5);
-		etl::array<uint8_t, 5> data1 = {};
-		response.readString(data1.data(), 5);
-		String<5> dataString1 = String<5>(data1.data(), 5);
-		CHECK(strcmp(dataString1.data(), "block") == 0);
-
-		// Second block verification
-		CHECK(response.read<FileOffset>() == 10);
-		CHECK(response.read<FileDataLength>() == 5);
-		etl::array<uint8_t, 5> data2 = {};
-		response.readString(data2.data(), 5);
-		String<5> dataString2 = String<5>(data2.data(), 5);
-		CHECK(strcmp(dataString2.data(), "block") == 0);
-		ServiceTests::reset();
-
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
+		CHECK(report.readOctetString<FullPathSize>() == Path(MemoryObjectPath));
+		CHECK(report.read<InstructionType>() == OneInstruction);
+		CHECK(report.read<FileOffset>() == Offset);
+		CHECK(readDumpedData(report) == InitialObjectContents.substr(Offset, Length));
+		CHECK(report.readPosition == report.dataSize);
 	}
 
-	SECTION("File not found error") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::DumpObjectMemoryData, Message::TC, 1);
+	SECTION("Dump several areas") {
+		constexpr FileOffset SecondOffset = 7;
+		constexpr MemoryDataLength Length = 3;
 
-		String<FullPathSize> path = "/nonexistent/file.txt";
-		request.appendOctetString(path);
-
-		request.append<InstructionType>(1);
-		request.append<FileOffset>(0);
-		request.append<FileDataLength>(10);
-
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendDumpInstruction(request, StartOfObject, Length);
+		appendDumpInstruction(request, SecondOffset, Length);
 		MessageParser::execute(request);
 
-		REQUIRE(ServiceTests::count() == 2);
-
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MemoryObjectDoesNotExist) == 1);
-
-		// Verify error response contains zeros
-		Message response = ServiceTests::get(1);
-		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
-		CHECK(responsePath == path);
-
-		CHECK(response.read<InstructionType>() == 1);
-		CHECK(response.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
-		CHECK(response.read<FileOffset>() == 0);
-		CHECK(response.read<FileDataLength>() == 0);
-		ServiceTests::reset();
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.readOctetString<FullPathSize>() == Path(MemoryObjectPath));
+		CHECK(report.read<InstructionType>() == TwoInstructions);
+		CHECK(report.read<FileOffset>() == StartOfObject);
+		CHECK(readDumpedData(report) == InitialObjectContents.substr(StartOfObject, Length));
+		CHECK(report.read<FileOffset>() == SecondOffset);
+		CHECK(readDumpedData(report) == InitialObjectContents.substr(SecondOffset, Length));
+		CHECK(report.readPosition == report.dataSize);
 	}
 
-	SECTION("Invalid offset error") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::DumpObjectMemoryData, Message::TC, 1);
+	SECTION("Dump more data than a string holds") {
+		const std::string Contents(MoreThanAString, Filler);
+		writeObject(Contents);
 
-		String<FullPathSize> path = "memoryManagementTestFile.txt";
-		request.appendOctetString(path);
-
-		request.append<InstructionType>(1);
-		request.append<FileOffset>(0xFFFF);
-		request.append<FileDataLength>(10);
-
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendDumpInstruction(request, StartOfObject, Contents.size());
 		MessageParser::execute(request);
 
-		REQUIRE(ServiceTests::count() == 2);
-
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset) == 1);
-
-		Message response = ServiceTests::get(1);
-		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
-		CHECK(responsePath == path);
-
-		CHECK(response.read<InstructionType>() == 1);
-		CHECK(response.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
-		CHECK(response.read<FileOffset>() == 0xFFFF);
-		CHECK(response.read<FileDataLength>() == 0);
-		ServiceTests::reset();
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		report.readOctetString<FullPathSize>();
+		CHECK(report.read<InstructionType>() == OneInstruction);
+		CHECK(report.read<FileOffset>() == StartOfObject);
+		CHECK(readDumpedData(report) == Contents);
 	}
 
-	SECTION("Invalid offset error in the middle of multiple instructions") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::DumpObjectMemoryData, Message::TC, 1);
+	SECTION("The report leaves out an area that goes past the end") {
+		constexpr FileOffset ThirdOffset = 7;
+		constexpr MemoryDataLength Length = 3;
+		const FileOffset OffsetPastTheEnd = InitialObjectContents.size() - Length + BytesPastTheEnd;
+		constexpr uint64_t ExpectedMessages = 2;
 
-		String<FullPathSize> path = "memoryManagementTestFile.txt";
-		request.appendOctetString(path);
-
-		request.append<InstructionType>(3);
-
-		request.append<FileOffset>(2);
-		request.append<FileDataLength>(5);
-
-		request.append<FileOffset>(0xFFFF);
-		request.append<FileDataLength>(10);
-
-		request.append<FileOffset>(10);
-		request.append<FileDataLength>(5);
-
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, ThreeInstructions);
+		appendDumpInstruction(request, StartOfObject, Length);
+		appendDumpInstruction(request, OffsetPastTheEnd, Length);
+		appendDumpInstruction(request, ThirdOffset, Length);
 		MessageParser::execute(request);
 
-		REQUIRE(ServiceTests::count() == 2);
-
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset) == 1);
-
-		Message response = ServiceTests::get(1);
-		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
-		CHECK(responsePath == path);
-
-		CHECK(response.read<InstructionType>() == 3);
-		CHECK(response.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
-		CHECK(response.read<FileOffset>() == 2);
-		CHECK(response.read<FileDataLength>() == 5);
-		etl::array<uint8_t, 5> data1 = {};
-		response.readString(data1.data(), 5);
-		String<5> dataString1 = String<5>(data1.data(), 5);
-		CHECK(strcmp(dataString1.data(), "block") == 0);
-		CHECK(response.read<FileOffset>() == 0xFFFF);
-		CHECK(response.read<FileDataLength>() == 0);
-		CHECK(response.read<FileOffset>() == 10);
-		CHECK(response.read<FileDataLength>() == 5);
-		etl::array<uint8_t, 5> data2 = {};
-		response.readString(data2.data(), 5);
-		String<5> dataString2 = String<5>(data2.data(), 5);
-		CHECK(strcmp(dataString1.data(), "block") == 0);
-		ServiceTests::reset();
+		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+		REQUIRE(ServiceTests::count() == ExpectedMessages);
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+		Message report = ServiceTests::get(1);
+		CHECK(report.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
+		report.readOctetString<FullPathSize>();
+		CHECK(report.read<InstructionType>() == TwoInstructions);
+		CHECK(report.read<FileOffset>() == StartOfObject);
+		CHECK(readDumpedData(report) == InitialObjectContents.substr(StartOfObject, Length));
+		CHECK(report.read<FileOffset>() == ThirdOffset);
+		CHECK(readDumpedData(report) == InitialObjectContents.substr(ThirdOffset, Length));
+		CHECK(report.readPosition == report.dataSize);
 	}
 
-	SECTION("Read error") {
-		Message request(MemoryManagementService::ServiceType, MemoryManagementService::DumpObjectMemoryData, Message::TC, 1);
+	SECTION("Reject an object that does not exist") {
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MissingObjectPath, TwoInstructions);
+		appendDumpInstruction(request, StartOfObject, OneByte);
+		appendDumpInstruction(request, StartOfObject, OneByte);
+		MessageParser::execute(request);
 
-		String<FullPathSize> path = "memoryManagementTestBroken.txt";
-		request.appendOctetString(path);
+		CHECK(ServiceTests::thrownError(ErrorHandler::MemoryObjectDoesNotExist));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	}
 
-		request.append<InstructionType>(1);
-		request.append<FileOffset>(0);
-		request.append<FileDataLength>(10);
+	SECTION("Dump the largest area that fits in a report") {
+		const std::string Contents(LargestArea, Filler);
+		writeObject(Contents);
 
-		namespace fs = std::filesystem;
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendDumpInstruction(request, StartOfObject, Contents.size());
+		MessageParser::execute(request);
 
-		const char* filename = "memoryManagementTestBroken.txt";
-		std::filesystem::path fileNamePath = fs::path(filename);
-		std::ofstream file(filename);
-		for (size_t i = 0; i < 50; i++) {
-			file << i << " block\n";
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		report.readOctetString<FullPathSize>();
+		report.read<InstructionType>();
+		CHECK(report.read<FileOffset>() == StartOfObject);
+		CHECK(readDumpedData(report) == Contents);
+	}
+
+	SECTION("Reject a report that does not fit in one message") {
+		const std::string Contents(LargestArea + OneByte, Filler);
+		writeObject(Contents);
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendDumpInstruction(request, StartOfObject, Contents.size());
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	}
+
+	SECTION("Reject areas that together do not fit in one message") {
+		constexpr MemoryDataLength Length = ECSSMaxMessageSize / ThreeInstructions;
+		writeObject(std::string(ThreeInstructions * Length, Filler));
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, ThreeInstructions);
+		for (InstructionType instruction = 0; instruction < ThreeInstructions; instruction++) {
+			appendDumpInstruction(request, instruction * Length, Length);
 		}
-		file.close();
-
-		std::filesystem::permissions(fileNamePath, std::filesystem::perms::none);
-
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 2);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MemoryReadError) == 1);
-
-		Message response = ServiceTests::get(1);
-		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
-		CHECK(responsePath == path);
-
-		CHECK(response.read<InstructionType>() == 1);
-		CHECK(response.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
-		CHECK(response.read<FileOffset>() == 0);
-		CHECK(response.read<FileDataLength>() == 0);
-		ServiceTests::reset();
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
+		REQUIRE(ServiceTests::hasOneMessage());
 	}
+
+	SECTION("A rejected request reports no invalid area") {
+		const std::string Contents(LargestArea + OneByte, Filler);
+		writeObject(Contents);
+		const FileOffset OffsetPastTheEnd = Contents.size();
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendDumpInstruction(request, OffsetPastTheEnd, OneByte);
+		appendDumpInstruction(request, StartOfObject, Contents.size());
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
+		CHECK_FALSE(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+		REQUIRE(ServiceTests::hasOneMessage());
+	}
+
+	SECTION("Reject a request without instructions") {
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, NoInstructions);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::NoInstructionsInRequest));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	}
+
+	SECTION("Reject a request with fewer instructions than N") {
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendDumpInstruction(request, StartOfObject, OneByte);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
+	}
+
+	SECTION("A failed read fails the completion of execution") {
+		fs::permissions(MemoryObjectPath, fs::perms::owner_write);
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendDumpInstruction(request, StartOfObject, OneByte);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::MemoryReadError));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedCompletionOfExecution);
+	}
+
+	fs::remove_all(ObjectDirectory);
 }

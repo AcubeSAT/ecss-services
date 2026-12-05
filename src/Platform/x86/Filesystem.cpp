@@ -8,7 +8,8 @@
 /**
  * Implementation of a filesystem using C++'s standard library for x86 file access.
  *
- * (Un)locking is implemented by setting the _write_ permission on a file.
+ * (Un)locking is implemented by setting the _write_ permission on a file. Reading or writing a file needs its _read_
+ * permission.
  */
 namespace Filesystem {
 	namespace fs = std::filesystem;
@@ -191,10 +192,9 @@ namespace Filesystem {
 		}
 	}
 
-	etl::expected<void, FileReadError> readFile(const Path& path, FileOffset offset, FileDataLength fileDataLength,
-	                                            etl::span<uint8_t> buffer) {
-		etl::optional<NodeType> nodeType = getNodeType(path);
-		if (not nodeType or nodeType.value() != NodeType::File) {
+	etl::expected<void, FileReadError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer) {
+		const auto attributes = getFileAttributes(path);
+		if (not attributes.has_value()) {
 			return etl::unexpected(FileReadError::FileNotFound);
 		}
 
@@ -202,17 +202,7 @@ namespace Filesystem {
 			return etl::unexpected(FileReadError::ReadError);
 		}
 
-		if (fileDataLength > buffer.size()) {
-			return etl::unexpected(FileReadError::InvalidBufferSize);
-		}
-
-		std::error_code errorCode;
-		const auto fileSize = fs::file_size(path.data(), errorCode);
-		if (errorCode) {
-			return etl::unexpected(FileReadError::UnknownError);
-		}
-
-		if (static_cast<uint64_t>(offset) + fileDataLength > fileSize) {
+		if (static_cast<uint64_t>(offset) + buffer.size() > attributes.value().sizeInBytes) {
 			return etl::unexpected(FileReadError::InvalidOffset);
 		}
 
@@ -222,7 +212,7 @@ namespace Filesystem {
 		}
 
 		file.seekg(offset);
-		file.read(reinterpret_cast<char*>(buffer.data()), fileDataLength); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+		file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 		if (not file) {
 			return etl::unexpected(FileReadError::ReadError);
 		}
@@ -230,28 +220,21 @@ namespace Filesystem {
 		return {};
 	}
 
-	etl::expected<void, FileWriteError> writeFile(const Path& path, FileOffset offset, FileDataLength fileDataLength,
-	                                              const etl::span<const uint8_t> buffer) {
-		etl::optional<NodeType> nodeType = getNodeType(path);
-		if (not nodeType or nodeType.value() != NodeType::File) {
+	etl::expected<void, FileWriteError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data) {
+		const auto attributes = getFileAttributes(path);
+		if (not attributes.has_value()) {
 			return etl::unexpected(FileWriteError::FileNotFound);
 		}
 
-		if (getFileLockStatus(path) == FileLockStatus::Locked) {
+		if (attributes.value().isLocked) {
+			return etl::unexpected(FileWriteError::FileIsLocked);
+		}
+
+		if ((fs::status(path.data()).permissions() & fs::perms::owner_read) == fs::perms::none) {
 			return etl::unexpected(FileWriteError::WriteError);
 		}
 
-		if (fileDataLength > buffer.size()) {
-			return etl::unexpected(FileWriteError::InvalidBufferSize);
-		}
-
-		std::error_code errorCode;
-		const auto fileSize = fs::file_size(path.data(), errorCode);
-		if (errorCode) {
-			return etl::unexpected(FileWriteError::UnknownError);
-		}
-
-		if (offset > fileSize) {
+		if (offset > attributes.value().sizeInBytes) {
 			return etl::unexpected(FileWriteError::InvalidOffset);
 		}
 
@@ -261,7 +244,7 @@ namespace Filesystem {
 		}
 
 		file.seekp(offset);
-		file.write(reinterpret_cast<const char*>(buffer.data()), fileDataLength); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+		file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 		file.flush();
 		if (not file) {
 			return etl::unexpected(FileWriteError::WriteError);

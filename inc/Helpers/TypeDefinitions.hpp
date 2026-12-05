@@ -14,7 +14,8 @@ using ReadData = uint8_t;
 using MemoryManagementChecksum = uint16_t;
 using CRCSize = uint16_t;
 /**
- * Length of the written, loaded or dumped data used in the Memory Management Service.
+ * Length of the written, loaded or dumped data used in the Memory Management Service. It has the size of the length
+ * field of an octet string (7.3.8d).
  */
 using MemoryDataLength = uint16_t;
 /**
@@ -66,11 +67,6 @@ using ErrorCode = uint16_t;
 using FileOffset = uint32_t;
 
 /**
- * The number of bytes to read from or write to a file, starting from a @ref FileOffset.
- */
-using FileDataLength = uint32_t;
-
-/**
- * Type of the numOfInstructions parameter in TC[6,1] - loadObjectMemoryData
+ * Type of the number of instructions (N) in TC[6,1], TC[6,3] and TM[6,4]
  */
 using InstructionType = uint16_t;

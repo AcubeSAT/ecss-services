@@ -82,9 +82,16 @@ public:
 	 * in a memory. For example, it can handle the transfer of a stored file from a Memory to the Ground Station.
 	 * @attention This service is using octet strings for base - meaning that we append the length of the base string
 	 * before the base section in the data array.
-	 * @note In the "Base plus offset" scheme, as defined by 6.6.4.3, the base is defined the unique identifier of the
-	 * file used by the file management service (see clause 6.23), i.e. the combination of a repository path and a file name.
+	 * @note In the "Base plus offset" scheme, as defined by 6.6.4.3, the base is the full path of a file of the file
+	 * management service (see clause 6.23). The bases are dynamic, and their identifier type is the memory object
+	 * identifier (6.6.4.3b, 6.6.4.3d).
 	 * @note We assume that only one memory is managed by the current subservice. That means that we don't read the first byte(s) in any of the TC/TMs to get the memory ID.
+	 * @note The subservice has write access to the memory (6.6.4.2c). A locked file is write protected.
+	 * @note There is no checksumming (6.6.4.1a). The memory access alignment is 1 byte. A request can contain several
+	 * instructions (8.6.1b).
+	 * @note A file has no maximum size. A load can start at any offset up to the end of the file, and the file grows
+	 * when the data goes past its end.
+	 * @note A request without instructions is rejected (6.6.4.4b, 6.6.4.5b).
 	 */
 	class StructuredDataMemoryManagementSubService {
 		MemoryManagementService& mainService;
@@ -95,36 +102,75 @@ public:
 		}
 
 		/**
-		 * @brief Load structured data into memory
-		 * @details Loads structured data into the specified memory area
+		 * TC[6,1] load object memory data
+		 *
+		 * @details Writes the data of each instruction to the file, at the offset of the instruction. The request is
+		 * rejected before anything is written if the file does not exist or is locked, or if an instruction starts
+		 * past the end of the file (6.6.4.4e). A failed write stops the request with a failed completion of execution
+		 * (6.6.4.4i).
 		 * @param request The TC[6,1] request message
 		 */
 		static void loadObjectMemoryData(Message& request);
 
 		/**
-		 * @brief Dump structured memory data
-		 * @details Reads structured data from the specified memory area and generates a report
+		 * TC[6,3] dump object memory data
+		 *
+		 * @details Reads the area of each instruction from the file and sends all of them in one TM[6,4] report. An
+		 * instruction whose area goes past the end of the file is rejected and left out of the report (6.6.4.5f-j).
+		 * The request is rejected if the file does not exist or if the report does not fit in one message (6.6.4.5c).
+		 * A failed read stops the request with a failed completion of execution, and no report is sent.
 		 * @param request The TC[6,3] request message
 		 */
 		void dumpObjectMemoryData(Message& request) const;
 
+	private:
 		/**
-		 * @brief Appends one dumped structured data instruction to a TM[6,4] report
-		 * @attention It is expected, and not checked, that:
-		 * 1. the provided report is a TM[6,4] message
-		 * 2. it already includes base & N, per the 8.6.2.4 section of the ECSS-E-ST-70-41C standard
-		 * @attention Given that the 6.6.4.5 section of the ECSS-E-ST-70-41C standard mentions that all of the
-		 * instructions should be processed, even if there are faulty ones, the TM[6,4] might contain information
-		 * such as offset = 0 and dataLength = 0. In that case, the next byte will be of the dumped data of the
-		 * next instruction.
-		 * @param request The TC[6,3] request, used to report any errors that occur
-		 * @param report The TM[6,4] message
-		 * @param filePath The path of the file to be dumped
-		 * @param offset The offset of the dumped structured data
-		 * @param readLength The length of the dumped structured data
+		 * The size of the offset and the data length that start each instruction of TC[6,1] and TC[6,3] and each
+		 * notification of TM[6,4] (8.6.2.1, 8.6.2.3, 8.6.2.4)
 		 */
-		void appendDumpedStructuredData(const Message& request, Message& report, const Filesystem::Path& filePath,
-		                                FileOffset offset, FileDataLength readLength) const;
+		static constexpr uint16_t InstructionHeaderSize = sizeof(FileOffset) + sizeof(MemoryDataLength);
+
+		/**
+		 * Checks all the instructions of a TC[6,1] request before any of them is executed (6.6.4.4e, 6.6.4.4g). An
+		 * instruction can start at any offset up to the end of the file, including the data that the instructions
+		 * before it load.
+		 * @param request The TC[6,1] request, with its read position at the first instruction
+		 * @param numberOfInstructions The number of instructions in the request
+		 * @param objectSize The size of the file before the request
+		 * @return True if every instruction is valid. Otherwise, it reports the error and returns false.
+		 */
+		static bool checkLoadInstructions(Message& request, InstructionType numberOfInstructions, size_t objectSize);
+
+		/**
+		 * Counts the instructions of a TC[6,3] request whose area lies inside the file. The failed starts of execution
+		 * of the other instructions are reported only for a request that isn't rejected (6.6.4.5c, 6.6.4.5g).
+		 * @param request The TC[6,3] request, with its read position at the first instruction
+		 * @param numberOfInstructions The number of instructions in the request
+		 * @param fullPath The base of the request
+		 * @param objectSize The size of the file
+		 * @return The number of valid instructions, or nothing if the TM[6,4] report does not fit in one message
+		 * (6.6.4.5c4) or the request is too short
+		 */
+		static etl::optional<InstructionType> countValidDumpInstructions(Message& request,
+		                                                                 InstructionType numberOfInstructions,
+		                                                                 const Filesystem::Path& fullPath,
+		                                                                 size_t objectSize);
+
+		/**
+		 * Checks whether the area of @p length bytes that starts at @p offset lies inside a file of @p objectSize bytes
+		 */
+		static bool isInsideObject(FileOffset offset, MemoryDataLength length, size_t objectSize);
+
+		/**
+		 * Reads an area of a file and appends its offset and data to a TM[6,4] report
+		 * @param report The TM[6,4] report, which already contains the base and N (8.6.2.4)
+		 * @param fullPath The path of the file
+		 * @param offset The offset of the area
+		 * @param readLength The length of the area
+		 * @return False if the file could not be read
+		 */
+		static bool appendDumpedStructuredData(Message& report, const Filesystem::Path& fullPath, FileOffset offset,
+		                                       MemoryDataLength readLength);
 	};
 
 	/**

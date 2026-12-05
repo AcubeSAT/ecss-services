@@ -469,41 +469,25 @@ public:
 		 */
 		InvalidSearchPattern = 68,
 		/**
-		 * The files or directories that a request reports don't fit in one report (ST[23])
+		 * The data, files or directories that a request reports don't fit in one report (ST[06], ST[23])
 		 */
 		ObjectsDoNotFitInReport = 69,
 		/**
-		 * Memory ID during an ST[06] call is invalid - meaning this ID doesn't exist in the predefined enum
+		 * The base of a request is not the path of an existing file (ST[06])
 		 */
-		InvalidMemoryID = 78,
+		MemoryObjectDoesNotExist = 78,
 		/**
-		 * Invalid buffer size during memory operations
+		 * The area of an instruction starts or ends outside the memory object (ST[06])
 		 */
-		MemoryBufferSizeError = 79,
+		InvalidMemoryOffset = 79,
 		/**
-		 * Error during memory write operation
+		 * Attempt to load data into a memory object that is write protected (ST[06])
 		 */
-		MemoryWriteError = 80,
+		MemoryObjectIsWriteProtected = 80,
 		/**
-		 * Error during memory read operation
+		 * A request that needs one or more instructions contains none (ST[06])
 		 */
-		MemoryReadError = 81,
-		/**
-		 * Unknown error during memory write operation
-		 */
-		UnknownMemoryWriteError = 82,
-		/**
-		 * Unknown error during memory read operation
-		 */
-		UnknownMemoryReadError = 83,
-		/**
-		 * The requested memory object does not exist
-		 */
-		MemoryObjectDoesNotExist = 84,
-		/**
-		 * Memory offset is outside the valid range for the specified memory operation
-		 */
-		InvalidMemoryOffset = 85,
+		NoInstructionsInRequest = 81,
 	};
 
 	/**
@@ -573,9 +557,13 @@ public:
 		 */
 		AttemptedRenameOnDirectoryThatContainsLockedFile = 12,
 		/**
-		 * The request to load object memory data failed
+		 * Writing the data of an instruction to the memory object failed (ST[06])
 		 */
-		LoadObjectMemoryData = 20,
+		MemoryWriteError = 20,
+		/**
+		 * Reading the data of an instruction from the memory object failed (ST[06])
+		 */
+		MemoryReadError = 21,
 	};
 
 	/**

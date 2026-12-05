@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ECSS_Definitions.hpp"
-#include "TypeDefinitions.hpp"
+#include "Helpers/TypeDefinitions.hpp"
 #include "etl/String.hpp"
 #include "etl/expected.h"
 #include "etl/result.h"
@@ -18,11 +18,6 @@ namespace Filesystem {
 	 */
 	constexpr size_t ObjectPathSize = (FullPathSize / 2) - 1;
 	using ObjectPath = String<ObjectPathSize>;
-
-	/**
-	 * The max size in bytes of a chunk of a file to be read or written by ST[06] object-memory transfers.
-	 */
-	inline constexpr uint16_t ChunkMaxFileSizeBytes = 4096;
 
 	/**
 	 * The available metadata for a file
@@ -172,9 +167,8 @@ namespace Filesystem {
 	 */
 	enum class FileReadError : uint8_t {
 		FileNotFound = 0,
-		InvalidBufferSize = 1,
-		InvalidOffset = 2,
-		ReadError = 3,
+		InvalidOffset = 1,
+		ReadError = 2,
 		UnknownError = 255
 	};
 
@@ -183,7 +177,7 @@ namespace Filesystem {
 	 */
 	enum class FileWriteError : uint8_t {
 		FileNotFound = 0,
-		InvalidBufferSize = 1,
+		FileIsLocked = 1,
 		InvalidOffset = 2,
 		WriteError = 3,
 		UnknownError = 255
@@ -287,26 +281,21 @@ namespace Filesystem {
 	 * Reads a contiguous chunk of a file using platform specific filesystem functions
 	 * @param path A String representing the path on the filesystem
 	 * @param offset the starting byte to read from
-	 * @param fileDataLength the number of bytes to read from the offset
-	 * @param buffer The buffer that receives the read data. It must be able to hold at least @p fileDataLength
-	 * bytes, otherwise a FileReadError::InvalidBufferSize error is returned
-	 * @return Nothing on success, or the FileReadError that occurred. If the file contains fewer than
-	 * @p offset + @p fileDataLength bytes, a FileReadError::InvalidOffset error is returned and nothing is read
+	 * @param buffer Receives the data. Its size is the number of bytes to read.
+	 * @return Nothing on success, or the FileReadError that occurred. If the file holds fewer than @p offset bytes plus
+	 * the size of @p buffer, it returns FileReadError::InvalidOffset and reads nothing.
 	 */
-	etl::expected<void, FileReadError> readFile(const Path& path, FileOffset offset, FileDataLength fileDataLength,
-	                                            etl::span<uint8_t> buffer);
+	etl::expected<void, FileReadError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
 
 	/**
-	 * Writes a contiguous chunk of data to an existing file using platform specific filesystem functions
+	 * Writes a contiguous chunk of data to an existing file using platform specific filesystem functions. The file
+	 * grows when the data goes past its end.
 	 * @param path A String representing the path on the filesystem
-	 * @param offset the starting byte to write to. It must be within the current size of the file
-	 * @param fileDataLength the number of bytes to write from the offset
-	 * @param buffer A buffer holding the data to be written. It must hold at least @p fileDataLength bytes,
-	 * otherwise a FileWriteError::InvalidBufferSize error is returned
-	 * @return Nothing on success, or the FileWriteError that occurred
+	 * @param offset the starting byte to write to. It must be at most the current size of the file.
+	 * @param data The data to write
+	 * @return Nothing on success, or the FileWriteError that occurred. A locked file returns FileWriteError::FileIsLocked.
 	 */
-	etl::expected<void, FileWriteError> writeFile(const Path& path, FileOffset offset, FileDataLength fileDataLength,
-	                                              etl::span<const uint8_t> buffer);
+	etl::expected<void, FileWriteError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
 
 	/**
 	 * Gets the current file lock status
