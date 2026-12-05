@@ -597,77 +597,48 @@ TEST_CASE("Delete a directory TC[23,10]", "[service][st23]") {
 	fs::remove_all("st23");
 }
 
+/**
+ * Executes a TC[23,11] rename a directory request
+ */
+static void requestRenameDirectory(const char* repositoryPath, const char* directoryName, const char* newDirectoryName) {
+	Message request(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
+	request.appendOctetString(Filesystem::ObjectPath(repositoryPath));
+	request.appendOctetString(Filesystem::ObjectPath(directoryName));
+	request.appendOctetString(Filesystem::ObjectPath(newDirectoryName));
+	MessageParser::execute(request);
+}
+
 TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 	constexpr int expectedErrors = 1;
 	fs::create_directories("st23/directory_to_rename");
 
 	SECTION("Good scenario") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "directory_to_rename";
-		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectory";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("st23", "directory_to_rename", "newDirectory");
 		CHECK(ServiceTests::hasNoErrors());
 		CHECK(fs::exists("st23/directory_to_rename") == false);
 		CHECK(fs::exists("st23/newDirectory") == true);
 	}
 
 	SECTION("Directory does not exist") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "directory_to_rename_1";
-		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectory";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("st23", "directory_to_rename_1", "newDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
 	}
 
 	SECTION("Repository name has a wildcard") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "test1*";
-		String<ECSSTCRequestStringSize> directory = "test2";
-		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectory";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("test1*", "test2", "newDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
 	}
 
 	SECTION("Old directory name has a wildcard") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "test1";
-		String<ECSSTCRequestStringSize> directory = "test2*";
-		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectory";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("test1", "test2*", "newDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
 	}
 
 	SECTION("New directory name has a wildcard") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "test1";
-		String<ECSSTCRequestStringSize> directory = "test2";
-		String<ECSSTCRequestStringSize> newDirectoryName = "newDirect*ry";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("test1", "test2", "newDirect*ry");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
 	}
@@ -675,15 +646,7 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 	SECTION("Object's repository is a file, so it cannot be renamed with this TC") {
 		std::ofstream fileAsRepository("st23/file");
 		fileAsRepository.close();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23/file";
-		String<ECSSTCRequestStringSize> directory = "test4";
-		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectory";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("st23/file", "test4", "newDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::RepositoryPathLeadsToFile));
 	}
@@ -692,15 +655,7 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 		std::ofstream fileAsRepository("st23/directory_to_rename/file");
 		fileAsRepository.close();
 		REQUIRE(Filesystem::lockFile("st23/directory_to_rename/file").has_value());
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "directory_to_rename";
-		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectoryName";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("st23", "directory_to_rename", "newDirectoryName");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::AttemptedRenameOnDirectoryThatContainsLockedFile));
 	}
@@ -709,15 +664,7 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 		std::ofstream fileToRename("st23/file_to_rename");
 		fileToRename << "data";
 		fileToRename.close();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "file_to_rename";
-		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectory";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("st23", "file_to_rename", "newDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
 		CHECK(fs::is_regular_file("st23/file_to_rename"));
@@ -726,15 +673,7 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 
 	SECTION("New directory name is a path") {
 		fs::create_directories("st23/nested");
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "directory_to_rename";
-		String<ECSSTCRequestStringSize> newDirectoryName = "nested/newDirectory";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("st23", "directory_to_rename", "nested/newDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
 		CHECK(fs::is_directory("st23/directory_to_rename"));
@@ -742,15 +681,7 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 	}
 
 	SECTION("New directory name refers to the parent directory") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "directory_to_rename";
-		String<ECSSTCRequestStringSize> newDirectoryName = "..";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("st23", "directory_to_rename", "..");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
 		CHECK(fs::is_directory("st23/directory_to_rename"));
@@ -758,32 +689,28 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 
 	SECTION("New directory name is taken") {
 		fs::create_directories("st23/existingDirectory");
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "directory_to_rename";
-		String<ECSSTCRequestStringSize> newDirectoryName = "existingDirectory";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("st23", "directory_to_rename", "existingDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
 		CHECK(fs::is_directory("st23/directory_to_rename"));
 		CHECK(fs::is_directory("st23/existingDirectory"));
 	}
 
+	SECTION("A path inside the directory is too long to check for locks") {
+		constexpr size_t nameSize = 150;
+		const std::string longName(nameSize, 'd');
+		const std::string longPath = "st23/directory_to_rename/" + longName + "/" + longName;
+		REQUIRE(longPath.size() > Filesystem::FullPathSize);
+		fs::create_directories(longPath);
+		requestRenameDirectory("st23", "directory_to_rename", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnknownExecutionCompletionError));
+		CHECK(fs::is_directory("st23/directory_to_rename"));
+	}
+
 	SECTION("Old directory name is a path") {
 		fs::create_directories("st23/directory_to_rename/inner");
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> directory = "directory_to_rename/inner";
-		String<ECSSTCRequestStringSize> newDirectoryName = "newDirectory";
-		message.appendOctetString(repo);
-		message.appendOctetString(directory);
-		message.appendOctetString(newDirectoryName);
-
-		MessageParser::execute(message);
+		requestRenameDirectory("st23", "directory_to_rename/inner", "newDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
 		CHECK(fs::is_directory("st23/directory_to_rename/inner"));

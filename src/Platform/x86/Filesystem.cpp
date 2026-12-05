@@ -161,28 +161,23 @@ namespace Filesystem {
 		}
 	}
 
-	bool directoryContainsLockedFile(const Path& path) {
-		if (not fs::is_empty(path.data())) {
-			for (const auto& entry: fs::recursive_directory_iterator(path.data())) {
-				Path filePath = ("");
-				filePath.append(entry.path().string().c_str());
-				if (auto nodeType = getNodeType(filePath); nodeType && nodeType.value() == NodeType::File) {
-					if (FileLockStatus::Locked == getFileLockStatus(filePath)) {
-						return true;
-					}
-				}
-			}
-		}
-		return false;
-	}
-
 	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath) {
 		if (const etl::optional<NodeType> nodeType = getNodeType(oldPath); not nodeType) {
 			return etl::unexpected(DirectoryRenameError::DirectoryDoesNotExist);
 		}
 
-		if (directoryContainsLockedFile(oldPath)) {
-			return etl::unexpected(DirectoryRenameError::DirectoryContainsLockedFile);
+		try {
+			for (const auto& entry: fs::recursive_directory_iterator(oldPath.data())) {
+				const std::string entryPath = entry.path().string();
+				if (entryPath.size() > FullPathSize) {
+					return etl::unexpected(DirectoryRenameError::UnknownError);
+				}
+				if (entry.is_regular_file() && FileLockStatus::Locked == getFileLockStatus(entryPath.c_str())) {
+					return etl::unexpected(DirectoryRenameError::DirectoryContainsLockedFile);
+				}
+			}
+		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
+			return etl::unexpected(DirectoryRenameError::UnknownError);
 		}
 
 		std::error_code ec;
