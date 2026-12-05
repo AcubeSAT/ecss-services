@@ -131,10 +131,11 @@ namespace Filesystem {
 	etl::optional<DirectoryDeletionError> deleteDirectory(const Path& path);
 
 	/**
-	 * Renames a directory using platform specific filesystem functions
+	 * Renames a directory using platform specific filesystem functions.
+	 * A locked file in the directory, or in any directory below it, prevents the rename (ECSS 6.23.4.5.3 note 2).
 	 * @param oldPath A String representing the path on the filesystem
 	 * @param newPath A String representing the new path of the directory, in the same repository
-	 * @return Optionally, a directory rename error.
+	 * @return The directory rename error, if the rename fails
 	 */
 	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath);
 
