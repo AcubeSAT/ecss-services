@@ -144,6 +144,10 @@ public:
 		 * Attempt to insert an element whose key is already in a map
 		 */
 		DuplicateMapKey = 25,
+		/**
+		 * PMON Check transition cannot be stored because the internal buffer is full
+		 */
+		PMONCheckTransitionsFull = 26,
 	};
 
 	/**
@@ -467,38 +471,42 @@ public:
 		 */
 		TimeBasedScheduleReportIsFull = 66,
 		/**
+		 * Attempt to enable or disable the report generation of an unknown event definition (ST[05])
+		 */
+		UnknownEventDefinition = 67,
+		/**
 		 * The file copy operation ID requested is already in use by another process
 		 */
-		FileCopyOperationIdAlreadyInUse = 69,
+		FileCopyOperationIdAlreadyInUse = 70,
 		/**
 		 * A file copy operation was requested on a repository
 		 */
-		FileCopyOperationRequestedOnDirectory = 70,
+		FileCopyOperationRequestedOnDirectory = 71,
 		/**
 		 * A file copy operation was requested to copy a file from a remote repository to a remote repository
 		 */
-		FileCopyOperationRequestedFromRemoteToRemoteRepository = 71,
+		FileCopyOperationRequestedFromRemoteToRemoteRepository = 72,
 		/**
 		 * A file copy operation was requested on a file that is locked
 		 */
-		FileCopyOperationRequestedOnLockedFile = 72,
+		FileCopyOperationRequestedOnLockedFile = 73,
 		/**
 		 * The maximum allowed copy operations are already active
 		 */
-		MaximumNumberOfFileCopyOperationsReached = 73,
+		MaximumNumberOfFileCopyOperationsReached = 74,
 		/**
 		 * File copy operation ID does not exist
 		 */
-		FileCopyOperationIdNotFound = 74,
+		FileCopyOperationIdNotFound = 75,
 		/**
 		 * The requested reporting interval is invalid
 		 */
-		InvalidReportingInterval = 75,
+		InvalidReportingInterval = 76,
 		/**
 		 * An abort of all file copy operations involving a repository path was requested while no file copy operations
 		 * are on-going
 		 */
-		NoActiveFileCopyOperationsFound = 76,
+		NoActiveFileCopyOperationsFound = 77,
 	};
 
 	/**
