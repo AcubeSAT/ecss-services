@@ -861,10 +861,13 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 		constexpr uint8_t copiesOfReportType = 2;
 		const ServiceTypeNum serviceType = ForwardingAndPacketHelper::services[0];
 		const MessageTypeNum messageType = ForwardingAndPacketHelper::messages1[0];
+		const ServiceTypeNum unaffectedServiceType = ForwardingAndPacketHelper::services[1];
+		const MessageTypeNum unaffectedMessageType = ForwardingAndPacketHelper::messages2[0];
 
 		auto packetStoreID = addPacketStoreToPacketSelection();
 		auto& definitions = packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions;
 		definitions[std::make_pair(applicationID, serviceType)].push_back(messageType);
+		definitions[std::make_pair(applicationID, unaffectedServiceType)].push_back(unaffectedMessageType);
 
 		Message request(StorageAndRetrievalService::ServiceType,
 		                StorageAndRetrievalService::MessageType::DeleteReportTypesFromAppProcessConfiguration,
@@ -882,9 +885,15 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 		MessageParser::execute(request);
 
 		constexpr uint8_t expectedErrors = 1;
+		constexpr size_t unaffectedDefinitions = 1;
+		constexpr size_t unaffectedReportTypes = 1;
 		CHECK(ServiceTests::count() == expectedErrors);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentReportTypeDefinition) == expectedErrors);
-		REQUIRE(definitions.empty());
+		REQUIRE(definitions.size() == unaffectedDefinitions);
+		const auto unaffectedDefinition = definitions.find(std::make_pair(applicationID, unaffectedServiceType));
+		REQUIRE(unaffectedDefinition != definitions.end());
+		REQUIRE(unaffectedDefinition->second.size() == unaffectedReportTypes);
+		CHECK(unaffectedDefinition->second.front() == unaffectedMessageType);
 
 		resetPacketSelection();
 	}
