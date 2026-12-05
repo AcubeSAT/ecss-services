@@ -524,8 +524,6 @@ void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const
 void OnBoardMonitoringService::checkAll() {
 	for (const auto& entry: parameterMonitoringList) {
 		auto& pmon = entry.second.get();
-		// As per 6.12.3.6.3a of ECSS-E-ST-70-41C, the parameter monitoring process only runs
-		// while the parameter monitoring function is enabled.
 		if (parameterMonitoringFunctionStatus and pmon.isMonitoringEnabled()) {
 			pmon.performCheck();
 			if (countCheckTransitions() >= CheckTransitionListSize) {
