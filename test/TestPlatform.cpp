@@ -11,6 +11,7 @@
 #include "Helpers/Parameter.hpp"
 #include "Helpers/TimeGetter.hpp"
 #include "Parameters/PlatformParameters.hpp"
+#include "Platform/x86/Helpers/TestFilesystem.hpp"
 #include "Services/FunctionManagementService.hpp"
 #include "Services/ParameterService.hpp"
 #include "Services/ParameterStatisticsService.hpp"
@@ -84,6 +85,7 @@ struct ServiceTestsListener : Catch::EventListenerBase {
 	void testRunStarting(Catch::TestRunInfo const&) override {
 		current_path(std::filesystem::temp_directory_path());
 		ServiceTests::reset();
+		Filesystem::initializeFileSystems();
 	}
 
 	void sectionEnded(Catch::SectionStats const&) override {
@@ -211,7 +213,7 @@ etl::optional<Filesystem::NodeType> getNodeType(const Filesystem::Path& path) {
 	return Filesystem::getNodeType(path);
 }
 
-etl::result<Filesystem::Attributes, Filesystem::FileAttributeError> getFileAttributes(const Filesystem::Path& path) {
+etl::expected<Filesystem::Attributes, Filesystem::FileAttributeError> getFileAttributes(const Filesystem::Path& path) {
 	return Filesystem::getFileAttributes(path);
 }
 
