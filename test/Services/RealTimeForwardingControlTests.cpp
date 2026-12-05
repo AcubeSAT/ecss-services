@@ -434,9 +434,9 @@ void forwardConfigurationContentReport() {
  * Reads the service type definition that forwardConfigurationContentReport() adds
  */
 void checkForwardedConfigurationContentReport(Message& report) {
-	constexpr uint8_t forwardedReportTypes = 1;
+	constexpr uint8_t ForwardedReportTypes = 1;
 	REQUIRE(report.readUint8() == RealTimeForwardingControlService::ServiceType);
-	REQUIRE(report.readUint8() == forwardedReportTypes);
+	REQUIRE(report.readUint8() == ForwardedReportTypes);
 	REQUIRE(report.readUint8() == RealTimeForwardingControlService::MessageType::AppProcessConfigurationContentReport);
 }
 
@@ -1016,7 +1016,7 @@ TEST_CASE("Report the Application Process Configuration content") {
 	realTimeForwarding.applicationProcessConfiguration.definitions.clear();
 
 	SECTION("Valid reporting of the application process configuration content") {
-		constexpr uint8_t hostingApplicationServices = 3;
+		constexpr uint8_t HostingApplicationServices = 3;
 		Message request(RealTimeForwardingControlService::ServiceType, RealTimeForwardingControlService::MessageType::ReportAppProcessConfigurationContent, Message::TC, ApplicationId);
 		initializeAppProcessForwardControlConfiguration();
 		forwardConfigurationContentReport();
@@ -1031,7 +1031,7 @@ TEST_CASE("Report the Application Process Configuration content") {
 
 		// Application 1
 		REQUIRE(report.read<ApplicationProcessId>() == 1); // applicationID
-		REQUIRE(report.readUint8() == hostingApplicationServices); // num of services
+		REQUIRE(report.readUint8() == HostingApplicationServices); // num of services
 		REQUIRE(report.readUint8() == 3);            // service 1
 		REQUIRE(report.readUint8() == 2);            // num of messages
 		REQUIRE(report.readUint8() == ForwardingAndPacketHelper::messages1[0]); // message 1
@@ -1122,12 +1122,12 @@ TEST_CASE("Report the Application Process Configuration content") {
 
 		constexpr uint8_t ExpectedReports = 1;
 		constexpr uint8_t NumOfApplications = 2;
-		constexpr uint8_t hostingApplicationServices = 1;
+		constexpr uint8_t HostingApplicationServices = 1;
 		CHECK(ServiceTests::count() == ExpectedReports);
 		Message report = ServiceTests::get(0);
 		REQUIRE(report.readUint8() == NumOfApplications);
 		REQUIRE(report.read<ApplicationProcessId>() == ApplicationId);
-		REQUIRE(report.readUint8() == hostingApplicationServices);
+		REQUIRE(report.readUint8() == HostingApplicationServices);
 		checkForwardedConfigurationContentReport(report);
 		REQUIRE(report.read<ApplicationProcessId>() == WideApplicationID);
 		REQUIRE(report.readUint8() == std::size(ForwardingAndPacketHelper::allServices));
@@ -1138,17 +1138,17 @@ TEST_CASE("Report the Application Process Configuration content") {
 }
 
 TEST_CASE("A report type missing from the application process configuration is not released") {
-	constexpr uint64_t releasedReports = 0;
+	constexpr uint64_t ReleasedReports = 0;
 	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	const Message deleteRequest(RealTimeForwardingControlService::ServiceType,
+	const Message DeleteRequest(RealTimeForwardingControlService::ServiceType,
 	                            RealTimeForwardingControlService::MessageType::DeleteReportTypesFromAppProcessConfiguration,
 	                            Message::TC, ApplicationId);
-	realTimeForwarding.applicationProcessConfiguration.deleteReportType(deleteRequest, ApplicationId, TestService::ServiceType,
+	realTimeForwarding.applicationProcessConfiguration.deleteReportType(DeleteRequest, ApplicationId, TestService::ServiceType,
 	                                                                    TestService::MessageType::AreYouAliveTestReport);
 
 	MessageParser::execute(request);
 
-	CHECK(ServiceTests::count() == releasedReports);
+	CHECK(ServiceTests::count() == ReleasedReports);
 
 	ServiceTests::reset();
 	Services.reset();

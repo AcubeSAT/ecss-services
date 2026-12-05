@@ -223,11 +223,11 @@ void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::De
 		if (not packetStore.second.storageEnabled) {
 			continue;
 		}
-		const auto configuration = packetSelection.packetStoreAppProcessConfig.find(packetStore.first);
-		if (configuration == packetSelection.packetStoreAppProcessConfig.end()) {
+		const auto Configuration = packetSelection.packetStoreAppProcessConfig.find(packetStore.first);
+		if (Configuration == packetSelection.packetStoreAppProcessConfig.end()) {
 			continue;
 		}
-		if (not configuration->second.isReportTypeAdded(message.applicationId, message.serviceType,
+		if (not Configuration->second.isReportTypeAdded(message.applicationId, message.serviceType,
 		                                                message.messageType)) {
 			continue;
 		}
