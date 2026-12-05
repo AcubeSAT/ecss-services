@@ -7,46 +7,46 @@ void PacketSelectionSubservice::addReportTypesToAppProcessConfiguration(Message&
 		return;
 	}
 
-	const auto packetStoreID = request.readFixedString<ECSSPacketStoreIdSize>();
-	if (not mainService.packetStoreExists(packetStoreID)) {
+	const auto RequestedPacketStoreID = request.readFixedString<ECSSPacketStoreIdSize>();
+	if (not mainService.packetStoreExists(RequestedPacketStoreID)) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
 		return;
 	}
-	auto& configuration = packetStoreAppProcessConfig[packetStoreID];
+	auto& configuration = packetStoreAppProcessConfig[RequestedPacketStoreID];
 
-	const uint8_t numOfApplications = request.readUint8();
+	const uint8_t NumOfApplications = request.readUint8();
 
-	for (uint8_t app = 0; app < numOfApplications; app++) {
-		const ApplicationProcessId applicationID = request.read<ApplicationProcessId>();
-		const uint8_t numOfServices = request.readUint8();
+	for (uint8_t app = 0; app < NumOfApplications; app++) {
+		const ApplicationProcessId RequestedApplicationID = request.read<ApplicationProcessId>();
+		const uint8_t NumOfServices = request.readUint8();
 
-		if (not configuration.checkApplicationOfAppProcessConfigValid(request, applicationID, numOfServices,
+		if (not configuration.checkApplicationOfAppProcessConfigValid(request, RequestedApplicationID, NumOfServices,
 		controlledApplications)) {
 			continue;
 		}
 
-		if (numOfServices == 0) {
-			configuration.addAllReportsOfApplication(applicationID);
+		if (NumOfServices == 0) {
+			configuration.addAllReportsOfApplication(RequestedApplicationID);
 			continue;
 		}
 
-		for (uint8_t service = 0; service < numOfServices; service++) {
-			const ServiceTypeNum serviceType = request.read<ServiceTypeNum>();
-			const uint8_t numOfMessages = request.readUint8();
+		for (uint8_t service = 0; service < NumOfServices; service++) {
+			const ServiceTypeNum RequestedServiceType = request.read<ServiceTypeNum>();
+			const uint8_t NumOfMessages = request.readUint8();
 
-			if (not configuration.checkServiceCanBeAdded(request, applicationID, numOfMessages, serviceType)) {
+			if (not configuration.checkServiceCanBeAdded(request, RequestedApplicationID, NumOfMessages, RequestedServiceType)) {
 				continue;
 			}
 
-			if (numOfMessages == 0) {
-				configuration.addAllReportsOfService(applicationID, serviceType);
+			if (NumOfMessages == 0) {
+				configuration.addAllReportsOfService(RequestedApplicationID, RequestedServiceType);
 				continue;
 			}
 
-			for (uint8_t message = 0; message < numOfMessages; message++) {
-				const MessageTypeNum messageType = request.read<MessageTypeNum>();
+			for (uint8_t message = 0; message < NumOfMessages; message++) {
+				const MessageTypeNum RequestedMessageType = request.read<MessageTypeNum>();
 
-				configuration.checkAndAddReport(request, applicationID, serviceType, messageType);
+				configuration.checkAndAddReport(request, RequestedApplicationID, RequestedServiceType, RequestedMessageType);
 			}
 		}
 	}
@@ -56,49 +56,49 @@ void PacketSelectionSubservice::deleteReportTypesFromAppProcessConfiguration(Mes
 	if (!request.assertTC(StorageAndRetrievalService::ServiceType, StorageAndRetrievalService::MessageType::DeleteReportTypesFromAppProcessConfiguration)) {
 		return;
 	}
-	const auto packetStoreID = request.readFixedString<ECSSPacketStoreIdSize>();
-	if (not mainService.packetStoreExists(packetStoreID)) {
+	const auto RequestedPacketStoreID = request.readFixedString<ECSSPacketStoreIdSize>();
+	if (not mainService.packetStoreExists(RequestedPacketStoreID)) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
 		return;
 	}
-	auto& configuration = packetStoreAppProcessConfig[packetStoreID];
+	auto& configuration = packetStoreAppProcessConfig[RequestedPacketStoreID];
 
-	const uint8_t numOfApplications = request.readUint8();
-	if (numOfApplications == 0U) {
+	const uint8_t NumOfApplications = request.readUint8();
+	if (NumOfApplications == 0U) {
 		configuration.definitions.clear();
 		return;
 	}
 
-	for (uint8_t app = 0; app < numOfApplications; app++) {
-		const ApplicationProcessId applicationID = request.read<ApplicationProcessId>();
-		const uint8_t numOfServices = request.readUint8();
+	for (uint8_t app = 0; app < NumOfApplications; app++) {
+		const ApplicationProcessId RequestedApplicationID = request.read<ApplicationProcessId>();
+		const uint8_t NumOfServices = request.readUint8();
 
-		if (numOfServices == 0) {
-			configuration.deleteApplicationProcess(request, applicationID);
+		if (NumOfServices == 0) {
+			configuration.deleteApplicationProcess(request, RequestedApplicationID);
 			continue;
 		}
 
-		if (not configuration.checkApplicationInConfiguration(request, applicationID, numOfServices)) {
+		if (not configuration.checkApplicationInConfiguration(request, RequestedApplicationID, NumOfServices)) {
 			continue;
 		}
 
-		for (uint8_t service = 0; service < numOfServices; service++) {
-			const ServiceTypeNum serviceType = request.read<ServiceTypeNum>();
-			const uint8_t numOfMessages = request.readUint8();
+		for (uint8_t service = 0; service < NumOfServices; service++) {
+			const ServiceTypeNum RequestedServiceType = request.read<ServiceTypeNum>();
+			const uint8_t NumOfMessages = request.readUint8();
 
-			if (numOfMessages == 0) {
-				configuration.deleteServiceType(request, applicationID, serviceType);
+			if (NumOfMessages == 0) {
+				configuration.deleteServiceType(request, RequestedApplicationID, RequestedServiceType);
 				continue;
 			}
 
-			if (not configuration.checkServiceTypeInConfiguration(request, applicationID, serviceType, numOfMessages)) {
+			if (not configuration.checkServiceTypeInConfiguration(request, RequestedApplicationID, RequestedServiceType, NumOfMessages)) {
 				continue;
 			}
 
-			for (uint8_t message = 0; message < numOfMessages; message++) {
-				const MessageTypeNum messageType = request.read<MessageTypeNum>();
+			for (uint8_t message = 0; message < NumOfMessages; message++) {
+				const MessageTypeNum RequestedMessageType = request.read<MessageTypeNum>();
 
-				configuration.deleteReportType(request, applicationID, serviceType, messageType);
+				configuration.deleteReportType(request, RequestedApplicationID, RequestedServiceType, RequestedMessageType);
 			}
 		}
 	}
@@ -108,13 +108,13 @@ void PacketSelectionSubservice::reportApplicationProcess(Message& request) {
 	if (not request.assertTC(StorageAndRetrievalService::ServiceType, StorageAndRetrievalService::MessageType::ReportApplicationProcess)) {
 		return;
 	}
-	const auto packetStoreID = request.readFixedString<ECSSPacketStoreIdSize>();
-	if (not mainService.packetStoreExists(packetStoreID)) {
+	const auto RequestedPacketStoreID = request.readFixedString<ECSSPacketStoreIdSize>();
+	if (not mainService.packetStoreExists(RequestedPacketStoreID)) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
 		return;
 	}
 	Message report = createTM(StorageAndRetrievalService::MessageType::ApplicationProcessReport);
-	report.appendFixedString(packetStoreID);
-	packetStoreAppProcessConfig[packetStoreID].appendContentToReport(report);
+	report.appendFixedString(RequestedPacketStoreID);
+	packetStoreAppProcessConfig[RequestedPacketStoreID].appendContentToReport(report);
 	handleMessage(report);
 }

@@ -45,10 +45,12 @@ public:
 	PacketSelectionSubservice packetSelection{*this};
 
 private:
+	using PacketStoreMap = etl::flat_map<PacketStoreId, PacketStore, ECSSMaxPacketStores>;
+
 	/**
 	 * All packet stores, held by the Storage and Retrieval Service. Each packet store has its ID as key.
 	 */
-	etl::flat_map<PacketStoreId, PacketStore, ECSSMaxPacketStores> packetStores;
+	PacketStoreMap packetStores;
 
 	/**
 	 * Appends a telemetry packet to the packet store, respecting the packet store type: when a circular packet
@@ -201,10 +203,12 @@ private:
 	void initializeStorageAndRetrievalServiceStructures();
 
 	/**
-	 * Deletes a packet store for TC[15,21]. Reports an error and keeps the packet store if it doesn't exist, its storage
-	 * is enabled or it has a retrieval in progress.
+	 * Deletes a packet store for TC[15,21]. Reports an error and keeps the packet store if its storage is enabled or it
+	 * has a retrieval in progress.
+	 *
+	 * @return The entry after \p packetStoreEntry.
 	 */
-	void deletePacketStore(const Message& request, const PacketStoreId& idToDelete);
+	PacketStoreMap::iterator deletePacketStore(const Message& request, const PacketStoreMap::iterator& packetStoreEntry);
 
 	/**
 	 * Calls deletePacketStore for every packet store, for a TC[15,21] without packet store IDs.
@@ -283,7 +287,8 @@ public:
 	/**
 	 * Given a request that contains a number N, followed by N packet store IDs, this method calls function on every
 	 * packet store. Implemented to reduce duplication. If N = 0, then function is applied to all packet stores.
-	 * Incorrect packet store IDs are ignored and generate an error.
+	 * Incorrect packet store IDs are ignored and generate an error. If \p function isn't valid, it returns without
+	 * reading the request.
 
 	 * @param function the job to be done after the error checking. The etl::delegate doesn't own the callable it refers
 	 * to.

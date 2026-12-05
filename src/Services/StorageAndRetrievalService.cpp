@@ -1,7 +1,5 @@
-#include <algorithm>
 #include <iterator>
 #include "Services/StorageAndRetrievalService.hpp"
-#include "etl/vector.h"
 
 PacketStoreId StorageAndRetrievalService::readPacketStoreId(Message& message) {
 	return message.readFixedString<ECSSPacketStoreIdSize>();
@@ -260,6 +258,10 @@ bool StorageAndRetrievalService::packetStoreExists(const PacketStoreId& packetSt
 
 void StorageAndRetrievalService::executeOnPacketStores(Message& request,
                                                        const etl::delegate<void(PacketStore&)>& function) {
+	if (not function.is_valid()) {
+		return;
+	}
+
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
 	if (numOfPacketStores == 0) {
 		for (auto& packetStore: packetStores) {
@@ -588,44 +590,42 @@ void StorageAndRetrievalService::deletePacketStores(Message& request) {
 	}
 
 	for (NumOfPacketStores i = 0; i < numOfPacketStores; i++) {
-		deletePacketStore(request, readPacketStoreId(request));
+		const auto PacketStoreEntry = packetStores.find(readPacketStoreId(request));
+		if (PacketStoreEntry == packetStores.end()) {
+			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
+			continue;
+		}
+		deletePacketStore(request, PacketStoreEntry);
 	}
 }
 
 void StorageAndRetrievalService::deleteAllPacketStores(const Message& request) {
-	etl::vector<PacketStoreId, ECSSMaxPacketStores> packetStoresToDelete;
-	std::transform(packetStores.begin(), packetStores.end(), std::back_inserter(packetStoresToDelete),
-	               [](const auto& packetStore) { return packetStore.first; });
-	for (const auto& idToDelete: packetStoresToDelete) {
-		deletePacketStore(request, idToDelete);
+	for (auto packetStoreEntry = packetStores.begin(); packetStoreEntry != packetStores.end();) {
+		packetStoreEntry = deletePacketStore(request, packetStoreEntry);
 	}
 }
 
-void StorageAndRetrievalService::deletePacketStore(const Message& request, const PacketStoreId& idToDelete) {
-	const auto packetStoreEntry = packetStores.find(idToDelete);
-	if (packetStoreEntry == packetStores.end()) {
-		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
-		return;
-	}
+StorageAndRetrievalService::PacketStoreMap::iterator StorageAndRetrievalService::deletePacketStore(const Message& request,
+                                                                                                   const PacketStoreMap::iterator& packetStoreEntry) {
 	const auto& packetStore = packetStoreEntry->second;
 
 	if (packetStore.storageEnabled) {
 		ErrorHandler::reportError(
 		    request, ErrorHandler::ExecutionStartErrorType::DeletionOfPacketStoreWithStorageStatusEnabled);
-		return;
+		return std::next(packetStoreEntry);
 	}
 	if (packetStore.byTimeRangeRetrievalStatus) {
 		ErrorHandler::reportError(request,
 		                          ErrorHandler::ExecutionStartErrorType::DeletionOfPacketWithByTimeRangeRetrieval);
-		return;
+		return std::next(packetStoreEntry);
 	}
 	if (packetStore.openRetrievalStatus == PacketStore::InProgress) {
 		ErrorHandler::reportError(
 		    request, ErrorHandler::ExecutionStartErrorType::DeletionOfPacketWithOpenRetrievalInProgress);
-		return;
+		return std::next(packetStoreEntry);
 	}
-	packetStores.erase(packetStoreEntry);
-	packetSelection.packetStoreAppProcessConfig.erase(idToDelete);
+	packetSelection.packetStoreAppProcessConfig.erase(packetStoreEntry->first);
+	return packetStores.erase(packetStoreEntry);
 }
 
 void StorageAndRetrievalService::packetStoreConfigurationReport(const Message& request) {
