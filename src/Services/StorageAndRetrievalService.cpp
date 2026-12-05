@@ -577,12 +577,12 @@ void StorageAndRetrievalService::deletePacketStores(Message& request) {
 	}
 
 	for (NumOfPacketStores i = 0; i < numOfPacketStores; i++) {
-		const auto packetStoreEntry = packetStores.find(readPacketStoreId(request));
-		if (packetStoreEntry == packetStores.end()) {
+		const auto PacketStoreEntry = packetStores.find(readPacketStoreId(request));
+		if (PacketStoreEntry == packetStores.end()) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
 			continue;
 		}
-		deletePacketStore(request, packetStoreEntry);
+		deletePacketStore(request, PacketStoreEntry);
 	}
 }
 

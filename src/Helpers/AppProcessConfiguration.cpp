@@ -11,22 +11,22 @@ void ApplicationProcessConfiguration::addAllReportsOfApplication(ApplicationProc
 }
 
 void ApplicationProcessConfiguration::addAllReportsOfService(ApplicationProcessId applicationID, ServiceTypeNum serviceType) {
-	const auto reportTypes = AllReportTypes::findReportTypes(serviceType);
-	if (reportTypes.empty()) {
+	const auto KnownReportTypes = AllReportTypes::findReportTypes(serviceType);
+	if (KnownReportTypes.empty()) {
 		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
 		return;
 	}
-	definitions[AppServiceKey{applicationID, serviceType}].assign(reportTypes.begin(), reportTypes.end());
+	definitions[AppServiceKey{applicationID, serviceType}].assign(KnownReportTypes.begin(), KnownReportTypes.end());
 }
 
 void ApplicationProcessConfiguration::checkAndAddReport(const Message& request, ApplicationProcessId applicationID,
     ServiceTypeNum serviceType, MessageTypeNum messageType) {
-	const auto reportTypes = AllReportTypes::findReportTypes(serviceType);
-	if (reportTypes.empty()) {
+	const auto KnownReportTypes = AllReportTypes::findReportTypes(serviceType);
+	if (KnownReportTypes.empty()) {
 		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
 		return;
 	}
-	if (countReportsOfService(applicationID, serviceType) >= reportTypes.size()) {
+	if (countReportsOfService(applicationID, serviceType) >= KnownReportTypes.size()) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MaxReportTypesReached);
 		return;
 	}
@@ -47,11 +47,11 @@ uint8_t ApplicationProcessConfiguration::countServicesOfApplication(ApplicationP
 }
 
 uint8_t ApplicationProcessConfiguration::countReportsOfService(ApplicationProcessId applicationID, ServiceTypeNum serviceType) const {
-	const auto definition = definitions.find(AppServiceKey{applicationID, serviceType});
-	if (definition == definitions.end()) {
+	const auto Definition = definitions.find(AppServiceKey{applicationID, serviceType});
+	if (Definition == definitions.end()) {
 		return 0;
 	}
-	return definition->second.size();
+	return Definition->second.size();
 }
 
 bool ApplicationProcessConfiguration::checkApplicationOfAppProcessConfigValid(Message& request, ApplicationProcessId applicationID,
@@ -98,13 +98,13 @@ bool ApplicationProcessConfiguration::checkServiceTypeInConfiguration(Message& r
 }
 
 void ApplicationProcessConfiguration::deleteApplicationProcess(const Message& request, ApplicationProcessId applicationID) {
-	const auto firstDefinition = definitions.lower_bound(AppServiceKey{applicationID, std::numeric_limits<ServiceTypeNum>::min()});
-	const auto afterLastDefinition = definitions.upper_bound(AppServiceKey{applicationID, std::numeric_limits<ServiceTypeNum>::max()});
-	if (firstDefinition == afterLastDefinition) {
+	const auto FirstDefinition = definitions.lower_bound(AppServiceKey{applicationID, std::numeric_limits<ServiceTypeNum>::min()});
+	const auto AfterLastDefinition = definitions.upper_bound(AppServiceKey{applicationID, std::numeric_limits<ServiceTypeNum>::max()});
+	if (FirstDefinition == AfterLastDefinition) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistentApplicationProcess);
 		return;
 	}
-	definitions.erase(firstDefinition, afterLastDefinition);
+	definitions.erase(FirstDefinition, AfterLastDefinition);
 }
 
 void ApplicationProcessConfiguration::deleteServiceType(const Message& request, ApplicationProcessId applicationID,
@@ -116,18 +116,18 @@ void ApplicationProcessConfiguration::deleteServiceType(const Message& request, 
 
 void ApplicationProcessConfiguration::deleteReportType(const Message& request, ApplicationProcessId applicationID,
     ServiceTypeNum serviceType, MessageTypeNum messageType) {
-	const auto definition = definitions.find(AppServiceKey{applicationID, serviceType});
-	if (definition == definitions.end()) {
+	const auto Definition = definitions.find(AppServiceKey{applicationID, serviceType});
+	if (Definition == definitions.end()) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistentReportTypeDefinition);
 		return;
 	}
-	auto& reportTypes = definition->second;
+	auto& reportTypes = Definition->second;
 	if (etl::erase(reportTypes, messageType) == 0) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistentReportTypeDefinition);
 		return;
 	}
 	if (reportTypes.empty()) {
-		definitions.erase(definition);
+		definitions.erase(Definition);
 	}
 }
 
@@ -143,11 +143,11 @@ bool ApplicationProcessConfiguration::isServiceAdded(ApplicationProcessId applic
 
 bool ApplicationProcessConfiguration::isReportTypeAdded(ApplicationProcessId applicationID, ServiceTypeNum serviceType,
     MessageTypeNum messageType) const {
-	const auto definition = definitions.find(AppServiceKey{applicationID, serviceType});
-	if (definition == definitions.end()) {
+	const auto Definition = definitions.find(AppServiceKey{applicationID, serviceType});
+	if (Definition == definitions.end()) {
 		return false;
 	}
-	return etl::find(definition->second.begin(), definition->second.end(), messageType) != definition->second.end();
+	return etl::find(Definition->second.begin(), Definition->second.end(), messageType) != Definition->second.end();
 }
 
 void ApplicationProcessConfiguration::appendContentToReport(Message& report) const {
@@ -163,11 +163,11 @@ void ApplicationProcessConfiguration::appendContentToReport(Message& report) con
 
 	previousAppID = std::numeric_limits<ApplicationProcessId>::max();
 	for (const auto& [appServiceKey, reportTypes]: definitions) {
-		const ApplicationProcessId applicationID = appServiceKey.first;
-		if (applicationID != previousAppID) {
-			previousAppID = applicationID;
-			report.append<ApplicationProcessId>(applicationID);
-			report.appendUint8(countServicesOfApplication(applicationID));
+		const ApplicationProcessId CurrentAppID = appServiceKey.first;
+		if (CurrentAppID != previousAppID) {
+			previousAppID = CurrentAppID;
+			report.append<ApplicationProcessId>(CurrentAppID);
+			report.appendUint8(countServicesOfApplication(CurrentAppID));
 		}
 
 		report.append<ServiceTypeNum>(appServiceKey.second);
@@ -181,8 +181,8 @@ void ApplicationProcessConfiguration::appendContentToReport(Message& report) con
 void ApplicationProcessConfiguration::rejectReportTypes(Message& request, uint8_t numOfMessages,
     ErrorHandler::ExecutionStartErrorType errorType) {
 	request.skipBytes(numOfMessages * sizeof(MessageTypeNum));
-	const uint8_t numOfInstructions = etl::max<uint8_t>(numOfMessages, 1);
-	for (uint8_t currentInstructionNumber = 0; currentInstructionNumber < numOfInstructions; currentInstructionNumber++) {
+	const uint8_t NumOfInstructions = etl::max<uint8_t>(numOfMessages, 1);
+	for (uint8_t currentInstructionNumber = 0; currentInstructionNumber < NumOfInstructions; currentInstructionNumber++) {
 		ErrorHandler::reportError(request, errorType);
 	}
 }
@@ -195,7 +195,7 @@ void ApplicationProcessConfiguration::rejectServiceBlocks(Message& request, uint
 	}
 	for (uint8_t currentServiceNumber = 0; currentServiceNumber < numOfServices; currentServiceNumber++) {
 		request.skipBytes(sizeof(ServiceTypeNum));
-		const uint8_t numOfMessages = request.readUint8();
-		rejectReportTypes(request, numOfMessages, errorType);
+		const uint8_t NumOfMessages = request.readUint8();
+		rejectReportTypes(request, NumOfMessages, errorType);
 	}
 }

@@ -648,10 +648,10 @@ TEST_CASE("Disabling the storage of packet stores") {
 }
 
 TEST_CASE("Executing on packet stores through an invalid delegate") {
-	constexpr NumOfPacketStores allPacketStores = 0;
+	constexpr NumOfPacketStores AllPacketStores = 0;
 	Message request(StorageAndRetrievalService::ServiceType,
 	                StorageAndRetrievalService::MessageType::EnableStorageInPacketStores, Message::TC, ApplicationId);
-	request.appendUint16(allPacketStores);
+	request.appendUint16(AllPacketStores);
 
 	storageAndRetrieval.executeOnPacketStores(request, etl::delegate<void(PacketStore&)>());
 

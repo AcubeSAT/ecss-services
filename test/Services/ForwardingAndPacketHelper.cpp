@@ -14,10 +14,10 @@ namespace ForwardingAndPacketHelper {
 	 * Appends N3 and the report types that the requests use for the service type at \p serviceIndex.
 	 */
 	void appendReportTypesOfService(Message& request, uint8_t serviceIndex) {
-		const auto messages = messagesOfService(serviceIndex);
-		request.appendUint8(messages.size());
+		const auto Messages = messagesOfService(serviceIndex);
+		request.appendUint8(Messages.size());
 
-		for (auto messageType: messages) {
+		for (auto messageType: Messages) {
 			request.append<MessageTypeNum>(messageType);
 		}
 	}
@@ -37,7 +37,7 @@ namespace ForwardingAndPacketHelper {
 	}
 
 	void duplicateReportTypes(Message& request) {
-		constexpr uint8_t copiesOfReportType = 2;
+		constexpr uint8_t CopiesOfReportType = 2;
 
 		request.appendUint8(std::size(applications));
 
@@ -47,9 +47,9 @@ namespace ForwardingAndPacketHelper {
 
 			for (auto serviceType: services) {
 				request.append<ServiceTypeNum>(serviceType);
-				request.appendUint8(copiesOfReportType);
+				request.appendUint8(CopiesOfReportType);
 
-				for (uint8_t copy = 0; copy < copiesOfReportType; copy++) {
+				for (uint8_t copy = 0; copy < CopiesOfReportType; copy++) {
 					request.append<MessageTypeNum>(messages1[0]);
 				}
 			}
@@ -61,12 +61,12 @@ namespace ForwardingAndPacketHelper {
 
 		for (uint8_t appIndex = 0; appIndex < std::size(validInvalidApplications); appIndex++) {
 			request.append<ApplicationProcessId>(validInvalidApplications[appIndex]);
-			const bool isFirstApplication = (appIndex == 0);
-			const uint8_t numOfServicesPerApp = (isFirstApplication ? std::size(redundantServices) : std::size(services));
-			const ServiceTypeNum* servicesToPick = (isFirstApplication ? redundantServices : services);
-			request.appendUint8(numOfServicesPerApp);
+			const bool IsFirstApplication = (appIndex == 0);
+			const uint8_t NumOfServicesPerApp = (IsFirstApplication ? std::size(redundantServices) : std::size(services));
+			const ServiceTypeNum* servicesToPick = (IsFirstApplication ? redundantServices : services);
+			request.appendUint8(NumOfServicesPerApp);
 
-			for (uint8_t serviceIndex = 0; serviceIndex < numOfServicesPerApp; serviceIndex++) {
+			for (uint8_t serviceIndex = 0; serviceIndex < NumOfServicesPerApp; serviceIndex++) {
 				request.append<ServiceTypeNum>(servicesToPick[serviceIndex]);
 				appendReportTypesOfService(request, serviceIndex);
 			}
@@ -92,12 +92,12 @@ namespace ForwardingAndPacketHelper {
 
 		for (uint8_t appIndex = 0; appIndex < std::size(validInvalidApplications); appIndex++) {
 			request.append<ApplicationProcessId>(validInvalidApplications[appIndex]);
-			const bool isFirstApplication = (appIndex == 0);
-			const uint8_t numOfServicesPerApp = (isFirstApplication ? std::size(redundantServices) : std::size(services));
-			const ServiceTypeNum* servicesToPick = (isFirstApplication ? redundantServices : services);
-			request.appendUint8(numOfServicesPerApp);
+			const bool IsFirstApplication = (appIndex == 0);
+			const uint8_t NumOfServicesPerApp = (IsFirstApplication ? std::size(redundantServices) : std::size(services));
+			const ServiceTypeNum* servicesToPick = (IsFirstApplication ? redundantServices : services);
+			request.appendUint8(NumOfServicesPerApp);
 
-			for (uint8_t serviceIndex = 0; serviceIndex < numOfServicesPerApp; serviceIndex++) {
+			for (uint8_t serviceIndex = 0; serviceIndex < NumOfServicesPerApp; serviceIndex++) {
 				request.append<ServiceTypeNum>(servicesToPick[serviceIndex]);
 				if (appIndex < ApplicationsAskingForAll) {
 					request.appendUint8(AllMessageTypes);
