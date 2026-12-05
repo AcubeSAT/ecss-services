@@ -70,7 +70,7 @@ static void appendRequestID(Message& message, const Message& request) {
  */
 static Message readRequest(Message& report) {
 	const uint8_t* const request = report.data.data() + report.readPosition;
-	const uint32_t requestSize = MessageParser::packetSize(request);
+	const uint32_t requestSize = MessageParser::readPacketSize(request);
 	report.skipBytes(requestSize);
 	return MessageParser::parse(request, requestSize);
 }

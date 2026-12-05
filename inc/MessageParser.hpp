@@ -43,12 +43,12 @@ public:
 	static void execute(Message& message);
 
 	/**
-	 * Finds the size of a CCSDS packet from the packet data length field of its primary header
+	 * Reads the size of a CCSDS packet from the packet data length field of its primary header
 	 *
 	 * @param data The packet, of at least @ref CCSDSPrimaryHeaderSize bytes
 	 * @return The size of the packet, including its primary header
 	 */
-	static uint32_t packetSize(const uint8_t* data);
+	static uint32_t readPacketSize(const uint8_t* data);
 
 	/**
 	 * Parse a message that contains the CCSDS and ECSS packet headers, as well as the data

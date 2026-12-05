@@ -6,6 +6,7 @@
 #include "MessageParser.hpp"
 #include "Service.hpp"
 #include "etl/list.h"
+#include "etl/optional.h"
 #include "etl/reference_flat_multiset.h"
 
 // Include platform specific files
@@ -123,16 +124,11 @@ private:
 	/**
 	 * Finds the size of the request of the TC[11,4] instruction at the read position of @p request, from the packet
 	 * data length field of the request's primary header.
-	 * It reports an @ref ErrorHandler::MessageTooShort error when it returns 0.
+	 * It reports an @ref ErrorHandler::MessageTooShort error if the instruction runs past the end of @p request.
 	 *
-	 * @return The size of the request, or 0 if the instruction runs past the end of @p request
+	 * @return The size of the request, if @p request contains the whole instruction
 	 */
-	static uint16_t instructionRequestSize(const Message& request);
-
-	/**
-	 * Checks whether the TC[11,4] instruction with the given release time and request size can add an activity.
-	 */
-	bool canInsertActivity(const Message& request, const Time::DefaultCUC& releaseTime, uint16_t requestSize) const;
+	static etl::optional<uint16_t> findRequestSize(const Message& request);
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 11;

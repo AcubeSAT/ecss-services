@@ -414,13 +414,13 @@ TEST_CASE("Packet size from the primary header", "[MessageParser]") {
 		const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 		const String<CCSDSMaxMessageSize> packet = MessageParser::compose(request);
 
-		CHECK(MessageParser::packetSize(reinterpret_cast<const uint8_t*>(packet.data())) == packet.size());
+		CHECK(MessageParser::readPacketSize(reinterpret_cast<const uint8_t*>(packet.data())) == packet.size());
 	}
 
 	SECTION("Largest packet data length") {
 		constexpr uint32_t largestPacketDataFieldSize = std::numeric_limits<uint16_t>::max() + 1;
 		const std::vector<uint8_t> packet = createPacket(Message::TC, largestPacketDataFieldSize);
 
-		CHECK(MessageParser::packetSize(packet.data()) == packet.size());
+		CHECK(MessageParser::readPacketSize(packet.data()) == packet.size());
 	}
 }
