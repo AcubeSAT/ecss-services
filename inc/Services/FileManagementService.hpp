@@ -129,14 +129,15 @@ public:
 	/**
 	 * TC[23,12] Summary-report the content of a repository/directory.
 	 * Only reports direct children.
-	 * A repository with more objects than one TM[23,13] report or Filesystem::MaxDirectoryNotifications can hold is rejected,
-	 * as ECSS 5.4.11.3.2b does for responses longer than a packet.
+	 * A repository with more objects than Filesystem::MaxDirectoryNotifications, or more than one TM[23,13] of
+	 * ECSSMaxMessageSize holds, is rejected. ECSS 5.4.11.3.2b rejects only responses longer than the largest CCSDS
+	 * packet.
 	 */
 	void reportSummaryDirectory(Message& message);
 
 	/**
 	 * TM[23,13] Create a report with the content of a repository/directory.
-	 * @param repositoryPath The repository path of the originating TC[23,12] request.
+	 * @param repositoryPath The repository path of the TC[23,12] request, without leading or trailing slashes.
 	 * @param summary The objects that the filesystem found in the repository.
 	 */
 	void summaryDirectoryReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary);

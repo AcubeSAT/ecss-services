@@ -108,7 +108,6 @@ namespace Filesystem {
 	 */
 	enum class ReportDirectorySummaryError : uint8_t {
 		DirectoryDoesNotExist = 0,
-		PathLeadsToFile = 1,
 		UnknownError = 255
 	};
 
@@ -157,9 +156,9 @@ namespace Filesystem {
 	etl::optional<DirectoryDeletionError> deleteDirectory(const Path& path);
 
 	/**
-	 * Generates a directory content summary containing the directory path, and for each object
-	 * found, the object name, and type (file, directory).
-	 * @param path A String representing the path on the filesystem
+	 * Lists the objects directly in a directory, with the name and the type (file or directory) of each, using platform
+	 * specific filesystem functions. The "." and ".." entries aren't objects of the directory.
+	 * @param path A String representing the path of the directory on the filesystem
 	 * @param summary Receives the objects of the directory
 	 * @return Optionally, a directory summary error. If no errors occur, returns etl::nullopt
 	 */

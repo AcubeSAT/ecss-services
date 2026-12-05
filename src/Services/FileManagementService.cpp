@@ -325,10 +325,6 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 				error = ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist;
 				break;
 			}
-			case Filesystem::ReportDirectorySummaryError::PathLeadsToFile: {
-				error = ErrorHandler::ExecutionCompletionErrorType::AttemptedContentSummaryReportOnFile;
-				break;
-			}
 			default: {
 				error = ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError;
 				break;

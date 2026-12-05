@@ -162,32 +162,21 @@ namespace Filesystem {
 	}
 
 	etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary) {
-		etl::optional<NodeType> nodeType = getNodeType(path);
-		if (not nodeType) {
+		if (not getNodeType(path)) {
 			return ReportDirectorySummaryError::DirectoryDoesNotExist;
 		}
 
-		if (nodeType.value() == NodeType::File) {
-			return ReportDirectorySummaryError::PathLeadsToFile;
-		}
-
-		const fs::path dir(path.c_str());
-
 		try {
-			for (const auto& entry : fs::directory_iterator(dir)) {
-				DirectoryContentSummaryNotification notification {
-					NodeType::File,
-					entry.path().filename().string().data()
-				};
-				if (fs::is_directory(entry.status())) {
-					notification.nodeType = NodeType::Directory;
-				}
-
+			for (const auto& entry : fs::directory_iterator(path.data())) {
 				if (summary.notifications.full()) {
 					summary.isTruncated = true;
 					break;
 				}
-				summary.notifications.push_back(notification);
+				const std::string objectName = entry.path().filename().string();
+				if (objectName.size() > ObjectPathSize) {
+					return ReportDirectorySummaryError::UnknownError;
+				}
+				summary.notifications.push_back({(entry.is_directory() ? NodeType::Directory : NodeType::File), objectName.c_str()});
 			}
 		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
 			return ReportDirectorySummaryError::UnknownError;
