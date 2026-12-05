@@ -1003,6 +1003,15 @@ TEST_CASE("Deleting a packet store deletes its application process storage-contr
 		MessageParser::execute(request);
 	};
 
+	auto deleteAllPacketStores = []() {
+		constexpr NumOfPacketStores allPacketStores = 0;
+		Message request(StorageAndRetrievalService::ServiceType,
+		                StorageAndRetrievalService::MessageType::DeletePacketStores,
+		                Message::TC, ApplicationId);
+		request.appendUint16(allPacketStores);
+		MessageParser::execute(request);
+	};
+
 	auto& configurations = packetSelection.packetStoreAppProcessConfig;
 
 	SECTION("A recreated packet store starts with an empty configuration") {
@@ -1023,21 +1032,40 @@ TEST_CASE("Deleting a packet store deletes its application process storage-contr
 
 	SECTION("Deleting all packet stores (N = 0)") {
 		constexpr uint8_t packetStoreSuffixes[] = {'1', '2'};
-		constexpr NumOfPacketStores allPacketStores = 0;
 		for (auto suffix: packetStoreSuffixes) {
 			addReportTypes(addPacketStoreToPacketSelection(suffix));
 		}
 		REQUIRE(configurations.size() == std::size(packetStoreSuffixes));
 
-		Message request(StorageAndRetrievalService::ServiceType,
-		                StorageAndRetrievalService::MessageType::DeletePacketStores,
-		                Message::TC, ApplicationId);
-		request.appendUint16(allPacketStores);
-		MessageParser::execute(request);
+		deleteAllPacketStores();
 
 		CHECK(storageAndRetrieval1.currentNumberOfPacketStores() == 0);
 		CHECK(configurations.empty());
 		CHECK(ServiceTests::count() == 0);
+
+		resetPacketSelection();
+	}
+
+	SECTION("Deleting all packet stores (N = 0) keeps a packet store with its storage enabled") {
+		constexpr uint8_t deletedPacketStoreSuffixes[] = {'1', '3'};
+		constexpr uint8_t keptPacketStoreSuffix = '2';
+		constexpr size_t keptPacketStores = 1;
+		for (auto suffix: deletedPacketStoreSuffixes) {
+			addReportTypes(addPacketStoreToPacketSelection(suffix));
+		}
+		auto keptPacketStoreID = addPacketStoreToPacketSelection(keptPacketStoreSuffix);
+		addReportTypes(keptPacketStoreID);
+		storageAndRetrieval1.getPacketStore(keptPacketStoreID).storageStatus = true;
+		REQUIRE(configurations.size() == std::size(deletedPacketStoreSuffixes) + keptPacketStores);
+
+		deleteAllPacketStores();
+
+		CHECK(ServiceTests::count() == keptPacketStores);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::DeletionOfPacketStoreWithStorageStatusEnabled) == keptPacketStores);
+		CHECK(storageAndRetrieval1.currentNumberOfPacketStores() == keptPacketStores);
+		CHECK(storageAndRetrieval1.packetStoreExists(keptPacketStoreID));
+		CHECK(configurations.size() == keptPacketStores);
+		CHECK(configurations.contains(keptPacketStoreID));
 
 		resetPacketSelection();
 	}

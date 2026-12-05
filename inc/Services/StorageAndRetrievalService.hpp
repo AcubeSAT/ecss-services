@@ -46,11 +46,12 @@ public:
 
 private:
 	typedef String<ECSSPacketStoreIdSize> packetStoreId;
+	using PacketStoreMap = etl::flat_map<packetStoreId, PacketStore, ECSSMaxPacketStores>;
 
 	/**
 	 * All packet stores, held by the Storage and Retrieval Service. Each packet store has its ID as key.
 	 */
-	etl::flat_map<packetStoreId, PacketStore, ECSSMaxPacketStores> packetStores;
+	PacketStoreMap packetStores;
 
 	/**
 	 * Helper function that reads the packet store ID string from a TM[15] message
@@ -191,10 +192,12 @@ private:
 	void createContentSummary(Message& report, const String<ECSSPacketStoreIdSize>& packetStoreId);
 
 	/**
-	 * Deletes a packet store for TC[15,21]. Reports an error and keeps the packet store if it doesn't exist, its storage
-	 * is enabled or it has a retrieval in progress.
+	 * Deletes a packet store for TC[15,21]. Reports an error and keeps the packet store if its storage is enabled or it
+	 * has a retrieval in progress.
+	 *
+	 * @return The entry after \p packetStoreEntry.
 	 */
-	void deletePacketStore(const Message& request, const String<ECSSPacketStoreIdSize>& idToDelete);
+	PacketStoreMap::iterator deletePacketStore(const Message& request, const PacketStoreMap::iterator& packetStoreEntry);
 
 	/**
 	 * Calls deletePacketStore for every packet store, for a TC[15,21] without packet store IDs.
