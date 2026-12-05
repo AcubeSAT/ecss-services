@@ -136,7 +136,7 @@ public:
  		 */
 		InvalidCRC = 23,
 		/**
-		 * A bounded packet store is full, so it discards new packets (ST[15])
+		 * A full bounded packet store discarded a new packet (ST[15])
 		 */
 		PacketStoreFull = 24,
 
@@ -144,6 +144,10 @@ public:
 		 * Attempt to insert an element whose key is already in a map
 		 */
 		DuplicateMapKey = 25,
+		/**
+		 * PMON Check transition cannot be stored because the internal buffer is full
+		 */
+		PMONCheckTransitionsFull = 26,
 	};
 
 	/**
@@ -457,6 +461,18 @@ public:
 		 */
 		TimeBasedScheduleReportIsFull = 66,
 		/**
+		 * Attempt to enable or disable the report generation of an unknown event definition (ST[05])
+		 */
+		UnknownEventDefinition = 67,
+		/**
+		 * Search file pattern is empty or contains illegal characters
+		 */
+		InvalidSearchPattern = 68,
+		/**
+		 * The files or directories that a request reports don't fit in one report (ST[23])
+		 */
+		ObjectsDoNotFitInReport = 69,
+		/**
 		 * By-time-range retrieval time window lies entirely in the past and the packet store contains no packet
 		 * with a time stamp inside it (ECSS-E-ST-70-41C 6.15.3.5.2d)
 		 */
@@ -529,6 +545,10 @@ public:
 		 * A lock/unlock file command was requested on a directory
 		 */
 		AttemptedAccessModificationOnDirectory = 11,
+		/**
+		 * A rename directory command was requested on a directory that contains a locked file
+		 */
+		AttemptedRenameOnDirectoryThatContainsLockedFile = 12,
 	};
 
 	/**

@@ -14,6 +14,9 @@ void StorageAndRetrievalService::deleteContentUntil(const PacketStoreId& packetS
 	while (not telemetryPackets.empty() and telemetryPackets.front().first <= timeLimit) {
 		removeOldestPacket(packetStore);
 	}
+	if (not telemetryPackets.full()) {
+		packetStore.discardReported = false;
+	}
 }
 
 void StorageAndRetrievalService::copyFromTagToTag(Message& request) {
@@ -211,14 +214,16 @@ void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetS
                                                             Time::DefaultCUC timestamp) {
 	if (packetStore.storedTelemetryPackets.full()) {
 		if (packetStore.packetStoreType == PacketStore::Bounded) {
+			if (not packetStore.discardReported) {
+				packetStore.discardReported = true;
+				ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
+			}
 			return;
 		}
 		removeOldestPacket(packetStore);
 	}
 	auto& storedPacket = packetStore.storedTelemetryPackets.emplace_back(timestamp, message);
-	if (packetStore.packetStoreType == PacketStore::Bounded and packetStore.storedTelemetryPackets.full()) {
-		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
-	}
+	packetStore.discardReported = false;
 
 	// While the open retrieval of a packet store is in progress, every newly stored packet that is not older than
 	// the open retrieval start time tag is part of the retrieval process, so it is released right away

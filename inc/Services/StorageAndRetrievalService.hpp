@@ -38,7 +38,7 @@ public:
 	/**
 	 * The type of Time::DefaultCUC that the subservice sets to each incoming telemetry packet.
 	 */
-	TimeStampType timeStamping = PacketBased;
+	TimeStampType timeStamping = StorageBased;
 
 	/**
 	 * The packet selection sub-service of the Storage and Retrieval service.
@@ -56,7 +56,7 @@ private:
 	/**
 	 * Appends a telemetry packet to the packet store, respecting the packet store type: when a circular packet
 	 * store is full, the oldest packet is overwritten; when a bounded packet store is full, the packet is discarded.
-	 * A bounded packet store reports PacketStoreFull once, with the packet that fills it.
+	 * A full bounded packet store reports PacketStoreFull with the first packet it discards, once until it has room again.
 	 *
 	 * If the open retrieval of the packet store is in progress, the newly stored packet is also released to the
 	 * ground station, as per requirement 6.15.3.4.1b of the standard. The same holds for a packet stored inside the

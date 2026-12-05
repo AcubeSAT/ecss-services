@@ -22,8 +22,8 @@ private:
 	uint16_t messageTypeCounter = 0;
 
 	/**
-	 * Each platform should specifically implement the way they want to handle a message.
-	 * This function is called in handleMessage.
+	 * Each platform implements this function. handleMessage calls it for every message, before ST[15] stores the
+	 * message and before the ST[14] check. Only releaseMessage transmits messages.
 	 */
 	void platformSpecificHandleMessage(Message& message);
 
@@ -45,7 +45,7 @@ protected:
 	}
 
 	/**
-	 * Stores a message so that it can be transmitted to the ground station
+	 * Finalizes a message, lets ST[15] store it, and releases it if ST[14] forwards it
 	 */
 	void handleMessage(Message& message);
 

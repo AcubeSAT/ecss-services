@@ -99,7 +99,8 @@ Whenever PUS telemetry is generated, it needs to be stored, transmitted or sent 
 This function performs the following:
 1. Calls @ref Service::platformSpecificHandleMessage(), a platform-specific callback, for any misc functionality
 (e.g. logging).
-2. Stores the packet in the interested packet stores (if **ST[15] - on-board storage** is enabled)
+2. Stores the packet in the interested packet stores (if **ST[15] - on-board storage** is enabled), time-stamped with
+the storage time from `TimeGetter::getCurrentTimeDefaultCUC()`
 3. Calls @ref Service::releaseMessage(), a platform-specific callback, if the real-time forwarding configuration of
 **ST[14] - real-time forwarding control** contains the message type (or unconditionally, when ST[14] is not enabled)
 
@@ -107,13 +108,14 @@ In @ref Service::releaseMessage() function, you can transmit the message interna
 debugging.
 
 In @ref Service::platformSpecificHandleMessage() function, you can handle anything that isn't fitting in the @ref 
-Service::releaseMessage() functionality.
+Service::releaseMessage() functionality. It runs for every TM, including the ones that ST[14] blocks. Only @ref
+Service::releaseMessage() transmits messages.
 
 Examples follow: 
 
 ```cpp
 void Service::platformSpecificHandleMessage(Message& message) {
-    LOG_DEBUG << "Just sent a message with CAN to ST[" << static_cast<int>(message.serviceType) << "]";
+    LOG_DEBUG << "New TM[" << static_cast<int>(message.serviceType) << "," << static_cast<int>(message.messageType) << "]";
 }
 ```
 
@@ -279,14 +281,15 @@ void FunctionManagementService::initializeFunctionMap() {
 The StorageAndRetrievalService is responsible for storing generated telemetry in packet stores. Towards that goal, each
 platform needs to initialize their own packet store map - otherwise no telemetry will be stored. TC[15,x] requests carry
 the packet store ID as `ECSSPacketStoreIdSize` bytes padded with zeros. An ID without the padding matches no request.
+A `PacketStore` holds its packets. Create it in place in `packetStores`, not on the stack.
 
 ```cpp
 void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures() {
 	PacketStoreId statsId("stats");
 	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
-	PacketStore packetStore;
-	packetStore.storageEnabled = true;
-	packetStores.insert({statsId, packetStore});
+	auto& stats = packetStores.emplace(statsId).first->second;
+	stats.storageEnabled = true;
+	stats.virtualChannel = VirtualChannelLimits.min;
 }
 ```
 
@@ -303,15 +306,13 @@ void StorageAndRetrievalService::releaseRetrievedPacket(Message& packet, Virtual
 
 The PacketSelectionSubservice is responsible for controlling the storage of generated telemetry in packet stores. 
 Towards that goal, each platform needs to initialize their own controlledApplications vector and configuration of what
-<ApplicationId, ServiceType, MessageType> is stored.
+<ApplicationId, ServiceType, MessageType> is stored. As with packet stores, create the configuration in place.
 
 ```cpp
 void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {
 	PacketStoreId statsId("stats");
 	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
-	ApplicationProcessConfiguration config;
-	config.addAllReportsOfApplication(ApplicationId);
-	packetStoreAppProcessConfig.insert({statsId, config});
+	packetStoreAppProcessConfig.emplace(statsId).first->second.addAllReportsOfApplication(ApplicationId);
 }
 ```
 
