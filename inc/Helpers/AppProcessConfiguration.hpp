@@ -66,7 +66,8 @@ public:
 	 * Adds the specified message type to the specified application process and service type definition, if it is not
 	 * already there. Reports a MaxReportTypesReached error and adds nothing if the definition is full. A message type
 	 * that already exists in a definition that is not full is not an error, as specified in ECSS 6.14.3.4.1k and
-	 * 6.15.4.4.1m.
+	 * 6.15.4.4.1m. Reports an ElementNotInArray internal error if the service type is unknown to AllReportTypes.
+	 * Callers check the service type first.
 	 */
 	void checkAndAddReport(const Message& request, ApplicationProcessId applicationID, ServiceTypeNum serviceType,
 	    MessageTypeNum messageType);
@@ -84,9 +85,9 @@ public:
 	/**
 	 * Performs the necessary error checking/logging for an application process ID of an 'add report types' request.
 	 * Also, skips the necessary bytes from the request message, in case of an invalid request.
-	 * Reports a NotControlledApplication error for invalid requests. Reaching the maximum number of service types does
-	 * not invalidate the application. ECSS 6.14.3.4.1f and 6.15.4.4.1h reject only the instructions that imply a new
-	 * service type definition.
+	 * If the application process is not controlled, it reports a NotControlledApplication error for each of its
+	 * instructions. Reaching the maximum number of service types does not invalidate the application.
+	 * ECSS 6.14.3.4.1f and 6.15.4.4.1h reject only the instructions that imply a new service type definition.
 	 *
 	 * @return True: if the application is valid and passes all the necessary error checking.
 	 */
@@ -97,17 +98,18 @@ public:
 	 * Performs the necessary error checking/logging for a specific service type of an 'add report types' request.
 	 * Also, skips the necessary bytes from the request message, in case of an invalid request.
 	 * Reports a NonExistentServiceTypeDefinition error if the service type is unknown to AllReportTypes, or a
-	 * MaxServiceTypesReached error if no new service type definition can be added.
+	 * MaxServiceTypesReached error if no new service type definition can be added. Each instruction of the service
+	 * type gets its own error.
 	 *
 	 * @return True: if the service type is valid and passes all the necessary error checking.
 	 */
 	bool checkServiceCanBeAdded(Message& request, ApplicationProcessId applicationID, uint8_t numOfMessages,
-	    ServiceTypeNum serviceType);
+	    ServiceTypeNum serviceType) const;
 
 	/**
 	 * Checks whether the requested application process is present in the application process configuration.
-	 * Reports a NonExistentApplicationProcess error if it is not, skipping the necessary amount of bytes in the
-	 * request.
+	 * If it is not, it reports a NonExistentApplicationProcess error for each of its instructions and skips them in
+	 * the request.
 	 *
 	 * @return True: if the application process exists in the configuration.
 	 */
@@ -116,8 +118,8 @@ public:
 
 	/**
 	 * Checks whether the requested service type is present in the application process configuration.
-	 * Reports a NonExistentServiceTypeDefinition error if it is not, skipping the necessary amount of bytes in the
-	 * request.
+	 * If it is not, it reports a NonExistentServiceTypeDefinition error for each of its instructions and skips them
+	 * in the request.
 	 *
 	 * @return True: if the service type exists in the configuration.
 	 */
@@ -176,41 +178,18 @@ private:
 	void addReport(ApplicationProcessId applicationID, ServiceTypeNum serviceType, MessageTypeNum messageType);
 
 	/**
-	 * Checks if the specified application process is controlled by the Service.
-	 * Reports a NotControlledApplication error if it is not.
-	 *
-	 * @return True: if the application process is controlled by the Service.
-	 */
-	bool checkAppControlled(const etl::span<const ApplicationProcessId>& controlledApplications,
-	    const Message& request, ApplicationProcessId applicationID);
-
-	/**
-	 * Checks if the maximum number of service type definitions per application process is reached.
-	 * Reports a MaxServiceTypesReached error if it is.
-	 *
-	 * @return True: if the maximum number of service type definitions has already been reached.
-	 */
-	bool checkMaxServiceTypesReached(const Message& request, ApplicationProcessId applicationID) const;
-
-	/**
-	 * Checks if the maximum number of report type definitions per service type definition is reached.
-	 * Reports a MaxReportTypesReached error if it is, or an ElementNotInArray internal error if the service type is
-	 * unknown to AllReportTypes. Callers check the service type first.
-	 *
-	 * @return True: if the maximum number of report type definitions has already been reached.
-	 */
-	bool checkMaxReportTypesReached(const Message& request, ApplicationProcessId applicationID,
-	    ServiceTypeNum serviceType) const;
-
-	/**
 	 * Skips the report type definitions of a single service type block inside an 'add/delete report types' request,
-	 * advancing the read position past `numOfMessages` report type IDs.
+	 * and reports an \p errorType error for each of them (ECSS 6.14.3.4.1i, 6.14.3.4.2e, 6.15.4.4.1k and
+	 * 6.15.4.4.2g). A block without report types gets one error.
 	 */
-	static void skipReportTypes(Message& request, uint8_t numOfMessages);
+	static void rejectReportTypes(Message& request, uint8_t numOfMessages,
+	    ErrorHandler::ExecutionStartErrorType errorType);
 
 	/**
 	 * Skips `numOfServices` whole service type blocks (service type ID, report type count and report type IDs)
-	 * inside an 'add/delete report types' request.
+	 * inside an 'add/delete report types' request, and reports an \p errorType error for each of their instructions.
+	 * An application process without service type blocks gets one error.
 	 */
-	static void skipServiceBlocks(Message& request, uint8_t numOfServices);
+	static void rejectServiceBlocks(Message& request, uint8_t numOfServices,
+	    ErrorHandler::ExecutionStartErrorType errorType);
 };

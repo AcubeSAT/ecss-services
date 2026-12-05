@@ -301,9 +301,9 @@ int main() {
 
 	// ST[11] test
 	TimeBasedSchedulingService timeBasedSchedulingService;
-	const Time::DefaultCUC currentTime(TimeGetter::getCurrentTimeDefaultCUC());
+	const Time::DefaultCUC CurrentTime(TimeGetter::getCurrentTimeDefaultCUC());
 	std::cout << "\n\nST[11] service is running";
-	std::cout << "\nCurrent time in seconds (UNIX epoch): " << currentTime.asDuration().count() << std::endl;
+	std::cout << "\nCurrent time in seconds (UNIX epoch): " << CurrentTime.asDuration().count() << std::endl;
 
 	Message receivedMsg =
 	    Message(TimeBasedSchedulingService::ServiceType,
@@ -320,10 +320,10 @@ int main() {
 	                      TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, 1);
 	receivedMsg.appendUint16(2); // Total number of requests
 
-	receivedMsg.append<Time::DefaultCUC>(currentTime + static_cast<std::chrono::seconds>(1556435U));
+	receivedMsg.append<Time::DefaultCUC>(CurrentTime + static_cast<std::chrono::seconds>(1556435U));
 	receivedMsg.appendString(MessageParser::composeECSS(testMessage1, ECSSTCRequestStringSize));
 
-	receivedMsg.append<Time::DefaultCUC>(currentTime + static_cast<std::chrono::seconds>(1957232U));
+	receivedMsg.append<Time::DefaultCUC>(CurrentTime + static_cast<std::chrono::seconds>(1957232U));
 	receivedMsg.appendString(MessageParser::composeECSS(testMessage2));
 	timeBasedSchedulingService.insertActivities(receivedMsg);
 

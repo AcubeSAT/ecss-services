@@ -255,8 +255,8 @@ TEST_CASE("Test string reading", "[message][ecss]") {
 		message.appendUint32(TrailingValue);
 
 		CHECK(message.readUint16() == LeadingValue);
-		const String<Word.size()> result = message.readFixedString<Word.size()>();
-		CHECK_THAT(result.c_str(), Catch::Matchers::Equals(Word.data()));
+		const String<Word.size()> Result = message.readFixedString<Word.size()>();
+		CHECK_THAT(Result.c_str(), Catch::Matchers::Equals(Word.data()));
 		CHECK(message.readUint32() == TrailingValue);
 	}
 
@@ -264,8 +264,8 @@ TEST_CASE("Test string reading", "[message][ecss]") {
 		constexpr size_t FixedStringSize = sizeof(uint16_t) + 1;
 		message.appendUint16(LeadingValue);
 
-		const String<FixedStringSize> result = message.readFixedString<FixedStringSize>();
-		CHECK(result.empty());
+		const String<FixedStringSize> Result = message.readFixedString<FixedStringSize>();
+		CHECK(Result.empty());
 		CHECK(ServiceTests::thrownError(ErrorHandler::AcceptanceErrorType::MessageTooShort));
 
 		// The failed read must not consume any bytes

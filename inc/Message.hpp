@@ -283,10 +283,10 @@ public:
 			return String<Size>("");
 		}
 
-		const String<Size> string(data.begin() + readPosition, Size);
+		const String<Size> FixedString(data.begin() + readPosition, Size);
 
 		readPosition += Size;
-		return string;
+		return FixedString;
 	}
 
 	/**
