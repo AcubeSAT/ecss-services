@@ -679,8 +679,8 @@ void StorageAndRetrievalService::deletePacketStores(Message& request) {
 
 void StorageAndRetrievalService::deleteAllPacketStores() {
 	for (auto packetStoreEntry = packetStores.begin(); packetStoreEntry != packetStores.end();) {
-		packetStoreEntry = findDeletionError(packetStoreEntry->second) ? std::next(packetStoreEntry)
-		                                                               : deletePacketStore(packetStoreEntry);
+		packetStoreEntry = (findDeletionError(packetStoreEntry->second).has_value() ? std::next(packetStoreEntry)
+		                                                               : deletePacketStore(packetStoreEntry));
 	}
 }
 
