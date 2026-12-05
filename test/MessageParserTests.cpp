@@ -237,27 +237,27 @@ TEST_CASE("TM spacecraft time reference status round trip", "[MessageParser]") {
 }
 
 TEST_CASE("TC acknowledgement flags round trip", "[MessageParser]") {
-	Message message;
-	message.packetType = Message::TC;
-	message.applicationId = 1;
-	message.serviceType = 17;
-	message.messageType = 1;
-	message.packetSequenceCount = 22;
-	message.sourceId = 5;
-	message.acknowledgementFlags = 0x0FU;
+	constexpr ApplicationProcessUserId SourceId = 5;
+	constexpr SequenceCount PacketSequenceCount = 22;
+	constexpr uint8_t AllAcknowledgementFlags = 0x0FU;
+	constexpr uint8_t OtherAcknowledgementFlags = 0x01U;
+	constexpr uint8_t PUSVersionAndAllAcknowledgementFlags = 0x2FU;
+	Message message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, SourceId);
+	message.packetSequenceCount = PacketSequenceCount;
+	message.acknowledgementFlags = AllAcknowledgementFlags;
 
 	String<CCSDSMaxMessageSize> createdPacket = MessageParser::compose(message);
-	CHECK(static_cast<uint8_t>(createdPacket[6]) == 0x2FU);
+	CHECK(static_cast<uint8_t>(createdPacket[CCSDSPrimaryHeaderSize]) == PUSVersionAndAllAcknowledgementFlags);
 
 	Message parsedMessage = MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket.data()), createdPacket.size());
-	CHECK(parsedMessage.acknowledgementFlags == 0x0FU);
+	CHECK(parsedMessage.acknowledgementFlags == AllAcknowledgementFlags);
 
 	String<CCSDSMaxMessageSize> recomposedPacket = MessageParser::compose(parsedMessage);
 	CHECK(recomposedPacket.size() == createdPacket.size());
 	CHECK(memcmp(recomposedPacket.data(), createdPacket.data(), createdPacket.size()) == 0);
 
 	Message messageWithOtherFlags = parsedMessage;
-	messageWithOtherFlags.acknowledgementFlags = 0x01U;
+	messageWithOtherFlags.acknowledgementFlags = OtherAcknowledgementFlags;
 	CHECK_FALSE(parsedMessage == messageWithOtherFlags);
 }
 

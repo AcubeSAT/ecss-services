@@ -144,11 +144,12 @@ auto activityInsertion(TimeBasedSchedulingService& timeService) {
 TimeBasedSchedulingService& timeBasedService = Services.timeBasedScheduling;
 
 /**
- * Enables the time-based schedule execution function with a TC[11,1]
+ * Enables the time-based schedule execution function with a TC[11,1], and checks that it is enabled
  */
 static void enableScheduleExecution() {
-	const Message Request(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::EnableTimeBasedScheduleExecutionFunction, Message::TC, ApplicationId);
-	timeBasedService.enableScheduleExecution(Request);
+	Message request(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::EnableTimeBasedScheduleExecutionFunction, Message::TC, ApplicationId);
+	timeBasedService.execute(request);
+	REQUIRE(unit_test::Tester::executionFunctionStatus(timeBasedService));
 }
 
 TEST_CASE("Execute the first activity, removes it from the list and return the release time of next activity to be executed") {
@@ -263,7 +264,8 @@ TEST_CASE("Execute an activity whose request changes the schedule", "[service][s
 
 TEST_CASE("Execute every activity whose release time is reached", "[service][st11]") {
 	Services.reset();
-	constexpr std::chrono::seconds ReleaseDelay = 100s;
+	constexpr std::chrono::seconds EarlierReleaseDelay = 100s;
+	constexpr std::chrono::seconds ReleaseDelay = 150s;
 	constexpr std::chrono::seconds LaterReleaseDelay = 200s;
 	constexpr SequenceCount FirstSequenceCount = 0;
 	constexpr SequenceCount SecondSequenceCount = 1;
@@ -272,16 +274,18 @@ TEST_CASE("Execute every activity whose release time is reached", "[service][st1
 	const Time::DefaultCUC Now(TimeGetter::getCurrentTimeDefaultCUC());
 	const Time::DefaultCUC ReleaseTime = Now + ReleaseDelay;
 	const Time::DefaultCUC LaterReleaseTime = Now + LaterReleaseDelay;
-	const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	insertActivity(Request, ReleaseTime, FirstSequenceCount);
-	insertActivity(Request, ReleaseTime, SecondSequenceCount);
-	insertActivity(Request, LaterReleaseTime, LaterSequenceCount);
+	const Message AreYouAliveRequest(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	Message onBoardConnectionRequest(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId);
+	onBoardConnectionRequest.append<ApplicationProcessId>(ApplicationId);
+	insertActivity(onBoardConnectionRequest, ReleaseTime, FirstSequenceCount);
+	insertActivity(AreYouAliveRequest, Now + EarlierReleaseDelay, SecondSequenceCount);
+	insertActivity(AreYouAliveRequest, LaterReleaseTime, LaterSequenceCount);
 	enableScheduleExecution();
 
 	CHECK(timeBasedService.executeScheduledActivity(ReleaseTime) == LaterReleaseTime);
 	REQUIRE(ServiceTests::count() == NumberOfDueActivities);
 	CHECK(ServiceTests::get(0).messageType == TestService::MessageType::AreYouAliveTestReport);
-	CHECK(ServiceTests::get(1).messageType == TestService::MessageType::AreYouAliveTestReport);
+	CHECK(ServiceTests::get(1).messageType == TestService::MessageType::OnBoardConnectionTestReport);
 
 	const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
 	REQUIRE(ScheduledActivities.size() == SingleActivity);
@@ -297,7 +301,7 @@ TEST_CASE("Delete due activities without executing them while the execution func
 	const Time::DefaultCUC Now(TimeGetter::getCurrentTimeDefaultCUC());
 	const Time::DefaultCUC ReleaseTime = Now + ReleaseDelay;
 	const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	const Message DisableRequest(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::DisableTimeBasedScheduleExecutionFunction, Message::TC, ApplicationId);
+	Message disableRequest(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::DisableTimeBasedScheduleExecutionFunction, Message::TC, ApplicationId);
 
 	SECTION("Disabled since the service started") {
 		insertActivity(Request, ReleaseTime, RequestSequenceCount);
@@ -305,13 +309,14 @@ TEST_CASE("Delete due activities without executing them while the execution func
 
 	SECTION("Disabled by a TC[11,2]") {
 		enableScheduleExecution();
-		timeBasedService.disableScheduleExecution(DisableRequest);
+		timeBasedService.execute(disableRequest);
+		REQUIRE(not unit_test::Tester::executionFunctionStatus(timeBasedService));
 		insertActivity(Request, ReleaseTime, RequestSequenceCount);
 	}
 
 	SECTION("Disabled by a TC[11,2] released before the activity") {
 		enableScheduleExecution();
-		insertActivity(DisableRequest, Now + EarlierReleaseDelay, DisableSequenceCount);
+		insertActivity(disableRequest, Now + EarlierReleaseDelay, DisableSequenceCount);
 		insertActivity(Request, ReleaseTime, RequestSequenceCount);
 	}
 
@@ -515,6 +520,12 @@ TEST_CASE("TC[11,4] Activity insertion with a request larger than an activity ca
 		const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
 		REQUIRE(ScheduledActivities.size() == SingleActivity);
 		CHECK(ScheduledActivities.at(0)->request == request);
+
+		enableScheduleExecution();
+		CHECK(timeBasedService.executeScheduledActivity(ReleaseTime) == Time::DefaultCUC::max());
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == TestService::MessageType::AreYouAliveTestReport);
 	}
 
 	SECTION("One byte larger than the largest request") {
