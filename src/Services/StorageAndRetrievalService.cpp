@@ -167,7 +167,7 @@ void StorageAndRetrievalService::createContentSummary(Message& report,
 	                                               ECSSMaxPacketStoreSize);
 	report.append<PercentageFilled>(filledPercentage1);
 
-	const uint16_t numOfPacketsToBeTransferred = std::count_if( // NOLINT(cppcoreguidelines-init-variables)
+	const uint32_t numOfPacketsToBeTransferred = std::count_if( // NOLINT(cppcoreguidelines-init-variables)
 	    std::begin(packetStores[packetStoreId].storedTelemetryPackets),
 	    std::end(packetStores[packetStoreId].storedTelemetryPackets), [this, &packetStoreId](const auto& packet) {
 		    return packet.first >= packetStores[packetStoreId].openRetrievalStartTimeTag;
