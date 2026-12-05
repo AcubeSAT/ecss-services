@@ -402,17 +402,8 @@ void StorageAndRetrievalService::deletePacketStoreContent(Message& request) {
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
 
 	if (numOfPacketStores == 0) {
+		// Requirement 6.15.3.7.1h: the instruction for all packet stores deletes the content of each one
 		for (const auto& packetStore: packetStores) {
-			if (packetStore.second.byTimeRangeRetrievalStatusEnabled) {
-				ErrorHandler::reportError(
-				    request, ErrorHandler::ExecutionStartErrorType::SetPacketStoreWithByTimeRangeRetrieval);
-				continue;
-			}
-			if (packetStore.second.openRetrievalStatus == PacketStore::InProgress) {
-				ErrorHandler::reportError(
-				    request, ErrorHandler::ExecutionStartErrorType::SetPacketStoreWithOpenRetrievalInProgress);
-				continue;
-			}
 			deleteContentUntil(packetStore.first, timeLimit);
 		}
 		return;
@@ -492,10 +483,9 @@ void StorageAndRetrievalService::changeOpenRetrievalStartTimeTag(Message& reques
 
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
 	if (numOfPacketStores == 0) {
+		// Requirement 6.15.3.4.2j: only the packet stores whose open retrieval is suspended get the new tag
 		for (auto& packetStore: packetStores) {
 			if (packetStore.second.openRetrievalStatus == PacketStore::InProgress) {
-				ErrorHandler::reportError(
-				    request, ErrorHandler::ExecutionStartErrorType::SetPacketStoreWithOpenRetrievalInProgress);
 				continue;
 			}
 			packetStore.second.openRetrievalStartTimeTag = newStartTimeTag;
@@ -520,12 +510,7 @@ void StorageAndRetrievalService::changeOpenRetrievalStartTimeTag(Message& reques
 	}
 }
 
-bool StorageAndRetrievalService::resumeOpenRetrieval(PacketStore& packetStore, const Message& request) {
-	if (packetStore.byTimeRangeRetrievalStatusEnabled) {
-		ErrorHandler::reportError(request,
-		                          ErrorHandler::ExecutionStartErrorType::SetPacketStoreWithByTimeRangeRetrieval);
-		return false;
-	}
+void StorageAndRetrievalService::resumeOpenRetrieval(PacketStore& packetStore) {
 	packetStore.openRetrievalStatus = PacketStore::InProgress;
 
 	// Packets are stored chronologically, so releasing every packet from the open retrieval start time tag
@@ -543,7 +528,6 @@ bool StorageAndRetrievalService::resumeOpenRetrieval(PacketStore& packetStore, c
 		}
 		releaseOpenRetrievalPacket(packetStore, storedPacket);
 	}
-	return true;
 }
 
 void StorageAndRetrievalService::resumeOpenRetrievalOfPacketStores(Message& request) {
@@ -555,11 +539,13 @@ void StorageAndRetrievalService::resumeOpenRetrievalOfPacketStores(Message& requ
 	if (numOfPacketStores == 0) {
 		// Instruction to resume the open retrieval of all packet stores: once the packets stored before the start
 		// of the request execution have been released, the open retrieval status returns to "suspended", as per
-		// requirement 6.15.3.4.3h(3).
+		// requirement 6.15.3.4.3h(3). Packet stores with an enabled by-time-range retrieval are skipped (6.15.3.4.3d(2)).
 		for (auto& packetStore: packetStores) {
-			if (resumeOpenRetrieval(packetStore.second, request)) {
-				packetStore.second.openRetrievalStatus = PacketStore::Suspended;
+			if (packetStore.second.byTimeRangeRetrievalStatusEnabled) {
+				continue;
 			}
+			resumeOpenRetrieval(packetStore.second);
+			packetStore.second.openRetrievalStatus = PacketStore::Suspended;
 		}
 		return;
 	}
@@ -571,9 +557,14 @@ void StorageAndRetrievalService::resumeOpenRetrievalOfPacketStores(Message& requ
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
 			continue;
 		}
+		if (packetStore->second.byTimeRangeRetrievalStatusEnabled) {
+			ErrorHandler::reportError(request,
+			                          ErrorHandler::ExecutionStartErrorType::SetPacketStoreWithByTimeRangeRetrieval);
+			continue;
+		}
 		// Per-store instructions leave the open retrieval status "in progress" (requirement 6.15.3.4.3g), so
 		// packets stored from now on are released as they arrive, until the open retrieval is suspended.
-		resumeOpenRetrieval(packetStore->second, request);
+		resumeOpenRetrieval(packetStore->second);
 	}
 }
 
@@ -666,7 +657,7 @@ void StorageAndRetrievalService::deletePacketStores(Message& request) {
 
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
 	if (numOfPacketStores == 0) {
-		deleteAllPacketStores(request);
+		deleteAllPacketStores();
 		return;
 	}
 
@@ -676,35 +667,37 @@ void StorageAndRetrievalService::deletePacketStores(Message& request) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
 			continue;
 		}
-		deletePacketStore(request, PacketStoreEntry);
+		if (const auto DeletionError = findDeletionError(PacketStoreEntry->second)) {
+			ErrorHandler::reportError(request, *DeletionError);
+			continue;
+		}
+		deletePacketStore(PacketStoreEntry);
 	}
 }
 
-void StorageAndRetrievalService::deleteAllPacketStores(const Message& request) {
+void StorageAndRetrievalService::deleteAllPacketStores() {
 	for (auto packetStoreEntry = packetStores.begin(); packetStoreEntry != packetStores.end();) {
-		packetStoreEntry = deletePacketStore(request, packetStoreEntry);
+		packetStoreEntry = findDeletionError(packetStoreEntry->second) ? std::next(packetStoreEntry)
+		                                                               : deletePacketStore(packetStoreEntry);
 	}
 }
 
-StorageAndRetrievalService::PacketStoreMap::iterator StorageAndRetrievalService::deletePacketStore(const Message& request,
-                                                                                                   const PacketStoreMap::iterator& packetStoreEntry) {
-	const auto& packetStore = packetStoreEntry->second;
-
+etl::optional<ErrorHandler::ExecutionStartErrorType>
+StorageAndRetrievalService::findDeletionError(const PacketStore& packetStore) {
 	if (packetStore.storageEnabled) {
-		ErrorHandler::reportError(
-		    request, ErrorHandler::ExecutionStartErrorType::DeletionOfPacketStoreWithStorageStatusEnabled);
-		return std::next(packetStoreEntry);
+		return ErrorHandler::ExecutionStartErrorType::DeletionOfPacketStoreWithStorageStatusEnabled;
 	}
 	if (packetStore.byTimeRangeRetrievalStatusEnabled) {
-		ErrorHandler::reportError(request,
-		                          ErrorHandler::ExecutionStartErrorType::DeletionOfPacketWithByTimeRangeRetrieval);
-		return std::next(packetStoreEntry);
+		return ErrorHandler::ExecutionStartErrorType::DeletionOfPacketWithByTimeRangeRetrieval;
 	}
 	if (packetStore.openRetrievalStatus == PacketStore::InProgress) {
-		ErrorHandler::reportError(
-		    request, ErrorHandler::ExecutionStartErrorType::DeletionOfPacketWithOpenRetrievalInProgress);
-		return std::next(packetStoreEntry);
+		return ErrorHandler::ExecutionStartErrorType::DeletionOfPacketWithOpenRetrievalInProgress;
 	}
+	return etl::nullopt;
+}
+
+StorageAndRetrievalService::PacketStoreMap::iterator
+StorageAndRetrievalService::deletePacketStore(const PacketStoreMap::iterator& packetStoreEntry) {
 	packetSelection.packetStoreAppProcessConfig.erase(packetStoreEntry->first);
 	return packetStores.erase(packetStoreEntry);
 }

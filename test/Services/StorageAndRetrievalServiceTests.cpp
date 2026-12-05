@@ -564,7 +564,7 @@ TEST_CASE("Deleting packet stores") {
 		Services.reset();
 	}
 
-	SECTION("Invalid deletion of all packet stores") {
+	SECTION("Deletion of all packet stores keeps the packet stores in use") {
 		initializePacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
 		auto packetStoreIds = validPacketStoreIds();
@@ -589,11 +589,10 @@ TEST_CASE("Deleting packet stores") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 4);
+		// Requirement 6.15.3.8.2h: the instruction for all packet stores keeps these without a failure report
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == 0);
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::DeletionOfPacketStoreWithStorageStatusEnabled) == 1);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::DeletionOfPacketWithByTimeRangeRetrieval) == 1);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::DeletionOfPacketWithOpenRetrievalInProgress) == 2);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -916,7 +915,7 @@ TEST_CASE("Changing the open retrieval start-time-tag") {
 		Services.reset();
 	}
 
-	SECTION("Both successful and failed attempts to change the start-time-tag of all packet stores") {
+	SECTION("Change of the start-time-tag of all packet stores, some with the open retrieval in progress") {
 		initializePacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
 		auto packetStoreIds = validPacketStoreIds();
@@ -939,8 +938,10 @@ TEST_CASE("Changing the open retrieval start-time-tag") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 2);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::SetPacketStoreWithOpenRetrievalInProgress) == 2);
+		// Requirement 6.15.3.4.2j: only the suspended packet stores get the new tag, without a failure report for the
+		// others
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == 0);
 
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).openRetrievalStartTimeTag == Time::DefaultCUC(200));
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).openRetrievalStartTimeTag == Time::DefaultCUC(200));
@@ -1082,8 +1083,7 @@ TEST_CASE("Resuming the open retrieval process") {
 		Services.reset();
 	}
 
-	SECTION("Both successful and failed attempts to resume the open retrieval of all packet stores") {
-		constexpr uint64_t RejectedPacketStores = 2;
+	SECTION("Resuming the open retrieval of all packet stores, some with a by-time-range retrieval") {
 		constexpr uint64_t ResumedPackets = 11;
 		initializePacketStores();
 		addTelemetryPacketsInPacketStores();
@@ -1106,9 +1106,14 @@ TEST_CASE("Resuming the open retrieval process") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::SetPacketStoreWithByTimeRangeRetrieval) == RejectedPacketStores);
-		// One failure report per rejected packet store, plus the 6 stored packets of ps2 and the 5 of ps25
-		CHECK(ServiceTests::count() == RejectedPacketStores + ResumedPackets);
+		// The packet stores with a by-time-range retrieval are skipped without a failure report, and ps2 and ps25
+		// release all their packets
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == ResumedPackets);
+		uint64_t releasedMessage = 0;
+		releasedMessage = checkReleasedPacketTimes(releasedMessage, timestamps1, Time::DefaultCUC());
+		releasedMessage = checkReleasedPacketTimes(releasedMessage, timestamps2, Time::DefaultCUC());
+		CHECK(releasedMessage == ResumedPackets);
 
 		// After the packets stored before the request execution have been released, the open retrieval status of
 		// each packet store returns to "suspended", per requirement 6.15.3.4.3h
@@ -2574,7 +2579,7 @@ TEST_CASE("Deleting packet store content") {
 		Services.reset();
 	}
 
-	SECTION("Both successful and failed deletion of content for all packet stores") {
+	SECTION("Deletion of content for all packet stores, some with retrievals in progress") {
 		initializePacketStores();
 		addTelemetryPacketsInPacketStores();
 
@@ -2604,28 +2609,23 @@ TEST_CASE("Deleting packet store content") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 2);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::SetPacketStoreWithByTimeRangeRetrieval) == 1);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::SetPacketStoreWithOpenRetrievalInProgress) == 1);
+		// Requirement 6.15.3.7.1h: the instruction for all packet stores deletes the content of each one, whatever its
+		// retrievals, without a failure report
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == 0);
 
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).storedTelemetryPackets.size() == 6);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).storedTelemetryPackets.size() == 5);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).storedTelemetryPackets.empty());
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).storedTelemetryPackets.size() == 1);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[2]).storedTelemetryPackets.empty());
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[3]).storedTelemetryPackets.size() == 6);
 
-		Time::DefaultCUC expectedTimeStamps1[6] = {Time::DefaultCUC(2), Time::DefaultCUC(4), Time::DefaultCUC(5), Time::DefaultCUC(7), Time::DefaultCUC(9), Time::DefaultCUC(11)};
-		Time::DefaultCUC expectedTimeStamps2[5] = {Time::DefaultCUC(0), Time::DefaultCUC(1), Time::DefaultCUC(4), Time::DefaultCUC(15), Time::DefaultCUC(22)};
+		Time::DefaultCUC expectedTimeStamps2[1] = {Time::DefaultCUC(22)};
 		Time::DefaultCUC expectedTimeStamps4[6] = {Time::DefaultCUC(34), Time::DefaultCUC(40), Time::DefaultCUC(44), Time::DefaultCUC(51),
 		                                           Time::DefaultCUC(52), Time::DefaultCUC(58)};
 
-		Time::DefaultCUC leftTimeStamps1[6];
-		Time::DefaultCUC leftTimeStamps2[5];
+		Time::DefaultCUC leftTimeStamps2[1];
 		Time::DefaultCUC leftTimeStamps4[6];
 
-		count = 0;
-		for (auto& tmPacket: storageAndRetrieval.getPacketStore(packetStoreIds[0]).storedTelemetryPackets) {
-			leftTimeStamps1[count++] = tmPacket.first;
-		}
 		count = 0;
 		for (auto& tmPacket: storageAndRetrieval.getPacketStore(packetStoreIds[1]).storedTelemetryPackets) {
 			leftTimeStamps2[count++] = tmPacket.first;
@@ -2635,8 +2635,6 @@ TEST_CASE("Deleting packet store content") {
 			leftTimeStamps4[count++] = tmPacket.first;
 		}
 
-		REQUIRE(
-		    std::equal(std::begin(expectedTimeStamps1), std::end(expectedTimeStamps1), std::begin(leftTimeStamps1)));
 		REQUIRE(
 		    std::equal(std::begin(expectedTimeStamps2), std::end(expectedTimeStamps2), std::begin(leftTimeStamps2)));
 		REQUIRE(

@@ -1051,8 +1051,8 @@ TEST_CASE("Deleting a packet store deletes its application process storage-contr
 
 		deleteAllPacketStores();
 
-		CHECK(ServiceTests::count() == KeptPacketStores);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::DeletionOfPacketStoreWithStorageStatusEnabled) == KeptPacketStores);
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == 0);
 		CHECK(storageAndRetrieval1.currentNumberOfPacketStores() == KeptPacketStores);
 		CHECK(storageAndRetrieval1.packetStoreExists(keptPacketStoreID));
 		CHECK(configurations.size() == KeptPacketStores);

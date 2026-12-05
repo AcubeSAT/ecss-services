@@ -7,6 +7,7 @@
 #include "Service.hpp"
 #include "etl/delegate.h"
 #include "etl/flat_map.h"
+#include "etl/optional.h"
 
 /**
  * Implementation of ST[15] Storage and Retrieval Service, as defined in ECSS-E-ST-70-41C.
@@ -80,11 +81,8 @@ private:
 	 * Resumes the open retrieval of a single packet store as per 6.15.3.4.3 of the standard: sets the open
 	 * retrieval status to "in progress" and releases every packet stored from the open retrieval start time tag
 	 * onwards that the open retrieval has not released.
-	 *
-	 * @param request used to raise errors.
-	 * @return true if the open retrieval of the packet store was resumed, false if the instruction was rejected.
 	 */
-	bool resumeOpenRetrieval(PacketStore& packetStore, const Message& request);
+	void resumeOpenRetrieval(PacketStore& packetStore);
 
 	/**
 	 * Sets the by-time-range retrieval status of a packet store to "disabled" and clears its retrieval time window.
@@ -241,17 +239,23 @@ private:
 	void initializeStorageAndRetrievalServiceStructures();
 
 	/**
-	 * Deletes a packet store for TC[15,21]. Reports an error and keeps the packet store if its storage is enabled or it
-	 * has a retrieval in progress.
+	 * Returns the error that keeps a packet store from being deleted by TC[15,21], if its storage is enabled or it has
+	 * a retrieval in progress (6.15.3.8.2d).
+	 */
+	static etl::optional<ErrorHandler::ExecutionStartErrorType> findDeletionError(const PacketStore& packetStore);
+
+	/**
+	 * Deletes a packet store and its packet selection configuration.
 	 *
 	 * @return The entry after \p packetStoreEntry.
 	 */
-	PacketStoreMap::iterator deletePacketStore(const Message& request, const PacketStoreMap::iterator& packetStoreEntry);
+	PacketStoreMap::iterator deletePacketStore(const PacketStoreMap::iterator& packetStoreEntry);
 
 	/**
-	 * Calls deletePacketStore for every packet store, for a TC[15,21] without packet store IDs.
+	 * Deletes every packet store that findDeletionError allows, for a TC[15,21] without packet store IDs. The other
+	 * packet stores stay, without a failure report (6.15.3.8.2h).
 	 */
-	void deleteAllPacketStores(const Message& request);
+	void deleteAllPacketStores();
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 15;
