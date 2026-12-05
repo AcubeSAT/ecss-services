@@ -171,9 +171,9 @@ void storeTelemetryPackets(const Message& telemetry, const Time::DefaultCUC& tim
 }
 
 void executeForPacketStore(StorageAndRetrievalService::MessageType messageType, const PacketStoreId& packetStoreId) {
-	constexpr NumOfPacketStores singlePacketStore = 1;
+	constexpr NumOfPacketStores SinglePacketStore = 1;
 	Message request(StorageAndRetrievalService::ServiceType, messageType, Message::TC, ApplicationId);
-	request.appendUint16(singlePacketStore);
+	request.appendUint16(SinglePacketStore);
 	request.appendString(packetStoreId);
 	MessageParser::execute(request);
 }
@@ -191,10 +191,10 @@ void setByTimeRangeRetrievalStatus(PacketStore& packetStore, bool enabled) {
 
 void executeForPacketStore(StorageAndRetrievalService::MessageType messageType, const Time::DefaultCUC& timeTag,
                            const PacketStoreId& packetStoreId) {
-	constexpr NumOfPacketStores singlePacketStore = 1;
+	constexpr NumOfPacketStores SinglePacketStore = 1;
 	Message request(StorageAndRetrievalService::ServiceType, messageType, Message::TC, ApplicationId);
 	request.append<Time::DefaultCUC>(timeTag);
-	request.appendUint16(singlePacketStore);
+	request.appendUint16(SinglePacketStore);
 	request.appendString(packetStoreId);
 	MessageParser::execute(request);
 }
@@ -784,17 +784,17 @@ TEST_CASE("Changing the open retrieval start-time-tag") {
 	}
 
 	SECTION("Start time tag in the future") {
-		constexpr auto timeAhead = std::chrono::seconds(1);
-		constexpr uint64_t rejectedRequests = 1;
+		constexpr auto TimeAhead = std::chrono::seconds(1);
+		constexpr uint64_t RejectedRequests = 1;
 		initializePacketStores();
-		const auto packetStoreIds = validPacketStoreIds();
-		const PacketStoreId& packetStoreId = packetStoreIds[0];
+		const auto PacketStoreIds = validPacketStoreIds();
+		const PacketStoreId& packetStoreId = PacketStoreIds[0];
 
 		executeForPacketStore(StorageAndRetrievalService::MessageType::ChangeOpenRetrievalStartingTime,
-		                      TimeGetter::getCurrentTimeDefaultCUC() + timeAhead, packetStoreId);
+		                      TimeGetter::getCurrentTimeDefaultCUC() + TimeAhead, packetStoreId);
 
-		CHECK(ServiceTests::count() == rejectedRequests);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::NewStartTimeTagIsInTheFuture) == rejectedRequests);
+		CHECK(ServiceTests::count() == RejectedRequests);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::NewStartTimeTagIsInTheFuture) == RejectedRequests);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStartTimeTag == Time::DefaultCUC());
 
 		ServiceTests::reset();
@@ -882,13 +882,13 @@ TEST_CASE("Changing the open retrieval start-time-tag") {
 
 TEST_CASE("Resuming the open retrieval process") {
 	SECTION("Successful resuming of the open retrieval") {
-		constexpr uint64_t resumedPackets = 11;
-		constexpr uint64_t newlyStoredPackets = 1;
-		constexpr uint64_t ps2StartTimeTag = 5;
-		constexpr uint64_t ps25StartTimeTag = 4;
-		constexpr uint64_t ps799StartTimeTag = 0;
-		constexpr uint64_t newPacketTime = 60;
-		constexpr NumOfPacketStores allPacketStores = 0;
+		constexpr uint64_t ResumedPackets = 11;
+		constexpr uint64_t NewlyStoredPackets = 1;
+		constexpr uint64_t Ps2StartTimeTag = 5;
+		constexpr uint64_t Ps25StartTimeTag = 4;
+		constexpr uint64_t Ps799StartTimeTag = 0;
+		constexpr uint64_t NewPacketTime = 60;
+		constexpr NumOfPacketStores AllPacketStores = 0;
 		initializePacketStores();
 		addTelemetryPacketsInPacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
@@ -896,9 +896,9 @@ TEST_CASE("Resuming the open retrieval process") {
 		padWithZeros(packetStoreIds);
 
 		// Packet timestamps per store: ps2 {2,4,5,7,9,11}, ps25 {0,1,4,15,22}, ps799 {4,7,9,14}
-		storageAndRetrieval.getPacketStore(packetStoreIds[0]).openRetrievalStartTimeTag = Time::DefaultCUC(ps2StartTimeTag);
-		storageAndRetrieval.getPacketStore(packetStoreIds[1]).openRetrievalStartTimeTag = Time::DefaultCUC(ps25StartTimeTag);
-		storageAndRetrieval.getPacketStore(packetStoreIds[2]).openRetrievalStartTimeTag = Time::DefaultCUC(ps799StartTimeTag);
+		storageAndRetrieval.getPacketStore(packetStoreIds[0]).openRetrievalStartTimeTag = Time::DefaultCUC(Ps2StartTimeTag);
+		storageAndRetrieval.getPacketStore(packetStoreIds[1]).openRetrievalStartTimeTag = Time::DefaultCUC(Ps25StartTimeTag);
+		storageAndRetrieval.getPacketStore(packetStoreIds[2]).openRetrievalStartTimeTag = Time::DefaultCUC(Ps799StartTimeTag);
 
 		Message request(StorageAndRetrievalService::ServiceType,
 		                StorageAndRetrievalService::MessageType::ResumeOpenRetrievalOfPacketStores, Message::TC, 1);
@@ -915,7 +915,7 @@ TEST_CASE("Resuming the open retrieval process") {
 
 		CHECK(ServiceTests::hasNoErrors());
 		// ps2 releases {5,7,9,11}, ps25 releases {4,15,22} and ps799 releases {4,7,9,14}
-		CHECK(ServiceTests::count() == resumedPackets);
+		CHECK(ServiceTests::count() == ResumedPackets);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).openRetrievalStatus == PacketStore::InProgress);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).openRetrievalStatus == PacketStore::InProgress);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[2]).openRetrievalStatus == PacketStore::InProgress);
@@ -932,14 +932,14 @@ TEST_CASE("Resuming the open retrieval process") {
 		                     StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM,
 		                     ApplicationId);
 		selectReportInPacketStore(newTelemetry, packetStoreIds[0]);
-		storageAndRetrieval.storeTelemetry(newTelemetry, Time::DefaultCUC(newPacketTime));
-		CHECK(ServiceTests::count() == resumedPackets + newlyStoredPackets);
+		storageAndRetrieval.storeTelemetry(newTelemetry, Time::DefaultCUC(NewPacketTime));
+		CHECK(ServiceTests::count() == ResumedPackets + NewlyStoredPackets);
 
 		// Consecutive suspend and resume operations cause no gap or overlap: no packet is released twice
 		Message suspendRequest(StorageAndRetrievalService::ServiceType,
 		                       StorageAndRetrievalService::MessageType::SuspendOpenRetrievalOfPacketStores,
 		                       Message::TC, 1);
-		suspendRequest.appendUint16(allPacketStores);
+		suspendRequest.appendUint16(AllPacketStores);
 		MessageParser::execute(suspendRequest);
 
 		Message secondResumeRequest(StorageAndRetrievalService::ServiceType,
@@ -952,7 +952,7 @@ TEST_CASE("Resuming the open retrieval process") {
 		MessageParser::execute(secondResumeRequest);
 
 		CHECK(ServiceTests::hasNoErrors());
-		CHECK(ServiceTests::count() == resumedPackets + newlyStoredPackets);
+		CHECK(ServiceTests::count() == ResumedPackets + NewlyStoredPackets);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1005,8 +1005,8 @@ TEST_CASE("Resuming the open retrieval process") {
 	}
 
 	SECTION("Both successful and failed attempts to resume the open retrieval of all packet stores") {
-		constexpr uint64_t rejectedPacketStores = 2;
-		constexpr uint64_t resumedPackets = 11;
+		constexpr uint64_t RejectedPacketStores = 2;
+		constexpr uint64_t ResumedPackets = 11;
 		initializePacketStores();
 		addTelemetryPacketsInPacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
@@ -1028,9 +1028,9 @@ TEST_CASE("Resuming the open retrieval process") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::SetPacketStoreWithByTimeRangeRetrieval) == rejectedPacketStores);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::SetPacketStoreWithByTimeRangeRetrieval) == RejectedPacketStores);
 		// One failure report per rejected packet store, plus the 6 stored packets of ps2 and the 5 of ps25
-		CHECK(ServiceTests::count() == rejectedPacketStores + resumedPackets);
+		CHECK(ServiceTests::count() == RejectedPacketStores + ResumedPackets);
 
 		// After the packets stored before the request execution have been released, the open retrieval status of
 		// each packet store returns to "suspended", per requirement 6.15.3.4.3h
@@ -1045,40 +1045,40 @@ TEST_CASE("Resuming the open retrieval process") {
 }
 
 TEST_CASE("Open retrieval of packets that share a time stamp") {
-	constexpr uint64_t packetTime = 30;
+	constexpr uint64_t PacketTime = 30;
 	initializePacketStores();
-	const auto packetStoreIds = validPacketStoreIds();
-	const PacketStoreId& packetStoreId = packetStoreIds[0];
+	const auto PacketStoreIds = validPacketStoreIds();
+	const PacketStoreId& packetStoreId = PacketStoreIds[0];
 	auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-	const Message telemetry(StorageAndRetrievalService::ServiceType,
+	const Message Telemetry(StorageAndRetrievalService::ServiceType,
 	                        StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM,
 	                        ApplicationId);
-	selectReportInPacketStore(telemetry, packetStoreId);
+	selectReportInPacketStore(Telemetry, packetStoreId);
 	packetStore.openRetrievalStatus = PacketStore::InProgress;
 
 	SECTION("Each packet is released once") {
-		constexpr uint64_t packetsPerBatch = 2;
+		constexpr uint64_t PacketsPerBatch = 2;
 		uint64_t storedPackets = 0;
 		uint64_t releasedPackets = 0;
 
-		storeTelemetryPackets(telemetry, Time::DefaultCUC(packetTime), packetsPerBatch);
-		storedPackets += packetsPerBatch;
-		releasedPackets += packetsPerBatch;
+		storeTelemetryPackets(Telemetry, Time::DefaultCUC(PacketTime), PacketsPerBatch);
+		storedPackets += PacketsPerBatch;
+		releasedPackets += PacketsPerBatch;
 		CHECK(ServiceTests::count() == releasedPackets);
 
 		executeForPacketStore(StorageAndRetrievalService::MessageType::SuspendOpenRetrievalOfPacketStores, packetStoreId);
-		storeTelemetryPackets(telemetry, Time::DefaultCUC(packetTime), packetsPerBatch);
-		storedPackets += packetsPerBatch;
+		storeTelemetryPackets(Telemetry, Time::DefaultCUC(PacketTime), PacketsPerBatch);
+		storedPackets += PacketsPerBatch;
 		CHECK(ServiceTests::count() == releasedPackets);
 
 		executeForPacketStore(StorageAndRetrievalService::MessageType::ResumeOpenRetrievalOfPacketStores, packetStoreId);
-		releasedPackets += packetsPerBatch;
+		releasedPackets += PacketsPerBatch;
 		CHECK(ServiceTests::count() == releasedPackets);
 
 		// Setting the start time tag again retrieves every packet stored at it
 		executeForPacketStore(StorageAndRetrievalService::MessageType::SuspendOpenRetrievalOfPacketStores, packetStoreId);
 		executeForPacketStore(StorageAndRetrievalService::MessageType::ChangeOpenRetrievalStartingTime,
-		                      Time::DefaultCUC(packetTime), packetStoreId);
+		                      Time::DefaultCUC(PacketTime), packetStoreId);
 		executeForPacketStore(StorageAndRetrievalService::MessageType::ResumeOpenRetrievalOfPacketStores, packetStoreId);
 		releasedPackets += storedPackets;
 		CHECK(ServiceTests::hasNoErrors());
@@ -1089,37 +1089,37 @@ TEST_CASE("Open retrieval of packets that share a time stamp") {
 	}
 
 	SECTION("Released packets that a circular packet store overwrites") {
-		constexpr uint64_t newPackets = 1;
+		constexpr uint64_t NewPackets = 1;
 		REQUIRE(packetStore.packetStoreType == PacketStore::Circular);
-		storeTelemetryPackets(telemetry, Time::DefaultCUC(packetTime), ECSSMaxPacketStoreSize);
+		storeTelemetryPackets(Telemetry, Time::DefaultCUC(PacketTime), ECSSMaxPacketStoreSize);
 		CHECK(ServiceTests::count() == ECSSMaxPacketStoreSize);
 
 		// The new packet overwrites the oldest released one, and only the new packet is retrieved on resumption
 		executeForPacketStore(StorageAndRetrievalService::MessageType::SuspendOpenRetrievalOfPacketStores, packetStoreId);
-		storeTelemetryPackets(telemetry, Time::DefaultCUC(packetTime), newPackets);
+		storeTelemetryPackets(Telemetry, Time::DefaultCUC(PacketTime), NewPackets);
 		executeForPacketStore(StorageAndRetrievalService::MessageType::ResumeOpenRetrievalOfPacketStores, packetStoreId);
 
 		CHECK(ServiceTests::hasNoErrors());
-		CHECK(ServiceTests::count() == ECSSMaxPacketStoreSize + newPackets);
+		CHECK(ServiceTests::count() == ECSSMaxPacketStoreSize + NewPackets);
 
 		ServiceTests::reset();
 		Services.reset();
 	}
 
 	SECTION("Packets stored after the deletion of released packets") {
-		constexpr uint64_t releasedPackets = 2;
-		constexpr uint64_t newPackets = 1;
-		storeTelemetryPackets(telemetry, Time::DefaultCUC(packetTime), releasedPackets);
+		constexpr uint64_t ReleasedPackets = 2;
+		constexpr uint64_t NewPackets = 1;
+		storeTelemetryPackets(Telemetry, Time::DefaultCUC(PacketTime), ReleasedPackets);
 		executeForPacketStore(StorageAndRetrievalService::MessageType::SuspendOpenRetrievalOfPacketStores, packetStoreId);
 		executeForPacketStore(StorageAndRetrievalService::MessageType::DeletePacketStoreContent,
-		                      Time::DefaultCUC(packetTime), packetStoreId);
+		                      Time::DefaultCUC(PacketTime), packetStoreId);
 		REQUIRE(packetStore.storedTelemetryPackets.empty());
 
-		storeTelemetryPackets(telemetry, Time::DefaultCUC(packetTime), newPackets);
+		storeTelemetryPackets(Telemetry, Time::DefaultCUC(PacketTime), NewPackets);
 		executeForPacketStore(StorageAndRetrievalService::MessageType::ResumeOpenRetrievalOfPacketStores, packetStoreId);
 
 		CHECK(ServiceTests::hasNoErrors());
-		CHECK(ServiceTests::count() == releasedPackets + newPackets);
+		CHECK(ServiceTests::count() == ReleasedPackets + NewPackets);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1232,7 +1232,7 @@ TEST_CASE("Suspending the open retrieval process") {
 
 TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 	SECTION("Successful starting of the by-time-range retrieval") {
-		constexpr uint64_t retrievedPackets = 9;
+		constexpr uint64_t RetrievedPackets = 9;
 		initializePacketStores();
 		addTelemetryPacketsInPacketStores();
 		INFO("Actual number of packet stores: " << storageAndRetrieval.currentNumberOfPacketStores());
@@ -1263,7 +1263,7 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 
 		CHECK(ServiceTests::hasNoErrors());
 		// ps2 releases {4,5,7,9}, ps25 releases {1,4,15} and ps799 releases {9,14}
-		CHECK(ServiceTests::count() == retrievedPackets);
+		CHECK(ServiceTests::count() == RetrievedPackets);
 
 		// The synchronous retrieval has completed, so the by-time-range retrieval status is back to "disabled"
 		for (int i = 0; i < numOfPacketStores; i++) {
@@ -1325,12 +1325,12 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ByTimeRangeRetrievalAlreadyEnabled) == 2);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::GetPacketStoreWithOpenRetrievalInProgress) == 1);
 
-		const Time::DefaultCUC enabledRetrievalEndTime = TimeGetter::getCurrentTimeDefaultCUC() + RetrievalTimeLeft;
+		const Time::DefaultCUC EnabledRetrievalEndTime = TimeGetter::getCurrentTimeDefaultCUC() + RetrievalTimeLeft;
 		for (int i = 0; i < numOfPacketStores / 2; i++) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(correctPacketStoreIds[i]);
 			REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled == (i % 2 == 0));
 			REQUIRE(packetStore.retrievalStartTime == Time::DefaultCUC(0));
-			REQUIRE(packetStore.retrievalEndTime == ((i % 2 == 0) ? enabledRetrievalEndTime : Time::DefaultCUC(0)));
+			REQUIRE(packetStore.retrievalEndTime == ((i % 2 == 0) ? EnabledRetrievalEndTime : Time::DefaultCUC(0)));
 		}
 		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[3]).byTimeRangeRetrievalStatusEnabled == false);
 		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[3]).retrievalStartTime == Time::DefaultCUC(0));
@@ -1380,10 +1380,10 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 	}
 
 	SECTION("Time window in the past with no packets stored inside it") {
-		constexpr uint64_t windowStartTime = 20;
-		constexpr uint64_t pastWindowEndTime = 60;
-		constexpr auto timeBeyondCurrentTime = std::chrono::seconds(100);
-		constexpr uint64_t rejectedInstructions = 1;
+		constexpr uint64_t WindowStartTime = 20;
+		constexpr uint64_t PastWindowEndTime = 60;
+		constexpr auto TimeBeyondCurrentTime = std::chrono::seconds(100);
+		constexpr uint64_t RejectedInstructions = 1;
 		initializePacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
 		auto packetStoreIds = validPacketStoreIds();
@@ -1397,18 +1397,18 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 
 		// The packet stores are empty, so a time window that lies entirely in the past cannot yield any packet
 		request.appendString(packetStoreIds[0]);
-		request.append<Time::DefaultCUC>(Time::DefaultCUC(windowStartTime));
-		request.append<Time::DefaultCUC>(Time::DefaultCUC(pastWindowEndTime));
+		request.append<Time::DefaultCUC>(Time::DefaultCUC(WindowStartTime));
+		request.append<Time::DefaultCUC>(Time::DefaultCUC(PastWindowEndTime));
 
 		// A time window that extends beyond the current time is accepted, since packets can still be stored in it
 		request.appendString(packetStoreIds[1]);
-		request.append<Time::DefaultCUC>(Time::DefaultCUC(windowStartTime));
-		request.append<Time::DefaultCUC>(TimeGetter::getCurrentTimeDefaultCUC() + timeBeyondCurrentTime);
+		request.append<Time::DefaultCUC>(Time::DefaultCUC(WindowStartTime));
+		request.append<Time::DefaultCUC>(TimeGetter::getCurrentTimeDefaultCUC() + TimeBeyondCurrentTime);
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == rejectedInstructions);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ByTimeRangeRetrievalTimeWindowInThePast) == rejectedInstructions);
+		CHECK(ServiceTests::count() == RejectedInstructions);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ByTimeRangeRetrievalTimeWindowInThePast) == RejectedInstructions);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).byTimeRangeRetrievalStatusEnabled == false);
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).byTimeRangeRetrievalStatusEnabled);
 
@@ -1417,42 +1417,42 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 	}
 
 	SECTION("Time window that ends in the future") {
-		constexpr NumOfPacketStores numOfPacketStores = 2;
-		constexpr auto windowLength = std::chrono::seconds(10);
-		constexpr auto storageDelay = std::chrono::seconds(1);
-		constexpr uint64_t packetsInsideWindow = 1;
+		constexpr NumOfPacketStores RequestedPacketStores = 2;
+		constexpr auto WindowLength = std::chrono::seconds(10);
+		constexpr auto StorageDelay = std::chrono::seconds(1);
+		constexpr uint64_t PacketsInsideWindow = 1;
 		initializePacketStores();
-		const auto packetStoreIds = validPacketStoreIds();
+		const auto PacketStoreIds = validPacketStoreIds();
 		Message telemetry(StorageAndRetrievalService::ServiceType,
 		                  StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM,
 		                  ApplicationId);
-		selectReportInPacketStore(telemetry, packetStoreIds[0]);
+		selectReportInPacketStore(telemetry, PacketStoreIds[0]);
 
-		const Time::DefaultCUC windowStart = TimeGetter::getCurrentTimeDefaultCUC();
-		const Time::DefaultCUC windowEnd = windowStart + windowLength;
+		const Time::DefaultCUC WindowStart = TimeGetter::getCurrentTimeDefaultCUC();
+		const Time::DefaultCUC WindowEnd = WindowStart + WindowLength;
 		Message request(StorageAndRetrievalService::ServiceType,
 		                StorageAndRetrievalService::MessageType::StartByTimeRangeRetrieval, Message::TC, 1);
-		request.appendUint16(numOfPacketStores);
-		for (int i = 0; i < numOfPacketStores; i++) {
-			request.appendString(packetStoreIds[i]);
-			request.append<Time::DefaultCUC>(windowStart);
-			request.append<Time::DefaultCUC>(windowEnd);
+		request.appendUint16(RequestedPacketStores);
+		for (int i = 0; i < RequestedPacketStores; i++) {
+			request.appendString(PacketStoreIds[i]);
+			request.append<Time::DefaultCUC>(WindowStart);
+			request.append<Time::DefaultCUC>(WindowEnd);
 		}
 		MessageParser::execute(request);
 
 		// Only the first packet store selects the report
-		storageAndRetrieval.storeTelemetry(telemetry, windowStart + storageDelay);
-		CHECK(ServiceTests::count() == packetsInsideWindow);
-		for (int i = 0; i < numOfPacketStores; i++) {
-			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[i]).byTimeRangeRetrievalStatusEnabled);
+		storageAndRetrieval.storeTelemetry(telemetry, WindowStart + StorageDelay);
+		CHECK(ServiceTests::count() == PacketsInsideWindow);
+		for (int i = 0; i < RequestedPacketStores; i++) {
+			REQUIRE(storageAndRetrieval.getPacketStore(PacketStoreIds[i]).byTimeRangeRetrievalStatusEnabled);
 		}
 
 		// A message stored after the end retrieval time ends the by-time-range retrieval of every packet store
-		storageAndRetrieval.storeTelemetry(telemetry, windowEnd + storageDelay);
+		storageAndRetrieval.storeTelemetry(telemetry, WindowEnd + StorageDelay);
 		CHECK(ServiceTests::hasNoErrors());
-		CHECK(ServiceTests::count() == packetsInsideWindow);
-		for (int i = 0; i < numOfPacketStores; i++) {
-			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreIds[i]);
+		CHECK(ServiceTests::count() == PacketsInsideWindow);
+		for (int i = 0; i < RequestedPacketStores; i++) {
+			auto& packetStore = storageAndRetrieval.getPacketStore(PacketStoreIds[i]);
 			REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled == false);
 			REQUIRE(packetStore.retrievalEndTime == Time::DefaultCUC());
 		}
@@ -2150,36 +2150,36 @@ TEST_CASE("Reporting the content summary of packet stores") {
 	}
 
 	SECTION("Packets released at the open retrieval start time tag are not left to transfer") {
-		constexpr uint64_t packetTime = 30;
-		constexpr uint64_t releasedPackets = 2;
-		constexpr uint64_t pendingPackets = 1;
-		constexpr NumOfPacketStores reportedPacketStores = 1;
-		constexpr uint16_t fullPercentage = 100;
+		constexpr uint64_t PacketTime = 30;
+		constexpr uint64_t ReleasedPackets = 2;
+		constexpr uint64_t PendingPackets = 1;
+		constexpr NumOfPacketStores ReportedPacketStores = 1;
+		constexpr uint16_t FullPercentage = 100;
 		initializePacketStores();
-		const auto packetStoreIds = validPacketStoreIds();
-		const PacketStoreId& packetStoreId = packetStoreIds[0];
+		const auto PacketStoreIds = validPacketStoreIds();
+		const PacketStoreId& packetStoreId = PacketStoreIds[0];
 		Message telemetry(StorageAndRetrievalService::ServiceType,
 		                  StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM,
 		                  ApplicationId);
 		selectReportInPacketStore(telemetry, packetStoreId);
 
 		storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus = PacketStore::InProgress;
-		storeTelemetryPackets(telemetry, Time::DefaultCUC(packetTime), releasedPackets);
+		storeTelemetryPackets(telemetry, Time::DefaultCUC(PacketTime), ReleasedPackets);
 		executeForPacketStore(StorageAndRetrievalService::MessageType::SuspendOpenRetrievalOfPacketStores, packetStoreId);
-		storeTelemetryPackets(telemetry, Time::DefaultCUC(packetTime), pendingPackets);
+		storeTelemetryPackets(telemetry, Time::DefaultCUC(PacketTime), PendingPackets);
 		executeForPacketStore(StorageAndRetrievalService::MessageType::ReportContentSummaryOfPacketStores, packetStoreId);
 
 		CHECK(ServiceTests::hasNoErrors());
-		REQUIRE(ServiceTests::count() == releasedPackets + reportedPacketStores);
-		Message report = ServiceTests::get(releasedPackets);
+		REQUIRE(ServiceTests::count() == ReleasedPackets + ReportedPacketStores);
+		Message report = ServiceTests::get(ReleasedPackets);
 		REQUIRE(report.messageType == StorageAndRetrievalService::MessageType::PacketStoreContentSummaryReport);
-		REQUIRE(report.readUint16() == reportedPacketStores);
+		REQUIRE(report.readUint16() == ReportedPacketStores);
 		report.skipBytes(ECSSPacketStoreIdSize);
-		CHECK(report.read<Time::DefaultCUC>() == Time::DefaultCUC(packetTime));
-		CHECK(report.read<Time::DefaultCUC>() == Time::DefaultCUC(packetTime));
-		CHECK(report.read<Time::DefaultCUC>() == Time::DefaultCUC(packetTime));
-		CHECK(report.read<PercentageFilled>() == (releasedPackets + pendingPackets) * fullPercentage / ECSSMaxPacketStoreSize);
-		CHECK(report.read<PercentageFilled>() == pendingPackets * fullPercentage / ECSSMaxPacketStoreSize);
+		CHECK(report.read<Time::DefaultCUC>() == Time::DefaultCUC(PacketTime));
+		CHECK(report.read<Time::DefaultCUC>() == Time::DefaultCUC(PacketTime));
+		CHECK(report.read<Time::DefaultCUC>() == Time::DefaultCUC(PacketTime));
+		CHECK(report.read<PercentageFilled>() == (ReleasedPackets + PendingPackets) * FullPercentage / ECSSMaxPacketStoreSize);
+		CHECK(report.read<PercentageFilled>() == PendingPackets * FullPercentage / ECSSMaxPacketStoreSize);
 
 		ServiceTests::reset();
 		Services.reset();

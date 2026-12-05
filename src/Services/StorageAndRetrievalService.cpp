@@ -364,13 +364,13 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 
 		// Requirement 6.15.3.5.2d(4): a time window that lies entirely in the past and contains no stored packet
 		// can never yield any packet, so the instruction is rejected.
-		const bool timeWindowContainsPackets =
+		const bool TimeWindowContainsPackets =
 		    std::any_of(packetStore.storedTelemetryPackets.begin(), packetStore.storedTelemetryPackets.end(),
 		                [retrievalStartTime, retrievalEndTime](const auto& storedPacket) {
 			                return storedPacket.first >= retrievalStartTime and storedPacket.first <= retrievalEndTime;
 		                });
-		const bool timeWindowInThePast = retrievalEndTime < TimeGetter::getCurrentTimeDefaultCUC();
-		if (timeWindowInThePast and not timeWindowContainsPackets) {
+		const bool TimeWindowInThePast = retrievalEndTime < TimeGetter::getCurrentTimeDefaultCUC();
+		if (TimeWindowInThePast and not TimeWindowContainsPackets) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::ByTimeRangeRetrievalTimeWindowInThePast);
 			continue;
 		}
@@ -392,7 +392,7 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 			releaseMessage(storedPacket.second);
 		}
 
-		if (timeWindowInThePast) {
+		if (TimeWindowInThePast) {
 			endByTimeRangeRetrieval(packetStore);
 		}
 	}
@@ -536,13 +536,13 @@ bool StorageAndRetrievalService::resumeOpenRetrieval(PacketStore& packetStore, c
 	// Packets are stored chronologically, so releasing every packet from the open retrieval start time tag
 	// onwards only requires skipping the packets that are older than the tag, and the packets at the tag that the
 	// open retrieval has released.
-	const Time::DefaultCUC startTimeTag = packetStore.openRetrievalStartTimeTag;
+	const Time::DefaultCUC StartTimeTag = packetStore.openRetrievalStartTimeTag;
 	auto releasedAtStartTimeTag = packetStore.packetsReleasedAtOpenRetrievalStartTimeTag;
 	for (auto& storedPacket: packetStore.storedTelemetryPackets) {
-		if (storedPacket.first < startTimeTag) {
+		if (storedPacket.first < StartTimeTag) {
 			continue;
 		}
-		if (releasedAtStartTimeTag > 0 and storedPacket.first == startTimeTag) {
+		if (releasedAtStartTimeTag > 0 and storedPacket.first == StartTimeTag) {
 			releasedAtStartTimeTag--;
 			continue;
 		}
