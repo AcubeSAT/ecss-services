@@ -42,11 +42,36 @@ namespace Filesystem {
 	};
 
 	/**
-	 * The type of a node in the file system
+	 * The type of a node in the file system, with the object type values of ECSS Table 8-28
 	 */
 	enum class NodeType : uint8_t {
-		Directory = 0,
-		File = 1
+		File = 0,
+		Directory = 1
+	};
+
+	/**
+	 * An object of a repository, as a TM[23,13] repository content summary reports it
+	 */
+	struct DirectoryContentSummaryNotification {
+		NodeType nodeType{};
+		ObjectPath objectName;
+	};
+
+	/**
+	 * Maximum number of file system nodes (files + directories) that can be reported in a single
+	 * TM[23,13] repository content summary report.
+	 */
+	constexpr uint8_t MaxDirectoryNotifications = 32;
+
+	/**
+	 * The objects of a repository, which a TM[23,13] repository content summary reports
+	 */
+	struct DirectoryContentSummary {
+		etl::vector<DirectoryContentSummaryNotification, MaxDirectoryNotifications> notifications;
+		/**
+		 * Set when the repository holds more objects than notifications can hold
+		 */
+		bool isTruncated = false;
 	};
 
 	/**
@@ -108,6 +133,14 @@ namespace Filesystem {
 	enum class DirectoryRenameError : uint8_t {
 		DirectoryDoesNotExist = 0,
 		DirectoryContainsLockedFile = 1,
+		UnknownError = 255
+	};
+
+	/**
+	 * Possible errors returned by the filesystem during a repository content summary
+	 */
+	enum class ReportDirectorySummaryError : uint8_t {
+		DirectoryDoesNotExist = 0,
 		UnknownError = 255
 	};
 
@@ -174,6 +207,16 @@ namespace Filesystem {
 	 * @return The directory rename error, if the rename fails
 	 */
 	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath);
+
+	/**
+	 * Lists the objects directly in a directory, with the name and the type (file or directory) of each, using platform
+	 * specific filesystem functions. The "." and ".." entries aren't objects of the directory.
+	 * If an object name is longer than ObjectPathSize, it returns UnknownError.
+	 * @param path A String representing the path of the directory on the filesystem
+	 * @param summary Receives the objects of the directory
+	 * @return Optionally, a directory summary error. If no errors occur, returns etl::nullopt
+	 */
+	etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
 
 	/**
 	 * Gets the file metadata
