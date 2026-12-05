@@ -243,13 +243,13 @@ void StorageAndRetrievalService::removeOldestPacket(PacketStore& packetStore) {
 
 void StorageAndRetrievalService::releaseOpenRetrievalPacket(PacketStore& packetStore,
                                                             std::pair<Time::DefaultCUC, Message>& storedPacket) {
-	releaseMessage(storedPacket.second);
 	if (storedPacket.first > packetStore.openRetrievalStartTimeTag) {
 		packetStore.openRetrievalStartTimeTag = storedPacket.first;
 		packetStore.packetsReleasedAtOpenRetrievalStartTimeTag = 1;
 	} else if (storedPacket.first == packetStore.openRetrievalStartTimeTag) {
 		packetStore.packetsReleasedAtOpenRetrievalStartTimeTag++;
 	}
+	releaseMessage(storedPacket.second);
 }
 
 void StorageAndRetrievalService::endByTimeRangeRetrieval(PacketStore& packetStore) {
