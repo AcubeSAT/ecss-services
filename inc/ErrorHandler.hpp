@@ -475,6 +475,14 @@ public:
 		 */
 		UnknownEventDefinition = 67,
 		/**
+		 * Search file pattern is empty or contains illegal characters
+		 */
+		InvalidSearchPattern = 68,
+		/**
+		 * The files or directories that a request reports don't fit in one report (ST[23])
+		 */
+		ObjectsDoNotFitInReport = 69,
+		/**
 		 * The file copy operation ID requested is already in use by another process
 		 */
 		FileCopyOperationIdAlreadyInUse = 70,
@@ -571,6 +579,10 @@ public:
 		 * A lock/unlock file command was requested on a directory
 		 */
 		AttemptedAccessModificationOnDirectory = 11,
+		/**
+		 * A rename directory command was requested on a directory that contains a locked file
+		 */
+		AttemptedRenameOnDirectoryThatContainsLockedFile = 12,
 		/**
 		 * A copy file operation was requested on a file that already exists in the destination
 		 */

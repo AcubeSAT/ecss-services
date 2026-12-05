@@ -4,6 +4,8 @@
 #include <queue>
 #include <system_error>
 
+#include "Helpers/FilepathValidators.hpp"
+
 #include "Platform/x86/Helpers/FileSystemRegistry.hpp"
 #include "Platform/x86/Helpers/TestFilesystem.hpp"
 #include "ServicePool.hpp"
@@ -130,6 +132,34 @@ namespace Filesystem {
 		return {};
 	}
 
+	etl::optional<FileSearchError> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles) {
+		try {
+			if (not fs::is_directory(repositoryPath.data())) {
+				return FileSearchError::DirectoryDoesNotExist;
+			}
+
+			for (const auto& entry : fs::directory_iterator(repositoryPath.data())) {
+				if (not entry.is_regular_file()) {
+					continue;
+				}
+				const std::string fileName = entry.path().filename().string();
+				if (fileName.size() > ObjectPathSize) {
+					return FileSearchError::UnknownError;
+				}
+				if (FilepathValidators::matchesSearchPattern(ObjectPath(fileName.c_str()), searchPattern)) {
+					if (foundFiles.paths.full()) {
+						foundFiles.isTruncated = true;
+						break;
+					}
+					foundFiles.paths.emplace_back(entry.path().string().c_str());
+				}
+			}
+		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
+			return FileSearchError::UnknownError;
+		}
+		return {};
+	}
+
 	void startFileCopyOperation(const FileCopyOperationId operationId) {
 		queuedOperations.push(operationId);
 	}
@@ -179,6 +209,58 @@ namespace Filesystem {
 		} else {
 			return DirectoryDeletionError::UnknownError;
 		}
+	}
+
+	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath) {
+		if (const etl::optional<NodeType> nodeType = getNodeType(oldPath); not nodeType) {
+			return etl::unexpected(DirectoryRenameError::DirectoryDoesNotExist);
+		}
+
+		try {
+			for (const auto& entry: fs::recursive_directory_iterator(oldPath.data())) {
+				const std::string entryPath = entry.path().string();
+				if (entryPath.size() > FullPathSize) {
+					return etl::unexpected(DirectoryRenameError::UnknownError);
+				}
+				if (entry.is_regular_file() && FileLockStatus::Locked == getFileLockStatus(entryPath.c_str())) {
+					return etl::unexpected(DirectoryRenameError::DirectoryContainsLockedFile);
+				}
+			}
+		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
+			return etl::unexpected(DirectoryRenameError::UnknownError);
+		}
+
+		std::error_code ec;
+		fs::rename(oldPath.data(), newPath.data(), ec);
+		if (ec) {
+			return etl::unexpected(DirectoryRenameError::UnknownError);
+		}
+
+		return {};
+	}
+
+	etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary) {
+		if (not getNodeType(path)) {
+			return ReportDirectorySummaryError::DirectoryDoesNotExist;
+		}
+
+		try {
+			for (const auto& entry : fs::directory_iterator(path.data())) {
+				if (summary.notifications.full()) {
+					summary.isTruncated = true;
+					break;
+				}
+				const std::string objectName = entry.path().filename().string();
+				if (objectName.size() > ObjectPathSize) {
+					return ReportDirectorySummaryError::UnknownError;
+				}
+				summary.notifications.push_back({(entry.is_directory() ? NodeType::Directory : NodeType::File), objectName.c_str()});
+			}
+		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
+			return ReportDirectorySummaryError::UnknownError;
+		}
+
+		return {};
 	}
 
 	uint32_t getUnallocatedMemory() {
