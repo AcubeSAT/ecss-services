@@ -1,5 +1,4 @@
 #include "Service.hpp"
-#include "Helpers/TimeGetter.hpp"
 #include "ServicePool.hpp"
 
 void Service::handleMessage(Message& message) {
@@ -8,8 +7,9 @@ void Service::handleMessage(Message& message) {
 	platformSpecificHandleMessage(message);
 
 #ifdef SERVICE_STORAGEANDRETRIEVAL
-	// ST[15] decides on its own which packet stores (if any) shall store this message.
-	Services.storageAndRetrieval.storeTelemetry(message, TimeGetter::getCurrentTimeDefaultCUC());
+	// ST[15] decides on its own which packet stores (if any) shall store this message. The storage time stamp is the
+	// time tag of the message (packet-based time-stamping, 6.15.3.2a).
+	Services.storageAndRetrieval.storeTelemetry(message, message.timeTag);
 #endif
 
 #ifdef SERVICE_REALTIMEFORWARDINGCONTROL

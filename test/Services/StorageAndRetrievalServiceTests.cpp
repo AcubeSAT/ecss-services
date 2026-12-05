@@ -1212,6 +1212,35 @@ TEST_CASE("Open retrieval of packets that share a time stamp") {
 	}
 }
 
+TEST_CASE("Retrieved packets keep the time tag of their report") {
+	constexpr auto RetrievalDelay = std::chrono::seconds(10);
+	constexpr uint64_t RetrievedPackets = 1;
+	initializePacketStores();
+	const auto PacketStoreIds = validPacketStoreIds();
+	const PacketStoreId& packetStoreId = PacketStoreIds[0];
+	Message telemetry(StorageAndRetrievalService::ServiceType,
+	                  StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM,
+	                  ApplicationId);
+	selectReportInPacketStore(telemetry, packetStoreId);
+	telemetry.finalize();
+	storageAndRetrieval.storeTelemetry(telemetry, telemetry.timeTag);
+
+	UTCTimestamp retrievalTime = ServiceTests::getMockTime();
+	retrievalTime += RetrievalDelay;
+	ServiceTests::setMockTime(retrievalTime);
+	executeForPacketStore(StorageAndRetrievalService::MessageType::ResumeOpenRetrievalOfPacketStores, packetStoreId);
+
+	CHECK(ServiceTests::hasNoErrors());
+	REQUIRE(ServiceTests::count() == RetrievedPackets);
+	String<CCSDSMaxMessageSize> retrievedPacket = MessageParser::compose(ServiceTests::get(0));
+	const Message ParsedPacket =
+	    MessageParser::parse(reinterpret_cast<const uint8_t*>(retrievedPacket.data()), retrievedPacket.size());
+	CHECK(ParsedPacket.timeTag == telemetry.timeTag);
+
+	ServiceTests::reset();
+	Services.reset();
+}
+
 TEST_CASE("Suspending the open retrieval process") {
 	SECTION("Successful suspension of the open retrieval") {
 		initializePacketStores();
