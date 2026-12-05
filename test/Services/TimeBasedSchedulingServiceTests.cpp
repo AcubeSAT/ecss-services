@@ -40,13 +40,13 @@ Message testMessage1, testMessage2, testMessage3, testMessage4;
 Time::DefaultCUC currentTime;
 bool messagesPopulated = false; // Indicate whether the test messages are initialized
 
-constexpr uint16_t singleInstruction = 1;
-constexpr size_t singleActivity = 1;
-constexpr uint64_t singleError = 1;
-constexpr SequenceCount testMessage1SequenceCount = 1;
-constexpr SequenceCount testMessage2SequenceCount = 2;
-constexpr SequenceCount testMessage3SequenceCount = 3;
-constexpr SequenceCount testMessage4SequenceCount = 4;
+static constexpr uint16_t SingleInstruction = 1;
+static constexpr size_t SingleActivity = 1;
+static constexpr uint64_t SingleError = 1;
+static constexpr SequenceCount TestMessage1SequenceCount = 1;
+static constexpr SequenceCount TestMessage2SequenceCount = 2;
+static constexpr SequenceCount TestMessage3SequenceCount = 3;
+static constexpr SequenceCount TestMessage4SequenceCount = 4;
 
 /**
  * Appends a TC[11,4] instruction with @p releaseTime and @p request as a full TC packet
@@ -57,12 +57,19 @@ static void appendInstruction(Message& insertRequest, const Time::DefaultCUC& re
 }
 
 /**
+ * Appends a request identifier to a TC[11,5], TC[11,7], TC[11,9] or TC[11,12] instruction
+ */
+static void appendRequestID(Message& message, ApplicationProcessUserId sourceID, ApplicationProcessId applicationID, SequenceCount sequenceCount) {
+	message.append<ApplicationProcessUserId>(sourceID);
+	message.append<ApplicationProcessId>(applicationID);
+	message.append<SequenceCount>(sequenceCount);
+}
+
+/**
  * Appends the request identifier of @p request to a TC[11,5], TC[11,7], TC[11,9] or TC[11,12] instruction
  */
 static void appendRequestID(Message& message, const Message& request) {
-	message.append<ApplicationProcessUserId>(request.sourceId);
-	message.append<ApplicationProcessId>(request.applicationId);
-	message.append<SequenceCount>(request.packetSequenceCount);
+	appendRequestID(message, request.sourceId, request.applicationId, request.packetSequenceCount);
 }
 
 /**
@@ -84,25 +91,25 @@ auto activityInsertion(TimeBasedSchedulingService& timeService) {
 		testMessage1.serviceType = MemoryManagementService::ServiceType;
 		testMessage1.messageType = MemoryManagementService::MessageType::DumpRawMemoryData;
 		testMessage1.packetType = Message::TC;
-		testMessage1.packetSequenceCount = testMessage1SequenceCount;
+		testMessage1.packetSequenceCount = TestMessage1SequenceCount;
 		testMessage1.appendUint16(4253); // Append dummy data
 
 		testMessage2.serviceType = ParameterStatisticsService::ServiceType;
 		testMessage2.messageType = ParameterStatisticsService::MessageType::DisablePeriodicParameterReporting;
 		testMessage2.packetType = Message::TC;
-		testMessage2.packetSequenceCount = testMessage2SequenceCount;
+		testMessage2.packetSequenceCount = TestMessage2SequenceCount;
 		testMessage2.appendUint16(45667); // Append dummy data
 
 		testMessage3.serviceType = HousekeepingService::ServiceType;
 		testMessage3.messageType = HousekeepingService::MessageType::EnablePeriodicHousekeepingParametersReport;
 		testMessage3.packetType = Message::TC;
-		testMessage3.packetSequenceCount = testMessage3SequenceCount;
+		testMessage3.packetSequenceCount = TestMessage3SequenceCount;
 		testMessage3.appendUint16(456); // Append dummy data
 
 		testMessage4.serviceType = OnBoardMonitoringService::ServiceType;
 		testMessage4.messageType = OnBoardMonitoringService::MessageType::ChangeMaximumTransitionReportingDelay;
 		testMessage4.packetType = Message::TC;
-		testMessage4.packetSequenceCount = testMessage4SequenceCount;
+		testMessage4.packetSequenceCount = TestMessage4SequenceCount;
 		testMessage4.appendUint16(934); // Append dummy data
 
 		messagesPopulated = true; // Indicate initialized test messages
@@ -193,7 +200,7 @@ static void insertActivity(const Message& request, const Time::DefaultCUC& relea
 	scheduledRequest.packetSequenceCount = sequenceCount;
 
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
-	receivedMessage.appendUint16(singleInstruction);
+	receivedMessage.appendUint16(SingleInstruction);
 	appendInstruction(receivedMessage, releaseTime, scheduledRequest);
 
 	timeBasedService.insertActivities(receivedMessage);
@@ -219,7 +226,7 @@ TEST_CASE("Execute an activity whose request changes the schedule", "[service][s
 		const Time::DefaultCUC releaseTimeAfterReset = now + 300s;
 		constexpr SequenceCount sequenceCountAfterReset = 2;
 		insertActivity(otherRequest, releaseTimeAfterReset, sequenceCountAfterReset);
-		REQUIRE(unit_test::Tester::scheduledActivities(timeBasedService).size() == singleActivity);
+		REQUIRE(unit_test::Tester::scheduledActivities(timeBasedService).size() == SingleActivity);
 
 		enableScheduleExecution();
 		REQUIRE(timeBasedService.executeScheduledActivity(releaseTimeAfterReset) == Time::DefaultCUC::max());
@@ -277,7 +284,7 @@ TEST_CASE("Execute every activity whose release time is reached", "[service][st1
 	CHECK(ServiceTests::get(1).messageType == TestService::MessageType::AreYouAliveTestReport);
 
 	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-	REQUIRE(scheduledActivities.size() == singleActivity);
+	REQUIRE(scheduledActivities.size() == SingleActivity);
 	CHECK(scheduledActivities.at(0)->requestID.sequenceCount == laterSequenceCount);
 }
 
@@ -449,14 +456,14 @@ TEST_CASE("TC[11,4] Activity insertion identifies each activity by its request",
 
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId, insertSourceId);
 	receivedMessage.packetSequenceCount = insertSequenceCount;
-	receivedMessage.appendUint16(singleInstruction);
+	receivedMessage.appendUint16(SingleInstruction);
 	appendInstruction(receivedMessage, releaseTime, request);
 
 	MessageParser::execute(receivedMessage);
 	CHECK(ServiceTests::hasNoErrors());
 
 	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-	REQUIRE(scheduledActivities.size() == singleActivity);
+	REQUIRE(scheduledActivities.size() == SingleActivity);
 	CHECK(scheduledActivities.at(0)->requestID.sourceID == requestSourceId);
 	CHECK(scheduledActivities.at(0)->requestID.applicationID == ApplicationId);
 	CHECK(scheduledActivities.at(0)->requestID.sequenceCount == requestSequenceCount);
@@ -478,11 +485,11 @@ TEST_CASE("TC[11,4] Activity insertion with a request for another application pr
 	appendInstruction(receivedMessage, releaseTime, request);
 
 	MessageParser::execute(receivedMessage);
-	CHECK(ServiceTests::countErrors() == singleError);
+	CHECK(ServiceTests::countErrors() == SingleError);
 	CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
 
 	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-	REQUIRE(scheduledActivities.size() == singleActivity);
+	REQUIRE(scheduledActivities.size() == SingleActivity);
 	CHECK(scheduledActivities.at(0)->request == request);
 }
 
@@ -498,7 +505,7 @@ TEST_CASE("TC[11,4] Activity insertion with a request larger than an activity ca
 	}
 
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
-	receivedMessage.appendUint16(singleInstruction);
+	receivedMessage.appendUint16(SingleInstruction);
 
 	SECTION("The largest request") {
 		appendInstruction(receivedMessage, releaseTime, request);
@@ -506,7 +513,7 @@ TEST_CASE("TC[11,4] Activity insertion with a request larger than an activity ca
 
 		CHECK(ServiceTests::hasNoErrors());
 		const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-		REQUIRE(scheduledActivities.size() == singleActivity);
+		REQUIRE(scheduledActivities.size() == SingleActivity);
 		CHECK(scheduledActivities.at(0)->request == request);
 	}
 
@@ -515,7 +522,7 @@ TEST_CASE("TC[11,4] Activity insertion with a request larger than an activity ca
 		appendInstruction(receivedMessage, releaseTime, request);
 		MessageParser::execute(receivedMessage);
 
-		CHECK(ServiceTests::countErrors() == singleError);
+		CHECK(ServiceTests::countErrors() == SingleError);
 		CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
 		CHECK(unit_test::Tester::scheduledActivities(timeBasedService).empty());
 	}
@@ -546,11 +553,11 @@ TEST_CASE("TC[11,4] Activity insertion with more instructions than its data hold
 	}
 
 	MessageParser::execute(receivedMessage);
-	CHECK(ServiceTests::countErrors() == singleError);
+	CHECK(ServiceTests::countErrors() == SingleError);
 	CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
 
 	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-	REQUIRE(scheduledActivities.size() == singleActivity);
+	REQUIRE(scheduledActivities.size() == SingleActivity);
 	CHECK(scheduledActivities.at(0)->request == request);
 }
 
@@ -674,16 +681,11 @@ TEST_CASE("TC[11,7] Time shift activities by ID against the earliest activity", 
 
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::TimeShiftActivitiesById, Message::TC, 1);
 	receivedMessage.appendRelativeTime(-500);
-	auto appendRequestID = [&receivedMessage](ApplicationProcessId applicationID, SequenceCount sequenceCount) {
-		receivedMessage.append<ApplicationProcessUserId>(0);
-		receivedMessage.append<ApplicationProcessId>(applicationID);
-		receivedMessage.append<SequenceCount>(sequenceCount);
-	};
 
 	SECTION("The earliest activity would be released too early") {
 		receivedMessage.appendUint16(2);
-		appendRequestID(ApplicationId, earlierSequenceCount);
-		appendRequestID(ApplicationId, laterSequenceCount);
+		appendRequestID(receivedMessage, request.sourceId, ApplicationId, earlierSequenceCount);
+		appendRequestID(receivedMessage, request.sourceId, ApplicationId, laterSequenceCount);
 
 		timeBasedService.timeShiftActivitiesByID(receivedMessage);
 		CHECK(ServiceTests::countErrors() == 1);
@@ -698,8 +700,8 @@ TEST_CASE("TC[11,7] Time shift activities by ID against the earliest activity", 
 	SECTION("Unknown request ID next to a valid instruction") {
 		const ApplicationProcessId unknownApplicationID = 80;
 		receivedMessage.appendUint16(2);
-		appendRequestID(unknownApplicationID, 0);
-		appendRequestID(ApplicationId, laterSequenceCount);
+		appendRequestID(receivedMessage, request.sourceId, unknownApplicationID, earlierSequenceCount);
+		appendRequestID(receivedMessage, request.sourceId, ApplicationId, laterSequenceCount);
 
 		timeBasedService.timeShiftActivitiesByID(receivedMessage);
 		CHECK(ServiceTests::countErrors() == 1);
@@ -719,12 +721,8 @@ TEST_CASE("TC[11,7] Time shift activities by ID against the earliest activity", 
 		Message wrappingShift(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::TimeShiftActivitiesById, Message::TC, 1);
 		wrappingShift.appendRelativeTime(2000);
 		wrappingShift.appendUint16(2);
-		wrappingShift.append<ApplicationProcessUserId>(0);
-		wrappingShift.append<ApplicationProcessId>(ApplicationId);
-		wrappingShift.append<SequenceCount>(earlierSequenceCount);
-		wrappingShift.append<ApplicationProcessUserId>(0);
-		wrappingShift.append<ApplicationProcessId>(ApplicationId);
-		wrappingShift.append<SequenceCount>(lastSequenceCount);
+		appendRequestID(wrappingShift, request.sourceId, ApplicationId, earlierSequenceCount);
+		appendRequestID(wrappingShift, request.sourceId, ApplicationId, lastSequenceCount);
 
 		timeBasedService.timeShiftActivitiesByID(wrappingShift);
 		CHECK(ServiceTests::countErrors() == 1);
@@ -738,8 +736,8 @@ TEST_CASE("TC[11,7] Time shift activities by ID against the earliest activity", 
 
 	SECTION("Repeated request ID") {
 		receivedMessage.appendUint16(2);
-		appendRequestID(ApplicationId, laterSequenceCount);
-		appendRequestID(ApplicationId, laterSequenceCount);
+		appendRequestID(receivedMessage, request.sourceId, ApplicationId, laterSequenceCount);
+		appendRequestID(receivedMessage, request.sourceId, ApplicationId, laterSequenceCount);
 
 		timeBasedService.timeShiftActivitiesByID(receivedMessage);
 		CHECK(ServiceTests::hasNoErrors());
