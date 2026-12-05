@@ -589,8 +589,8 @@ etl::expected<void, FileManagementService::FileCopyOperation::OperationRegistrat
 	if (findFileCopyOperation(operationId) != nullptr) {
 		return etl::unexpected(FileCopyOperation::OperationRegistrationError::OPERATION_ID_ALREADY_EXISTS);
 	}
-	auto idleSlot = std::find_if(fileCopyOperations.begin(), fileCopyOperations.end(), [](const FileCopyOperation& operation) {
-		return operation.state == FileCopyOperation::State::IDLE;
+	auto* idleSlot = std::find_if(fileCopyOperations.begin(), fileCopyOperations.end(), [](const FileCopyOperation& operation) {
+		return not operation.isActive();
 	});
 	if (idleSlot == fileCopyOperations.end()) {
 		return etl::unexpected(FileCopyOperation::OperationRegistrationError::MAXIMUM_CONCURRENT_OPERATIONS_REACHED);
