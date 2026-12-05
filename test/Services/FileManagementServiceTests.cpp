@@ -856,6 +856,166 @@ TEST_CASE("Delete a directory TC[23,10]", "[service][st23]") {
 	fs::remove_all("st23");
 }
 
+/**
+ * Executes a TC[23,11] rename a directory request
+ */
+static void requestRenameDirectory(const char* repositoryPath, const char* directoryName, const char* newDirectoryName) {
+	Message request(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
+	request.appendOctetString(Filesystem::ObjectPath(repositoryPath));
+	request.appendOctetString(Filesystem::ObjectPath(directoryName));
+	request.appendOctetString(Filesystem::ObjectPath(newDirectoryName));
+	MessageParser::execute(request);
+}
+
+TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
+	constexpr int expectedErrors = 1;
+	fs::create_directories("st23/directory_to_rename");
+
+	SECTION("Good scenario") {
+		std::ofstream("st23/directory_to_rename/file").close();
+		fs::create_directory("st23/directory_to_rename/inner");
+
+		requestRenameDirectory("st23", "directory_to_rename", "newDirectory");
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(fs::exists("st23/directory_to_rename") == false);
+		CHECK(fs::exists("st23/newDirectory") == true);
+		CHECK(fs::is_regular_file("st23/newDirectory/file"));
+		CHECK(fs::is_directory("st23/newDirectory/inner"));
+	}
+
+	SECTION("Directory does not exist") {
+		requestRenameDirectory("st23", "directory_to_rename_1", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+	}
+
+	SECTION("Repository name has a wildcard") {
+		requestRenameDirectory("test1*", "test2", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
+	}
+
+	SECTION("Old directory name has a wildcard") {
+		requestRenameDirectory("test1", "test2*", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
+	}
+
+	SECTION("New directory name has a wildcard") {
+		requestRenameDirectory("test1", "test2", "newDirect*ry");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
+	}
+
+	SECTION("Object's repository is a file, so it cannot be renamed with this TC") {
+		std::ofstream fileAsRepository("st23/file");
+		fileAsRepository.close();
+		requestRenameDirectory("st23/file", "test4", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::RepositoryPathLeadsToFile));
+	}
+
+	SECTION("The directory contains a locked file") {
+		std::ofstream fileAsRepository("st23/directory_to_rename/file");
+		fileAsRepository.close();
+		REQUIRE(Filesystem::lockFile("st23/directory_to_rename/file").has_value());
+		requestRenameDirectory("st23", "directory_to_rename", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::AttemptedRenameOnDirectoryThatContainsLockedFile));
+		CHECK(fs::is_directory("st23/directory_to_rename"));
+		CHECK_FALSE(fs::exists("st23/newDirectory"));
+	}
+
+	SECTION("A sub-directory contains a locked file") {
+		fs::create_directory("st23/directory_to_rename/inner");
+		std::ofstream("st23/directory_to_rename/inner/file").close();
+		REQUIRE(Filesystem::lockFile("st23/directory_to_rename/inner/file").has_value());
+
+		requestRenameDirectory("st23", "directory_to_rename", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::AttemptedRenameOnDirectoryThatContainsLockedFile));
+		CHECK(fs::is_directory("st23/directory_to_rename"));
+		CHECK_FALSE(fs::exists("st23/newDirectory"));
+	}
+
+	SECTION("Old directory name leads to a file") {
+		std::ofstream fileToRename("st23/file_to_rename");
+		fileToRename << "data";
+		fileToRename.close();
+		requestRenameDirectory("st23", "file_to_rename", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+		CHECK(fs::is_regular_file("st23/file_to_rename"));
+		CHECK_FALSE(fs::exists("st23/newDirectory"));
+	}
+
+	SECTION("New directory name is a path") {
+		fs::create_directories("st23/nested");
+		requestRenameDirectory("st23", "directory_to_rename", "nested/newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+		CHECK(fs::is_directory("st23/directory_to_rename"));
+		CHECK_FALSE(fs::exists("st23/nested/newDirectory"));
+	}
+
+	SECTION("New directory name refers to the parent directory") {
+		requestRenameDirectory("st23", "directory_to_rename", "..");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+		CHECK(fs::is_directory("st23/directory_to_rename"));
+	}
+
+	SECTION("New directory name is taken") {
+		fs::create_directories("st23/existingDirectory");
+		requestRenameDirectory("st23", "directory_to_rename", "existingDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+		CHECK(fs::is_directory("st23/directory_to_rename"));
+		CHECK(fs::is_directory("st23/existingDirectory"));
+	}
+
+	SECTION("New directory name is taken by a file") {
+		std::ofstream("st23/existingFile").close();
+		requestRenameDirectory("st23", "directory_to_rename", "existingFile");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+		CHECK(fs::is_directory("st23/directory_to_rename"));
+		CHECK(fs::is_regular_file("st23/existingFile"));
+	}
+
+	SECTION("A path inside the directory is too long to check for locks") {
+		constexpr size_t nameSize = 150;
+		const std::string longName(nameSize, 'd');
+		const std::string longPath = "st23/directory_to_rename/" + longName + "/" + longName;
+		REQUIRE(longPath.size() > Filesystem::FullPathSize);
+		fs::create_directories(longPath);
+		requestRenameDirectory("st23", "directory_to_rename", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnknownExecutionCompletionError));
+		CHECK(fs::is_directory("st23/directory_to_rename"));
+	}
+
+	SECTION("Old directory name is a path") {
+		fs::create_directories("st23/directory_to_rename/inner");
+		requestRenameDirectory("st23", "directory_to_rename/inner", "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+		CHECK(fs::is_directory("st23/directory_to_rename/inner"));
+		CHECK_FALSE(fs::exists("st23/directory_to_rename/newDirectory"));
+	}
+
+	SECTION("Old directory name is empty, '.' or '..'") {
+		const char* oldDirectoryName = GENERATE("", ".", "..");
+		requestRenameDirectory("st23", oldDirectoryName, "newDirectory");
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+		CHECK(fs::is_directory("st23/directory_to_rename"));
+		CHECK_FALSE(fs::exists("st23/newDirectory"));
+	}
+
+	fs::remove_all("st23");
+}
+
 TEST_CASE("Observe available unallocated memory 6.23.4.7", "[service][st23]") {
 	uint32_t freeMemory = Services.fileManagement.getUnallocatedMemory();
 	CHECK(freeMemory == 42);

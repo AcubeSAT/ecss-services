@@ -38,4 +38,11 @@ namespace FilepathValidators {
 	 * @return true if the name matches the pattern, false otherwise.
 	 */
 	bool matchesSearchPattern(const etl::istring& name, const etl::istring& pattern);
+
+	/**
+	 * Checks that a name is the name of one object in a repository: it is not empty, "." or "..", and has no '/'.
+	 * @param name The object name passed as a String.
+	 * @return true if the name is valid, false otherwise.
+	 */
+	bool isValidObjectName(const Filesystem::ObjectPath& name);
 } //namespace FilepathValidators

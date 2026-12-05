@@ -49,4 +49,8 @@ namespace FilepathValidators {
 		}
 		return patternIndex == pattern.size();
 	}
+
+	bool isValidObjectName(const Filesystem::ObjectPath& name) {
+		return not name.empty() && name.find('/') == Filesystem::ObjectPath::npos && name != "." && name != "..";
+	}
 } // namespace FilepathValidators

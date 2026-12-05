@@ -153,6 +153,16 @@ public:
 	void deleteDirectory(Message& message);
 
 	/**
+	 * TC[23,11] Rename a directory
+	 * Checks done prior to renaming a directory:
+	 * - The repository's path and the directory names do not contain a wildcard
+	 * - The repository's path leads to a directory
+	 * - The old directory name is a valid object name that leads to a directory in the repository
+	 * - The new directory name is a valid object name that no object in the repository has
+	 */
+	void renameDirectory(Message& message);
+
+	/**
 	 * Ask the FS for the available unallocated memory and return it.
 	 * 
 	 * @return uint32_t The bytes of available unallocated memory 
