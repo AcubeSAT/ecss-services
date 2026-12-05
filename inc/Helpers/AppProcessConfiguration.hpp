@@ -103,7 +103,7 @@ public:
 	 * @return True: if the service type is valid and passes all the necessary error checking.
 	 */
 	bool checkServiceCanBeAdded(Message& request, ApplicationProcessId applicationID, uint8_t numOfMessages,
-	    ServiceTypeNum serviceType);
+	    ServiceTypeNum serviceType) const;
 
 	/**
 	 * Checks whether the requested application process is present in the application process configuration.

@@ -58,7 +58,7 @@ bool ApplicationProcessConfiguration::checkApplicationOfAppProcessConfigValid(Me
 }
 
 bool ApplicationProcessConfiguration::checkServiceCanBeAdded(Message& request, ApplicationProcessId applicationID,
-    uint8_t numOfMessages, ServiceTypeNum serviceType) {
+    uint8_t numOfMessages, ServiceTypeNum serviceType) const {
 	if (AllReportTypes::findReportTypes(serviceType).empty()) {
 		rejectReportTypes(request, numOfMessages, ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition);
 		return false;
