@@ -37,7 +37,7 @@ public:
 	/**
 	 * The type of Time::DefaultCUC that the subservice sets to each incoming telemetry packet.
 	 */
-	TimeStampType timeStamping = PacketBased;
+	TimeStampType timeStamping = StorageBased;
 
 	/**
 	 * The packet selection sub-service of the Storage and Retrieval service.

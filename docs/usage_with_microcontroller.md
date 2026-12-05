@@ -99,7 +99,8 @@ Whenever PUS telemetry is generated, it needs to be stored, transmitted or sent 
 This function performs the following:
 1. Calls @ref Service::platformSpecificHandleMessage(), a platform-specific callback, for any misc functionality
 (e.g. logging).
-2. Stores the packet in the interested packet stores (if **ST[15] - on-board storage** is enabled)
+2. Stores the packet in the interested packet stores (if **ST[15] - on-board storage** is enabled), time-stamped with
+the storage time from `TimeGetter::getCurrentTimeDefaultCUC()`
 3. Calls @ref Service::releaseMessage(), a platform-specific callback, if the real-time forwarding configuration of
 **ST[14] - real-time forwarding control** contains the message type (or unconditionally, when ST[14] is not enabled)
 
@@ -107,13 +108,14 @@ In @ref Service::releaseMessage() function, you can transmit the message interna
 debugging.
 
 In @ref Service::platformSpecificHandleMessage() function, you can handle anything that isn't fitting in the @ref 
-Service::releaseMessage() functionality.
+Service::releaseMessage() functionality. It runs for every TM, including the ones that ST[14] blocks. Only @ref
+Service::releaseMessage() transmits messages.
 
 Examples follow: 
 
 ```cpp
 void Service::platformSpecificHandleMessage(Message& message) {
-    LOG_DEBUG << "Just sent a message with CAN to ST[" << static_cast<int>(message.serviceType) << "]";
+    LOG_DEBUG << "New TM[" << static_cast<int>(message.serviceType) << "," << static_cast<int>(message.messageType) << "]";
 }
 ```
 
