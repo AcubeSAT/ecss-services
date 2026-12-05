@@ -11,7 +11,7 @@ namespace FilepathValidators {
 	 */
 	enum class FilePatternError : uint8_t {
 		EmptyPattern = 0,    ///< The provided pattern string is empty
-		IllegalCharacter = 1 ///< The pattern contains a character that is not permitted in a filename
+		IllegalCharacter = 1 ///< The pattern contains a '/', which can't be part of an object name
 	};
 
 	/**
@@ -22,8 +22,8 @@ namespace FilepathValidators {
 	etl::optional<size_t> findWildcardPosition(const Filesystem::Path& path);
 
 	/**
-	 * Validates the input search pattern. If the pattern is empty, or contains illegal characters an
-	 * appropriate error is returned.
+	 * Validates the input search pattern. If the pattern is empty, or contains a '/', an appropriate error is returned.
+	 * Every other character can be part of an object name, so a pattern can hold it.
 	 * @param pattern the pattern to validate.
 	 * @return an error if the pattern is invalid, nothing otherwise.
 	 */

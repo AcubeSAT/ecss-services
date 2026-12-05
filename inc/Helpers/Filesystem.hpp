@@ -134,8 +134,10 @@ namespace Filesystem {
 	etl::optional<FileDeletionError> deleteFile(const Path& path);
 
 	/**
-	 * Finds a file using platform specific filesystem functions
-	 * @param path A string representing the path on the filesystem
+	 * Finds the files of a repository whose names match a search pattern, using platform specific filesystem functions.
+	 * The search doesn't extend to sub-directories, and the wildcard '*' matches any sequence of characters, including
+	 * none, as ECSS 6.23.4.4c and 6.23.4.4d ask to declare.
+	 * @param path The repository path and the search pattern, joined by a '/'
 	 * @param foundFiles Receives the full paths of the found files
 	 * @return Optionally, a file search error. If no errors occur, returns etl::nullopt
 	 */

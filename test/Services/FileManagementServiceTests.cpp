@@ -438,6 +438,7 @@ TEST_CASE("Unlock a file TC[23,6]", "[service][st23]") {
 }
 
 TEST_CASE("Find files TC[23,7]", "[service][st23]") {
+	constexpr int expectedErrors = 1;
 	fs::create_directory("st23");
 
 	SECTION("Good scenario") {
@@ -454,7 +455,7 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		message.appendOctetString(searchPattern);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(ServiceTests::hasNoErrors());
 	}
 
 	SECTION("Repository name has a wildcard") {
@@ -465,7 +466,7 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		message.appendOctetString(searchPattern);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
 	}
 
@@ -477,26 +478,25 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		message.appendOctetString(searchPattern);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid));
 	}
 
 	SECTION("Search pattern is invalid") {
 		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
 		String<ECSSTCRequestStringSize> repo = "st23";
-		String<ECSSTCRequestStringSize> searchPattern = "^file/?";
+		String<ECSSTCRequestStringSize> searchPattern = "directory/file*";
 		message.appendOctetString(repo);
 		message.appendOctetString(searchPattern);
 
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidSearchPattern));
 		REQUIRE(ServiceTests::hasOneMessage());
 		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
 	}
 
 	SECTION("Search pattern is empty") {
-		constexpr int expectedErrors = 1;
 		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
 		String<ECSSTCRequestStringSize> repo = "st23";
 		String<ECSSTCRequestStringSize> searchPattern = "";
@@ -506,6 +506,26 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidSearchPattern));
+	}
+
+	SECTION("Search pattern holds characters that object names can hold") {
+		constexpr uint8_t expectedFiles = 1;
+		const String<ECSSTCRequestStringSize> repo = "st23";
+		const String<ECSSTCRequestStringSize> searchPattern = "a?b<c>*";
+		const String<Filesystem::FullPathSize> foundFile = "st23/a?b<c>.txt";
+		std::ofstream(foundFile.c_str()).close();
+		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
+		message.appendOctetString(repo);
+		message.appendOctetString(searchPattern);
+
+		MessageParser::execute(message);
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
+		CHECK(report.readUint8() == expectedFiles);
+		CHECK(report.readOctetString<Filesystem::FullPathSize>() == foundFile);
 	}
 
 	fs::remove_all("st23");

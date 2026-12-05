@@ -15,9 +15,8 @@ namespace FilepathValidators {
 		if (pattern.empty()) {
 			return etl::unexpected(FilePatternError::EmptyPattern);
 		}
-		constexpr std::array<char, 8> IllegalCharacters = {'<', '>', ':', '"', '/', '\\', '|', '?'};
 
-		if (pattern.find_first_of(IllegalCharacters.data(), 0, IllegalCharacters.size()) != Filesystem::ObjectPath::npos) {
+		if (pattern.find('/') != Filesystem::ObjectPath::npos) {
 			return etl::unexpected(FilePatternError::IllegalCharacter);
 		}
 
