@@ -176,7 +176,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 
 		MessageParser::execute(request);
 
-		const auto expectedErrors = std::size(ForwardingAndPacketHelper::services) - freeServiceTypeSlots;
+		const auto expectedErrors = std::size(ForwardingAndPacketHelper::messages2);
 		CHECK(ServiceTests::count() == expectedErrors);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == expectedErrors);
 		REQUIRE(configuration.definitions.size() == ECSSMaxServiceTypeDefinitions);
@@ -343,11 +343,12 @@ TEST_CASE("Add report types to the packet selection subservice") {
 
 		MessageParser::execute(request);
 
-		const auto rejectedServiceTypes = std::size(ForwardingAndPacketHelper::services) - freeServiceTypeSlots;
+		constexpr auto notControlledReportTypes = ForwardingAndPacketHelper::ReportTypesOfServices;
+		const auto reportTypesWithoutServiceTypeSlot = std::size(ForwardingAndPacketHelper::messages2);
 		const uint8_t servicesWithOneReportType = ForwardingAndPacketHelper::countServicesWithOneReportType();
-		CHECK(ServiceTests::count() == notControlledApplications + rejectedServiceTypes + servicesWithOneReportType);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledApplications);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == rejectedServiceTypes);
+		CHECK(ServiceTests::count() == notControlledReportTypes + reportTypesWithoutServiceTypeSlot + servicesWithOneReportType);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledReportTypes);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == reportTypesWithoutServiceTypeSlot);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxReportTypesReached) == servicesWithOneReportType);
 
 		const auto controlledApplications = std::size(ForwardingAndPacketHelper::validInvalidApplications) - notControlledApplications;
@@ -397,9 +398,9 @@ TEST_CASE("Add report types to the packet selection subservice") {
 
 		MessageParser::execute(request);
 
-		constexpr uint8_t notControlledApplications = 1;
-		CHECK(ServiceTests::count() == notControlledApplications);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledApplications);
+		constexpr auto notControlledReportTypes = ForwardingAndPacketHelper::ReportTypesOfServices;
+		CHECK(ServiceTests::count() == notControlledReportTypes);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledReportTypes);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == 0);
 
 		auto& configuration = packetSelection.packetStoreAppProcessConfig[packetStoreID];
@@ -461,8 +462,9 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		MessageParser::execute(request);
 
 		constexpr uint8_t notControlledApplications = 1;
-		CHECK(ServiceTests::count() == notControlledApplications);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledApplications);
+		constexpr auto notControlledReportTypes = ForwardingAndPacketHelper::ReportTypesOfServices;
+		CHECK(ServiceTests::count() == notControlledReportTypes);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledReportTypes);
 		auto& definitions = packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions;
 
 		const auto controlledApplications = std::size(ForwardingAndPacketHelper::validInvalidApplications) - notControlledApplications;
@@ -573,12 +575,13 @@ TEST_CASE("Add report types to the packet selection subservice") {
 
 		MessageParser::execute(request);
 
-		constexpr uint8_t expectedErrors = 1;
+		constexpr uint8_t rejectedServiceTypes = 1;
+		const auto expectedErrors = std::size(ForwardingAndPacketHelper::messages1);
 		CHECK(ServiceTests::count() == expectedErrors);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition) == expectedErrors);
 
 		auto& definitions = packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions;
-		REQUIRE(definitions.size() == std::size(requestedServiceTypes) - expectedErrors);
+		REQUIRE(definitions.size() == std::size(requestedServiceTypes) - rejectedServiceTypes);
 		REQUIRE(definitions.find(std::make_pair(applicationID, nonExistentServiceType)) == definitions.end());
 		REQUIRE(definitions[std::make_pair(applicationID, validServiceType)].size() == std::size(ForwardingAndPacketHelper::messages1));
 
@@ -824,8 +827,10 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 		request.append<ApplicationProcessId>(nonExistentApplicationID);
 		request.appendUint8(numOfServicesOfNonExistentApplication);
 		request.append<ServiceTypeNum>(serviceType);
-		request.appendUint8(numOfMessages);
-		request.append<MessageTypeNum>(ForwardingAndPacketHelper::messages1[0]);
+		request.appendUint8(std::size(ForwardingAndPacketHelper::messages1));
+		for (auto messageType: ForwardingAndPacketHelper::messages1) {
+			request.append<MessageTypeNum>(messageType);
+		}
 		request.append<ApplicationProcessId>(applicationID);
 		request.appendUint8(numOfServices);
 		request.append<ServiceTypeNum>(unconfiguredServiceType);
@@ -836,12 +841,13 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 
 		MessageParser::execute(request);
 
-		constexpr uint8_t faultyInstructions = 3;
-		constexpr uint8_t expectedErrorsPerKind = 1;
-		CHECK(ServiceTests::count() == faultyInstructions);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentApplicationProcess) == expectedErrorsPerKind);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition) == expectedErrorsPerKind);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentReportTypeDefinition) == expectedErrorsPerKind);
+		const auto nonExistentApplicationErrors = std::size(ForwardingAndPacketHelper::messages1);
+		constexpr uint8_t nonExistentServiceTypeErrors = 1;
+		constexpr uint8_t nonExistentReportTypeErrors = numOfMessages;
+		CHECK(ServiceTests::count() == nonExistentApplicationErrors + nonExistentServiceTypeErrors + nonExistentReportTypeErrors);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentApplicationProcess) == nonExistentApplicationErrors);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition) == nonExistentServiceTypeErrors);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentReportTypeDefinition) == nonExistentReportTypeErrors);
 		REQUIRE(definitions.size() == std::size(ForwardingAndPacketHelper::services));
 		REQUIRE(definitions[std::make_pair(applicationID, serviceType)].size() == std::size(ForwardingAndPacketHelper::messages1));
 

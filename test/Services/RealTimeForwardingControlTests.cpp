@@ -123,7 +123,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		const auto expectedErrors = std::size(ForwardingAndPacketHelper::services) - freeServiceTypeSlots;
+		const auto expectedErrors = std::size(ForwardingAndPacketHelper::messages2);
 		CHECK(ServiceTests::count() == expectedErrors);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == expectedErrors);
 		REQUIRE(configuration.definitions.size() == ECSSMaxServiceTypeDefinitions);
@@ -240,11 +240,12 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		const auto rejectedServiceTypes = std::size(ForwardingAndPacketHelper::services) - freeServiceTypeSlots;
+		constexpr auto notControlledReportTypes = ForwardingAndPacketHelper::ReportTypesOfServices;
+		const auto reportTypesWithoutServiceTypeSlot = std::size(ForwardingAndPacketHelper::messages2);
 		const uint8_t servicesWithOneReportType = ForwardingAndPacketHelper::countServicesWithOneReportType();
-		CHECK(ServiceTests::count() == notControlledApplications + rejectedServiceTypes + servicesWithOneReportType);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledApplications);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == rejectedServiceTypes);
+		CHECK(ServiceTests::count() == notControlledReportTypes + reportTypesWithoutServiceTypeSlot + servicesWithOneReportType);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledReportTypes);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == reportTypesWithoutServiceTypeSlot);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxReportTypesReached) == servicesWithOneReportType);
 
 		const auto controlledApplications = std::size(ForwardingAndPacketHelper::validInvalidApplications) - notControlledApplications;
@@ -289,9 +290,9 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		constexpr uint8_t notControlledApplications = 1;
-		CHECK(ServiceTests::count() == notControlledApplications);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledApplications);
+		constexpr auto notControlledReportTypes = ForwardingAndPacketHelper::ReportTypesOfServices;
+		CHECK(ServiceTests::count() == notControlledReportTypes);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledReportTypes);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == 0);
 
 		auto& definitions = realTimeForwarding.applicationProcessConfiguration.definitions;
@@ -347,8 +348,9 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 		MessageParser::execute(request);
 
 		constexpr uint8_t notControlledApplications = 1;
-		CHECK(ServiceTests::count() == notControlledApplications);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledApplications);
+		constexpr auto notControlledReportTypes = ForwardingAndPacketHelper::ReportTypesOfServices;
+		CHECK(ServiceTests::count() == notControlledReportTypes);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == notControlledReportTypes);
 		auto& definitions = realTimeForwarding.applicationProcessConfiguration.definitions;
 
 		const auto controlledApplications = std::size(ForwardingAndPacketHelper::validInvalidApplications) - notControlledApplications;
@@ -784,9 +786,10 @@ TEST_CASE("Delete report types from the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 2);
+		const auto expectedErrors = std::size(messagesToFill1) + std::size(messagesToFill2);
+		CHECK(ServiceTests::count() == expectedErrors);
 		CHECK(ServiceTests::countThrownErrors(
-		          ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition) == 2);
+		          ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition) == expectedErrors);
 		checkAppProcessConfig();
 
 		ServiceTests::reset();
@@ -931,12 +934,17 @@ TEST_CASE("Delete report types from the Application Process Configuration") {
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 4);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentApplicationProcess) == 1);
+		constexpr uint8_t servicesPerApplication = 2;
+		constexpr uint8_t reportTypesPerService = 2;
+		constexpr uint8_t nonExistentApplicationErrors = servicesPerApplication * reportTypesPerService;
+		constexpr uint8_t nonExistentServiceTypeErrors = reportTypesPerService;
+		constexpr uint8_t nonExistentReportTypeErrors = servicesPerApplication;
+		CHECK(ServiceTests::count() == nonExistentApplicationErrors + nonExistentServiceTypeErrors + nonExistentReportTypeErrors);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentApplicationProcess) == nonExistentApplicationErrors);
 		CHECK(ServiceTests::countThrownErrors(
-		          ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition) == 1);
+		          ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition) == nonExistentServiceTypeErrors);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NonExistentReportTypeDefinition) ==
-		      2);
+		      nonExistentReportTypeErrors);
 
 		auto& definitions = realTimeForwarding.applicationProcessConfiguration.definitions;
 

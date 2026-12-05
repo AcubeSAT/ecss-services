@@ -49,40 +49,23 @@ uint8_t ApplicationProcessConfiguration::countReportsOfService(ApplicationProces
 
 bool ApplicationProcessConfiguration::checkApplicationOfAppProcessConfigValid(Message& request, ApplicationProcessId applicationID,
     uint8_t numOfServices, const etl::span<const ApplicationProcessId>& controlledApplications) {
-	if (not checkAppControlled(controlledApplications, request, applicationID)) {
-		skipServiceBlocks(request, numOfServices);
-		return false;
-	}
-	return true;
-}
-
-bool ApplicationProcessConfiguration::checkAppControlled(const etl::span<const ApplicationProcessId>& controlledApplications,
-    const Message& request, ApplicationProcessId applicationID) {
 	if (etl::find(controlledApplications.begin(), controlledApplications.end(), applicationID) ==
 	    controlledApplications.end()) {
-		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NotControlledApplication);
+		rejectServiceBlocks(request, numOfServices, ErrorHandler::ExecutionStartErrorType::NotControlledApplication);
 		return false;
 	}
 	return true;
-}
-
-bool ApplicationProcessConfiguration::checkMaxServiceTypesReached(const Message& request, ApplicationProcessId applicationID) const {
-	if (countServicesOfApplication(applicationID) >= ECSSMaxServiceTypeDefinitions) {
-		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached);
-		return true;
-	}
-	return false;
 }
 
 bool ApplicationProcessConfiguration::checkServiceCanBeAdded(Message& request, ApplicationProcessId applicationID,
     uint8_t numOfMessages, ServiceTypeNum serviceType) {
 	if (AllReportTypes::findReportTypes(serviceType).empty()) {
-		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition);
-		skipReportTypes(request, numOfMessages);
+		rejectReportTypes(request, numOfMessages, ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition);
 		return false;
 	}
-	if ((not isServiceAdded(applicationID, serviceType)) and checkMaxServiceTypesReached(request, applicationID)) {
-		skipReportTypes(request, numOfMessages);
+	if ((not isServiceAdded(applicationID, serviceType)) and
+	    (countServicesOfApplication(applicationID) >= ECSSMaxServiceTypeDefinitions)) {
+		rejectReportTypes(request, numOfMessages, ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached);
 		return false;
 	}
 
@@ -106,8 +89,7 @@ bool ApplicationProcessConfiguration::checkMaxReportTypesReached(const Message& 
 bool ApplicationProcessConfiguration::checkApplicationInConfiguration(Message& request, ApplicationProcessId applicationID,
     uint8_t numOfServices) const {
 	if (not isApplicationEnabled(applicationID)) {
-		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistentApplicationProcess);
-		skipServiceBlocks(request, numOfServices);
+		rejectServiceBlocks(request, numOfServices, ErrorHandler::ExecutionStartErrorType::NonExistentApplicationProcess);
 		return false;
 	}
 	return true;
@@ -116,8 +98,7 @@ bool ApplicationProcessConfiguration::checkApplicationInConfiguration(Message& r
 bool ApplicationProcessConfiguration::checkServiceTypeInConfiguration(Message& request, ApplicationProcessId applicationID,
     ServiceTypeNum serviceType, uint8_t numOfMessages) const {
 	if (not isServiceAdded(applicationID, serviceType)) {
-		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition);
-		skipReportTypes(request, numOfMessages);
+		rejectReportTypes(request, numOfMessages, ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition);
 		return false;
 	}
 	return true;
@@ -204,14 +185,24 @@ void ApplicationProcessConfiguration::appendContentToReport(Message& report) con
 	}
 }
 
-void ApplicationProcessConfiguration::skipReportTypes(Message& request, uint8_t numOfMessages) {
+void ApplicationProcessConfiguration::rejectReportTypes(Message& request, uint8_t numOfMessages,
+    ErrorHandler::ExecutionStartErrorType errorType) {
 	request.skipBytes(numOfMessages * sizeof(MessageTypeNum));
+	const uint8_t numOfInstructions = etl::max<uint8_t>(numOfMessages, 1);
+	for (uint8_t currentInstructionNumber = 0; currentInstructionNumber < numOfInstructions; currentInstructionNumber++) {
+		ErrorHandler::reportError(request, errorType);
+	}
 }
 
-void ApplicationProcessConfiguration::skipServiceBlocks(Message& request, uint8_t numOfServices) {
+void ApplicationProcessConfiguration::rejectServiceBlocks(Message& request, uint8_t numOfServices,
+    ErrorHandler::ExecutionStartErrorType errorType) {
+	if (numOfServices == 0) {
+		ErrorHandler::reportError(request, errorType);
+		return;
+	}
 	for (uint8_t currentServiceNumber = 0; currentServiceNumber < numOfServices; currentServiceNumber++) {
 		request.skipBytes(sizeof(ServiceTypeNum));
 		const uint8_t numOfMessages = request.readUint8();
-		skipReportTypes(request, numOfMessages);
+		rejectReportTypes(request, numOfMessages, errorType);
 	}
 }

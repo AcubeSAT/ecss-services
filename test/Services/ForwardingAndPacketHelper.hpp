@@ -45,6 +45,11 @@ namespace ForwardingAndPacketHelper {
 	                                            EventReportService::MessageType::DisabledListEventReport};
 
 	/**
+	 * The number of report types that a request lists for the service types in services.
+	 */
+	inline constexpr size_t ReportTypesOfServices = std::size(messages1) + std::size(messages2);
+
+	/**
 	 * The application processes that the validInvalid* requests address, in order. The first one hosts the service.
 	 * Those requests mix valid and invalid instructions: each test leaves one of the other two uncontrolled, and checks
 	 * that only the invalid instructions are rejected.
