@@ -287,6 +287,56 @@ TEST_CASE("Adding packet stores and telemetry past capacity") {
 		ServiceTests::reset();
 		Services.reset();
 	}
+
+	SECTION("Reporting the first packet a full bounded packet store discards") {
+		constexpr size_t BoundedStoreIndex = 1;
+		constexpr uint64_t PacketTime = 0;
+		constexpr NumOfPacketStores DeletedStores = 1;
+		constexpr int ReportsAfterFirstDiscard = 1;
+		constexpr int ReportsAfterStoringAgain = 2;
+		constexpr int ReportsAfterDeletingContent = 3;
+		initializePacketStores();
+		const auto PacketStoreIds = validPacketStoreIds();
+		const Time::DefaultCUC StorageTime(PacketTime);
+		const Message Telemetry(StorageAndRetrievalService::ServiceType,
+		                        StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
+		selectReportInPacketStore(Telemetry, PacketStoreIds[BoundedStoreIndex]);
+		auto& boundedStore = storageAndRetrieval.getPacketStore(PacketStoreIds[BoundedStoreIndex]);
+		auto& boundedPackets = boundedStore.storedTelemetryPackets;
+
+		while (not boundedPackets.full()) {
+			storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		}
+		CHECK(ServiceTests::hasNoErrors());
+
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == ReportsAfterFirstDiscard);
+
+		boundedPackets.pop_front();
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == ReportsAfterStoringAgain);
+
+		Message deleteContent(StorageAndRetrievalService::ServiceType,
+		                      StorageAndRetrievalService::MessageType::DeletePacketStoreContent, Message::TC, ApplicationId);
+		deleteContent.append<Time::DefaultCUC>(StorageTime);
+		deleteContent.appendUint16(DeletedStores);
+		deleteContent.appendString(PacketStoreIds[BoundedStoreIndex]);
+		boundedStore.openRetrievalStatus = PacketStore::Suspended;
+		boundedStore.byTimeRangeRetrievalStatus = false;
+		MessageParser::execute(deleteContent);
+		REQUIRE(boundedPackets.empty());
+
+		while (not boundedPackets.full()) {
+			boundedPackets.push_back({StorageTime, Telemetry});
+		}
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == ReportsAfterDeletingContent);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
 }
 
 TEST_CASE("Storing telemetry in the packet stores that select it") {

@@ -136,7 +136,7 @@ public:
  		 */
 		InvalidCRC = 23,
 		/**
-		 * A bounded packet store is full, so it discards new packets (ST[15])
+		 * A full bounded packet store discarded a new packet (ST[15])
 		 */
 		PacketStoreFull = 24,
 

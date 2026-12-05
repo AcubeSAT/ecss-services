@@ -19,6 +19,10 @@ public:
 	 */
 	VirtualChannel virtualChannel = 0;
 	/**
+	 * Whether PacketStoreFull was reported since this packet store last had room for a packet
+	 */
+	bool discardReported = false;
+	/**
 	 * The time-tag that defines the starting point of the open retrieval process, meaning that we retrieve packets,
 	 * starting from the open-retrieval-start-time-tag until the latest packet.
 	 */

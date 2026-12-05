@@ -7,9 +7,13 @@ PacketStoreId StorageAndRetrievalService::readPacketStoreId(Message& message) {
 
 void StorageAndRetrievalService::deleteContentUntil(const PacketStoreId& packetStoreId,
                                                     const Time::DefaultCUC& timeLimit) {
-	auto& telemetryPackets = packetStores[packetStoreId].storedTelemetryPackets;
+	auto& packetStore = packetStores[packetStoreId];
+	auto& telemetryPackets = packetStore.storedTelemetryPackets;
 	while (not telemetryPackets.empty() and telemetryPackets.front().first <= timeLimit) {
 		telemetryPackets.pop_front();
+	}
+	if (not telemetryPackets.full()) {
+		packetStore.discardReported = false;
 	}
 }
 
@@ -208,14 +212,16 @@ void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetS
                                                             Time::DefaultCUC timestamp) {
 	if (packetStore.storedTelemetryPackets.full()) {
 		if (packetStore.packetStoreType == PacketStore::Bounded) {
+			if (not packetStore.discardReported) {
+				packetStore.discardReported = true;
+				ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
+			}
 			return;
 		}
 		packetStore.storedTelemetryPackets.pop_front();
 	}
 	packetStore.storedTelemetryPackets.emplace_back(timestamp, message);
-	if (packetStore.packetStoreType == PacketStore::Bounded and packetStore.storedTelemetryPackets.full()) {
-		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
-	}
+	packetStore.discardReported = false;
 }
 
 void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::DefaultCUC timestamp) {
