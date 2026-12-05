@@ -1661,10 +1661,16 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 		startByTimeRangeRetrieval(packetStoreId, WindowStart, WindowStart + WindowLength);
 		REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled);
 
-		// No message is stored after the end retrieval time, and the next request starts a new retrieval
+		// Once the on-board time passes the end retrieval time, the next request ends the retrieval
 		UTCTimestamp timeAfterWindow = ServiceTests::getMockTime();
 		timeAfterWindow += WindowLength + DelayAfterWindow;
 		ServiceTests::setMockTime(timeAfterWindow);
+		Message statusRequest(StorageAndRetrievalService::ServiceType,
+		                      StorageAndRetrievalService::MessageType::ReportStatusOfPacketStores, Message::TC,
+		                      ApplicationId);
+		MessageParser::execute(statusRequest);
+		checkByTimeRangeRetrievalDisabled(packetStoreId);
+
 		const Time::DefaultCUC NewWindowStart = TimeGetter::getCurrentTimeDefaultCUC();
 		startByTimeRangeRetrieval(packetStoreId, NewWindowStart, NewWindowStart + WindowLength);
 
@@ -1672,6 +1678,15 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 		REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled);
 		REQUIRE(packetStore.retrievalStartTime == NewWindowStart);
 		REQUIRE(packetStore.retrievalEndTime == NewWindowStart + WindowLength);
+
+		// A TC[15,9] right after a window ends starts the next retrieval
+		timeAfterWindow += WindowLength + DelayAfterWindow;
+		ServiceTests::setMockTime(timeAfterWindow);
+		const Time::DefaultCUC NextWindowStart = TimeGetter::getCurrentTimeDefaultCUC();
+		startByTimeRangeRetrieval(packetStoreId, NextWindowStart, NextWindowStart + WindowLength);
+
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(packetStore.retrievalStartTime == NextWindowStart);
 
 		ServiceTests::reset();
 		Services.reset();
