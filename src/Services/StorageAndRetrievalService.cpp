@@ -356,6 +356,7 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 	}
 
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
+	const Time::DefaultCUC CurrentTime = TimeGetter::getCurrentTimeDefaultCUC();
 
 	for (NumOfPacketStores i = 0; i < numOfPacketStores; i++) {
 		auto packetStoreId = readPacketStoreId(request);
@@ -371,9 +372,6 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 		}
 
 		auto& packetStore = packetStores[packetStoreId];
-		packetStore.byTimeRangeRetrievalStatusEnabled = true;
-		packetStore.retrievalStartTime = retrievalStartTime;
-		packetStore.retrievalEndTime = retrievalEndTime;
 
 		// Every packet already stored within the requested time window is released at once. Packets are stored
 		// chronologically, so the iteration skips the packets that are older than the window and stops at the first
@@ -390,9 +388,13 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 			timeWindowContainsPackets = true;
 		}
 
-		endExpiredByTimeRangeRetrieval(packetStore, TimeGetter::getCurrentTimeDefaultCUC());
-		// Requirement 6.15.3.5.2d(4): reject a time window that lies entirely in the past without stored packets
-		if (not packetStore.byTimeRangeRetrievalStatusEnabled and not timeWindowContainsPackets) {
+		// A time window in the past ends with the packets released above (6.15.3.5.1c(3))
+		if (retrievalEndTime >= CurrentTime) {
+			packetStore.byTimeRangeRetrievalStatusEnabled = true;
+			packetStore.retrievalStartTime = retrievalStartTime;
+			packetStore.retrievalEndTime = retrievalEndTime;
+		} else if (not timeWindowContainsPackets) {
+			// Requirement 6.15.3.5.2d(4): reject a time window that lies entirely in the past without stored packets
 			ErrorHandler::reportError(request,
 			                          ErrorHandler::ExecutionStartErrorType::ByTimeRangeRetrievalTimeWindowInThePast);
 		}

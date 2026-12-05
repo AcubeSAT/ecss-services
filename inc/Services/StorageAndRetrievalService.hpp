@@ -91,7 +91,7 @@ private:
 
 	/**
 	 * Ends the by-time-range retrieval of a packet store if the given time is later than its end retrieval time, as
-	 * per requirement 6.15.3.5.1c(3).
+	 * per requirement 6.15.3.5.1c(3). It runs before a packet is stored and before a request is executed.
 	 */
 	static void endExpiredByTimeRangeRetrieval(PacketStore& packetStore, const Time::DefaultCUC& currentTime);
 
