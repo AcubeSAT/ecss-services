@@ -1,6 +1,7 @@
 #ifndef PROJECT_ERRORHANDLER_HPP
 #define PROJECT_ERRORHANDLER_HPP
 
+#include <etl/exception.h>
 #include <type_traits>
 #include "Helpers/TypeDefinitions.hpp"
 
@@ -26,6 +27,11 @@ private:
 	 */
 	template <typename ErrorType>
 	static void logError(ErrorType errorType);
+
+	/**
+	 * Log a failed ETL check to a logging facility.
+	 */
+	static void logEtlError(const etl::exception& etlError);
 
 public:
 	enum InternalErrorType {
@@ -132,7 +138,16 @@ public:
 		/**
 		 * A full bounded packet store discarded a new packet (ST[15])
 		 */
-		PacketStoreFull = 24
+		PacketStoreFull = 24,
+
+		/**
+		 * Attempt to insert an element whose key is already in a map
+		 */
+		DuplicateMapKey = 25,
+		/**
+		 * PMON Check transition cannot be stored because the internal buffer is full
+		 */
+		PMONCheckTransitionsFull = 26,
 	};
 
 	/**
@@ -156,7 +171,7 @@ public:
 		 */
 		StringTooShort = 4,
 		/**
-		 * Cannot parse a Message, because there is an error in its secondary header
+		 * Cannot parse a Message, because there is an error in its secondary header or its data does not fit in a Message
 		 */
 		UnacceptableMessage = 5
 	};
@@ -371,11 +386,6 @@ public:
 		 */
 		ReportParameterNotInTheParameterMonitoringList = 47,
 		/**
-		 * Attempt to add a new report type, when the addition of all report types is already enabled in the
-		 * Application Process configuration (ST[14])
-		 */
-		AllServiceTypesAlreadyAllowed = 48,
-		/**
 		 * Attempt to add a new report type, when the max number of reports types allowed per service type
 		 * definition in the Application Process configuration is already reached (ST[14])
 		 */
@@ -402,11 +412,6 @@ public:
 		 * Attempted to read from a write-only parameter
 		 */
 		ParameterWriteOnly = 54,
-		/**
-		 * Attempt to add a new report type, when the addition of all report types is already enabled in the
-		 * Application Process configuration (ST[14])
-		 */
-		AllReportTypesAlreadyAllowed = 55,
 		/**
 		 * Attempt to access a non-existing report type definition, from the application process configuration (ST[14])
 		 */
@@ -437,45 +442,68 @@ public:
 		 */
 		RepositoryPathLeadsToFile = 62,
 		/**
-		 * PMON Check Type is requested, but it is missing (ST[12])
+		 * Attempt to add or modify a parameter monitoring definition, but the instruction refers to an unknown check
+		 * type (ST[12])
 		 */
-		 PMONCheckTypeMissing = 63,
+		PMONCheckTypeInvalid = 63,
 		/**
 		 * Attempt to load, dump, or check a memory area whose data length exceeds the transfer buffer (ST[06])
 		 */
 		UnableToHandleMemoryDataLength = 64,
 		/**
+		 * Attempt to modify a parameter monitoring definition, but the instruction refers to a check type that is not
+		 * the one used in that parameter monitoring definition (ST[12]).
+		 */
+		DifferentParameterMonitoringDefinitionAndCheckType = 65,
+		/**
+		 * Attempt to report more scheduled activities than a time-based schedule detail or summary report can hold
+		 * (ST[11])
+		 */
+		TimeBasedScheduleReportIsFull = 66,
+		/**
+		 * Attempt to enable or disable the report generation of an unknown event definition (ST[05])
+		 */
+		UnknownEventDefinition = 67,
+		/**
+		 * Search file pattern is empty or contains illegal characters
+		 */
+		InvalidSearchPattern = 68,
+		/**
+		 * The files or directories that a request reports don't fit in one report (ST[23])
+		 */
+		ObjectsDoNotFitInReport = 69,
+		/**
 		 * Memory ID during an ST[06] call is invalid - meaning this ID doesn't exist in the predefined enum
 		 */
-		InvalidMemoryID = 65,
+		InvalidMemoryID = 78,
 		/**
 		 * Invalid buffer size during memory operations
 		 */
-		MemoryBufferSizeError = 66,
+		MemoryBufferSizeError = 79,
 		/**
 		 * Error during memory write operation
 		 */
-		MemoryWriteError = 67,
+		MemoryWriteError = 80,
 		/**
 		 * Error during memory read operation
 		 */
-		MemoryReadError = 68,
+		MemoryReadError = 81,
 		/**
 		 * Unknown error during memory write operation
 		 */
-		UnknownMemoryWriteError = 69,
+		UnknownMemoryWriteError = 82,
 		/**
 		 * Unknown error during memory read operation
 		 */
-		UnknownMemoryReadError = 70,
+		UnknownMemoryReadError = 83,
 		/**
 		 * The requested memory object does not exist
 		 */
-		MemoryObjectDoesNotExist = 71,
+		MemoryObjectDoesNotExist = 84,
 		/**
 		 * Memory offset is outside the valid range for the specified memory operation
 		 */
-		InvalidMemoryOffset = 72,
+		InvalidMemoryOffset = 85,
 	};
 
 	/**
@@ -541,9 +569,13 @@ public:
 		 */
 		AttemptedAccessModificationOnDirectory = 11,
 		/**
+		 * A rename directory command was requested on a directory that contains a locked file
+		 */
+		AttemptedRenameOnDirectoryThatContainsLockedFile = 12,
+		/**
 		 * The request to load object memory data failed
 		 */
-		LoadObjectMemoryData = 12,
+		LoadObjectMemoryData = 20,
 	};
 
 	/**
@@ -606,6 +638,11 @@ public:
 	 * @param line Optional source line from a failed assertion.
 	 */
 	static void reportInternalError(InternalErrorType errorCode, const char* file = nullptr, int line = 0);
+
+	/**
+	 * Register a callback that logs failed ETL checks, such as a push onto a full container.
+	 */
+	static void registerEtlErrorLogger();
 
 	/**
 	 * Make an assertion, to ensure that a runtime condition is met.

@@ -141,6 +141,18 @@ void ErrorHandler::logError(ErrorType errorType) {
 }
 ```
 
+To log failed ETL checks, such as a push onto a full container, call @ref ErrorHandler::registerEtlErrorLogger. For
+example, you can add this to your `ErrorHandler.cpp`:
+
+```cpp
+[[maybe_unused]] const int etlErrorLoggerRegistered = (ErrorHandler::registerEtlErrorLogger(), 0);
+```
+
+If an ETL check can fail in an interrupt handler, your `Logger::log` must be safe to call there.
+
+ETL does not call `assert()` on a failed check, even in builds that define `DEBUG`. If you want the program to halt,
+register your own callback in place of the error logger.
+
 ### Using the Timer
 
 A significant portion of the PUS functionalities uses timestamps, for example in order to compare message reception times,
@@ -249,6 +261,18 @@ void st08FunctionTest(String<ECSSFunctionMaxArgLength> a) {
 void FunctionManagementService::initializeFunctionMap() {
     FunctionManagementService::include("st08FunctionTest", &st08FunctionTest);
 }
+```
+
+ST[14] and ST[15] also keep a list of the application processes they control, in `controlledApplications`. They can only
+add report types for application processes in that list. The constructors add the application process that hosts the
+service (`ApplicationId`), which counts towards `ECSSMaxControlledApplicationProcesses`. A platform that controls other
+application processes has to add them during initialisation:
+
+```cpp
+Services.realTimeForwarding.controlledApplications.push_back(otherApplicationId);
+Services.storageAndRetrieval.packetSelection.controlledApplications.push_back(otherApplicationId);
+```
+
 ## Receiving messages
 
 After making sure that your code compiles, you need to provide a way of feeding received TC into the services. This can
