@@ -8,20 +8,13 @@
  */
 namespace Filesystem {
 	/**
-	 * Possible errors returned while the file systems are registered
+	 * Registers the x86 file systems: "st23" on board and "remote" on the ground.
 	 */
-	enum class FileSystemInitializationError : uint8_t {
-		FileSystemListIsFull = 0
-	};
+	void initializeFileSystems();
 
 	/**
-	 * Initializes all filesystems.
-	 */
-	etl::expected<void, FileSystemInitializationError> initializeFileSystems();
-
-	/**
-	 * Runs the copy and move operations that copyFile() and moveFile() queued, in the place of the FreeRTOS task
-	 * that transfers files. Suspended operations stay queued.
+	 * Runs the copy and move operations that startFileCopyOperation() queued, in the place of the FreeRTOS task that
+	 * transfers files. Suspended operations stay queued.
 	 */
 	void runFileCopyTask();
 } // namespace Filesystem

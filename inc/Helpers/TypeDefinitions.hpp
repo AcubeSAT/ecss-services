@@ -51,6 +51,10 @@ using PercentageFilled = uint16_t;
 using CollectionInterval = uint32_t;
 using ErrorCode = uint16_t;
 /**
+ * The identifier of a file copy operation in the File Management Service.
+ */
+using FileCopyOperationId = uint16_t;
+/**
  * The types used for the three Check Types and their variables in OnBoardMonitoringService.
  */
  using PMONRepetitionNumber = uint16_t;

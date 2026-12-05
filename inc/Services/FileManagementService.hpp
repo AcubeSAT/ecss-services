@@ -1,5 +1,7 @@
-#pragma once
+#ifndef ECSS_SERVICES_FILEMANAGEMENTSERVICE_HPP
+#define ECSS_SERVICES_FILEMANAGEMENTSERVICE_HPP
 
+#include "ErrorHandler.hpp"
 #include "Helpers/Filesystem.hpp"
 #include "Service.hpp"
 #include "etl/string_utilities.h"
@@ -60,14 +62,9 @@ public:
 	inline static constexpr bool InitialPeriodicReportingState = false;
 
 	/**
-	 * The number of on-going file copy operations at start-up.
-	 */
-	inline static constexpr uint8_t InitialOperationCount = 0;
-
-	/**
 	 * The operation identifier of a file copy operation slot that holds no operation.
 	 */
-	inline static constexpr uint16_t InvalidOperationId = 0;
+	inline static constexpr FileCopyOperationId InvalidOperationId = 0;
 
 	enum MessageType : uint8_t {
 		CreateFile = 1,
@@ -103,15 +100,14 @@ public:
 	struct FileCopyOperation {
 
 		/**
-		 * PENDING and IN_PROGRESS have the operation status values of ECSS Table 8-27, which TM[23,23] reports.
+		 * PENDING and IN_PROGRESS have the operation status values of ECSS Table 8-27, which TM[23,23] reports. The
+		 * table has no value for the on-hold status that ECSS 6.23.5.5.4c lists, so TM[23,23] reports ON_HOLD as 2.
 		 */
 		enum class State : uint8_t {
 			PENDING = 0,
 			IN_PROGRESS = 1,
 			ON_HOLD = 2,
-			IDLE = 3,
-			COMPLETED = 4,
-			FAILED = 5
+			IDLE = 3
 		};
 
 		/**
@@ -123,15 +119,6 @@ public:
 		};
 
 		/**
-		 * Whether an operation is on hold, as getOperationSuspensionStatus() returns it
-		 */
-		enum class SuspensionStatus : uint8_t {
-			SUSPENDED = 0,
-			NOT_SUSPENDED = 1,
-			NOT_FOUND = 255
-		};
-
-		/**
 		 * Possible errors returned while an operation is registered
 		 */
 		enum class OperationRegistrationError : uint8_t {
@@ -140,20 +127,11 @@ public:
 			UNKNOWN_ERROR = 255
 		};
 
-		/**
-		 * Possible errors returned while the progress of an operation is updated
-		 */
-		enum class OperationProgressUpdateError : uint8_t {
-			FILE_COPY_OPERATION_NOT_FOUND = 0,
-			INVALID_OPERATION_STATE_TRANSITION = 1,
-			UNKNOWN_ERROR = 255
-		};
-
-		uint16_t operationId = InvalidOperationId;
+		FileCopyOperationId operationId = InvalidOperationId;
 		State state = State::IDLE;
 		Type type = Type::COPY;
-		Filesystem::ObjectPath sourcePath;
-		Filesystem::ObjectPath targetPath;
+		Filesystem::Path sourcePath;
+		Filesystem::Path targetPath;
 		uint32_t bytesTransferred = 0;
 		uint32_t totalBytes = 0;
 		/**
@@ -166,8 +144,8 @@ public:
 		/**
 		 * Initializes the FileCopyOperation, so it can be picked up by the file transfer handler layer.
 		 */
-		void initialize(const uint16_t id, const Filesystem::ObjectPath& srcPath,
-			const Filesystem::ObjectPath& dstPath, const Type opType, const Message& message) {
+		void initialize(const FileCopyOperationId id, const Filesystem::Path& srcPath,
+			const Filesystem::Path& dstPath, const Type opType, const Message& message) {
 			operationId = id;
 			sourcePath = srcPath;
 			targetPath = dstPath;
@@ -207,17 +185,19 @@ public:
 		 * Returns the progress of the transfer, as a percentage of the file size
 		 */
 		[[nodiscard]] uint8_t getProgressPercentage() const {
+			constexpr uint64_t FullProgress = 100;
 			if (totalBytes == 0) {
 				return 0;
 			}
-			return static_cast<uint8_t>((bytesTransferred * 100ULL) / totalBytes); // NOLINT(cppcoreguidelines-avoid-magic-numbers)
+			const uint64_t percentage = (bytesTransferred * FullProgress) / totalBytes;
+			return static_cast<uint8_t>((percentage > FullProgress) ? FullProgress : percentage);
 		}
 
 		/**
 		 * Returns whether the operation is on-going: pending, in progress or on hold
 		 */
 		[[nodiscard]] bool isActive() const {
-			return state != State::IDLE && state != State::COMPLETED && state != State::FAILED;
+			return state != State::IDLE;
 		}
 
 		/**
@@ -235,11 +215,11 @@ public:
 		static bool isValidStateTransition(const State from, const State to) {
 			switch (from) {
 				case State::PENDING:
-					return to == State::IN_PROGRESS || to == State::ON_HOLD || to == State::FAILED;
+					return to == State::IN_PROGRESS || to == State::ON_HOLD;
 				case State::IN_PROGRESS:
-					return to == State::ON_HOLD || to == State::COMPLETED || to == State::FAILED;
+					return to == State::ON_HOLD;
 				case State::ON_HOLD:
-					return to == State::PENDING || to == State::FAILED;
+					return to == State::PENDING;
 				default:
 					return false;
 			}
@@ -256,19 +236,18 @@ public:
 	 * @return Pointer to the matching FileCopyOperation if found, or nullptr if no such operation is currently registered.
 	 *
 	 */
-	FileCopyOperation* findFileCopyOperation(uint16_t operationId);
+	FileCopyOperation* findFileCopyOperation(FileCopyOperationId operationId);
 
 	/**
 	 * @brief Register and initialize a new file copy operation.
 	 *
-	 * Attempts to reserve the given operation identifier and allocate a free slot in the internal file copy operation
-	 * table, then initializes that slot with the provided source path, target path, operation type, and associated request message.
-	 * If the maximum number of concurrent operations has already been reached, if the operation identifier is already
-	 * in use, or if no idle slot can be found despite available capacity, the function returns an appropriate registration error.
+	 * Initializes an idle slot of the internal file copy operation table with the provided operation identifier, source
+	 * path, target path, operation type, and associated request message. If another operation uses the operation
+	 * identifier, or if no slot is idle, the function returns an appropriate registration error.
 	 *
 	 * @param operationId Unique identifier to associate with the new file copy operation.
-	 * @param sourcePath  Path of the file or directory to be copied.
-	 * @param targetPath  Destination path for the file or directory copy.
+	 * @param sourcePath  Full path of the file to be copied or moved.
+	 * @param targetPath  Full path of the copied or moved file.
 	 * @param type        Type of copy operation (e.g. copy or move).
 	 * @param message     Request message associated with this operation, used for later
 	 *                    completion or error reporting.
@@ -277,68 +256,42 @@ public:
 	 *         An engaged expected on successful registration, or an error indicating why
 	 *         the operation could not be registered.
 	 */
-	etl::expected<void, FileCopyOperation::OperationRegistrationError> addFileCopyOperation(uint16_t operationId,
-							 const Filesystem::ObjectPath& sourcePath,
-							 const Filesystem::ObjectPath& targetPath,
+	etl::expected<void, FileCopyOperation::OperationRegistrationError> addFileCopyOperation(FileCopyOperationId operationId,
+							 const Filesystem::Path& sourcePath,
+							 const Filesystem::Path& targetPath,
 							 FileCopyOperation::Type type,
 							 const Message& message);
-
-	/**
-	 * @brief Remove and reset a completed or canceled file copy operation.
-	 *
-	 * Looks up the operation with the given identifier, resets its internal state, releases the reserved identifier,
-	 * and decrements the count of active operations. If no matching active operation exists, the call has no effect.
-	 *
-	 * @param operationId Identifier of the file copy operation to remove.
-	 */
-	void removeFileCopyOperation(uint16_t operationId);
-
-	/**
-	 * @brief Check the suspension status of a file copy operation.
-	 *
-	 * Inspects the state of the operation associated with the given identifier to determine if it is currently
-	 * suspended (on hold), active, or if the operation ID is invalid.
-	 *
-	 * @param operationId Identifier of the operation to query.
-	 * @retval FileCopyOperation::SuspensionStatus::SUSPENDED If the operation exists and its state is ON_HOLD.
-	 * @retval FileCopyOperation::SuspensionStatus::NOT_SUSPENDED If the operation exists but is not currently on hold.
-	 * @retval FileCopyOperation::SuspensionStatus::NOT_FOUND If no operation with the given identifier exists.
-	 */
-	[[nodiscard]] FileCopyOperation::SuspensionStatus getOperationSuspensionStatus(uint16_t operationId) const;
 
 	/**
 	 * @brief Change the state of an existing file copy operation.
 	 *
 	 * Finds the operation associated with the given identifier and updates its internal state to the provided value.
-	 * If the operation cannot be found, the state remains unchanged.
+	 * If the operation cannot be found, or FileCopyOperation::isValidStateTransition() forbids the change, the state
+	 * remains unchanged.
 	 *
 	 * @param operationId Identifier of the operation whose state is to be updated.
 	 * @param newState    New state to assign to the file copy operation.
 	 *
 	 * @return true  If the operation was found and its state was updated.
-	 * @return false If no operation with the given identifier exists.
+	 * @return false If no operation with the given identifier exists, or the state can't change to @p newState.
 	 */
-	bool setOperationState(uint16_t operationId, FileCopyOperation::State newState);
+	bool setOperationState(FileCopyOperationId operationId, FileCopyOperation::State newState);
 
 	/**
 	 * @brief Update progress information for a file copy operation.
 	 *
-	 * Updates the number of bytes transferred and the total number of bytes for the specified operation, and marks
-	 * the operation as COMPLETED when the transfer has finished. A PENDING operation, such as a resumed one, moves
-	 * to IN_PROGRESS.
-	 * If an operation with the given identifier exists, its progress fields (bytesTransferred and totalBytes) are updated.
-	 * When @p totalBytes is greater than zero and @p bytesTransferred is greater than or equal to @p totalBytes,
-	 * the operation state is set to FileCopyOperation::State::COMPLETED.
+	 * Updates the number of bytes transferred and the total number of bytes for the specified operation, which the
+	 * TM[23,23] reports show as a percentage. A PENDING operation, such as a resumed one, moves to IN_PROGRESS. The
+	 * operation ends only when the platform calls notifyOperationSuccess() or notifyOperationFailure().
 	 *
 	 * @param operationId      Identifier of the operation to update.
 	 * @param bytesTransferred Current number of bytes that have been successfully copied.
 	 * @param totalBytes       Total number of bytes to be copied.
 	 *
-	 * @return true  If a matching operation exists and, when completion criteria are met, the state transition to COMPLETED succeeds.
-	 * @return false If no matching operation is found, or if the state cannot be updated to COMPLETED when requested,
-	 *				 or if the operation is not yet completed.
+	 * @return true  If the operation exists.
+	 * @return false If no operation with the given identifier exists, for example because TC[23,18] aborted it.
 	 */
-	etl::expected<void, FileCopyOperation::OperationProgressUpdateError> updateOperationProgress(uint16_t operationId, uint32_t bytesTransferred, uint32_t totalBytes);
+	bool updateOperationProgress(FileCopyOperationId operationId, uint32_t bytesTransferred, uint32_t totalBytes);
 
 	/**
 	 * @brief Signal successful completion of a file copy operation.
@@ -348,7 +301,7 @@ public:
 	 *
 	 * @param operationId Identifier of the successfully completed operation.
 	 */
-	void notifyOperationSuccess(uint16_t operationId);
+	void notifyOperationSuccess(FileCopyOperationId operationId);
 
 	/**
 	 * @brief Report a failed file copy operation with a specific error.
@@ -360,7 +313,7 @@ public:
 	 * @param operationId Identifier of the failed file copy operation.
 	 * @param errorType   Reason for the failure as reported by the filesystem layer.
 	 */
-	void notifyOperationFailure(uint16_t operationId, Filesystem::FileCopyError errorType);
+	void notifyOperationFailure(FileCopyOperationId operationId, Filesystem::FileCopyError errorType);
 
 	/**
      * TC[23,1] Create a file at the provided repository path, give it the provided file name and file size
@@ -488,11 +441,11 @@ public:
 	/**
 	 * TC[23,18] Abort file copy operations.
 	 *
-	 * Reads a list of file copy operation identifiers from the telecommand and, for each one that exists, attempts
-	 * to transition the operation state to FAILED and remove the corresponding operation from the internal registry.
-	 * Each aborted operation gets a failed completion of execution report for its copy or move request.
-	 * If an invalid state transition is detected for an operation, or the operation ID is not found, an execution-start
-	 * error is reported; processing then continues with the remaining IDs.
+	 * Reads a list of file copy operation identifiers from the telecommand and removes each operation among them from
+	 * the internal registry. Each aborted operation gets a failed completion of execution report for its copy or move
+	 * request.
+	 * If an operation ID is not found, an execution-start error is reported for that ID, while processing of the
+	 * remaining IDs continues.
 	 */
 	void abortFileCopyOperations(Message& message);
 
@@ -509,17 +462,18 @@ public:
 	 *
 	 * Reads a repository path from the telecommand and scans all registered file copy operations, transitioning any
 	 * operation that is ON_HOLD and involves this repository path back into the PENDING state.
+	 * ECSS 6.23.5.3.4d leaves out the repository path condition, which the request's title and 6.23.5.3.4c imply.
 	 */
 	void resumeFileCopyOperationsInPath(Message& message);
 
 	/**
 	 * TC[23,21] Abort all file copy operations involving a repository path.
 	 *
-	 * Reads a repository path from the telecommand and scans all registered file copy operations, attempting to:
-	 * - Mark each active operation involving the repository path as FAILED.
-	 * - Report a failed completion of execution for its copy or move request.
-	 * - Remove the corresponding operation from the internal registry.
+	 * Reads a repository path from the telecommand and, for each on-going operation involving the repository path,
+	 * reports a failed completion of execution for its copy or move request and removes the operation from the
+	 * internal registry.
 	 * If no file copy operations are on-going, an execution-start error is reported, as ECSS 6.23.5.4.2d requires.
+	 * ECSS 6.23.5.4.2f leaves out the repository path condition, which the request's title and 6.23.5.4.2c imply.
 	 */
 	void abortFileCopyOperationsInPath(Message& message);
 
@@ -528,7 +482,9 @@ public:
 	 *
 	 * Reads the requested reporting interval from the telecommand and verifies that it lies within the allowed bounds.
 	 * If the interval is valid, stores it and enables periodic generation of file copy status reports.
-	 * If the interval is out of range, an execution-start error is reported and periodic reporting is left disabled.
+	 * If the interval is out of range, an execution-start error is reported and the periodic reporting is left as it is.
+	 * The interval is a uint16 in milliseconds, like the reporting interval of TC[4,4], instead of the relative time of
+	 * ECSS Figure 8-282.
 	 */
 	void enablePeriodicFileCopyStatusReporting(Message& message);
 
@@ -537,6 +493,8 @@ public:
 	 *
 	 * Generates and queues a telemetry packet summarizing the current status of active file copy operations, to be sent
 	 * periodically or on demand depending on the configured reporting policy.
+	 * Each notification includes the progress of its operation as a percentage of the file size, the optional progress
+	 * indicator of ECSS 6.23.5.5.1a.
 	 * The platform calls it every getFileCopyReportingIntervalMs() while getPeriodicFileCopyReportingStatus() is true.
 	 */
 	void generateFileCopyStatusReport();
@@ -636,7 +594,7 @@ private:
 	 * The operation identifier and the full source and target paths of a TC[23,14] or TC[23,15] request
 	 */
 	struct FileCopyRequest {
-		uint16_t operationId = 0;
+		FileCopyOperationId operationId = 0;
 		Filesystem::Path sourceFullPath = "";
 		Filesystem::Path targetFullPath = "";
 	};
@@ -646,16 +604,16 @@ private:
 	 *
 	 * Performs a series of checks on the requested file copy operation before registering it in the internal operation table.
 	 * The function verifies that:
-	 * - The operation identifier is not already in use.
 	 * - The source and target paths do not contain wildcard characters.
-	 * - The source and target paths fit in the Filesystem::ObjectPath that the operation stores them in.
-	 * - The source path refers to an existing regular file (not a directory).
+	 * - The source path refers to an existing regular file (not a directory). A platform with remote file systems
+	 *   answers Filesystem::getNodeType() for their paths too, or it can't copy from them.
 	 * - At least one of the paths involves the local repository.
-	 * - The source file is not locked.
+	 * - For a move, the source file is not locked.
 	 *
 	 * If any of these checks fail, an appropriate execution-start error is reported using the provided @p message and
-	 * the function returns false. If all checks pass, it attempts to register the operation via addFileCopyOperation();
-	 * any registration error is translated to a corresponding execution-start error and also causes the function to return false.
+	 * the function returns false. If all checks pass, it attempts to register the operation via addFileCopyOperation(),
+	 * which rejects an operation identifier that another operation uses, or a full operation table; any registration
+	 * error is translated to a corresponding execution-start error and also causes the function to return false.
 	 *
 	 * @param message        Telecommand message used for error reporting.
 	 * @param operationId    Identifier requested for the new file copy operation.
@@ -668,7 +626,7 @@ private:
 	 */
 	bool validateFileCopyOperationRegistration(
 		const Message& message,
-		uint16_t operationId,
+		FileCopyOperationId operationId,
 		const Filesystem::Path& sourceFullPath,
 		const Filesystem::Path& targetFullPath,
 		FileCopyOperation::Type operationType);
@@ -677,6 +635,11 @@ private:
 	 * Reads a TC[23,14] or TC[23,15] request.
 	 */
 	static FileCopyRequest parseFileCopyRequest(Message& message);
+
+	/**
+	 * Reports a failed completion of execution with @p error for the request of @p operation, and frees its slot.
+	 */
+	static void failFileCopyOperation(FileCopyOperation& operation, ErrorHandler::ExecutionCompletionErrorType error);
 
 	/**
 	 * Returns whether at least one file copy operation is in @p state
@@ -689,11 +652,6 @@ private:
 	std::array<FileCopyOperation, MaxConcurrentFileCopyOperations> fileCopyOperations{};
 
 	/**
-	 * The number of slots that hold an operation
-	 */
-	uint8_t activeFileCopyOperationCount = InitialOperationCount;
-
-	/**
 	 * Whether TC[23,22] enabled the periodic reporting of the file copy status
 	 */
 	bool periodicFileCopyReportingEnabled = InitialPeriodicReportingState;
@@ -702,69 +660,6 @@ private:
 	 * The file copy status reporting interval, in milliseconds
 	 */
 	uint16_t fileCopyReportingIntervalMs = DefaultFileCopyReportingIntervalMs;
-
-	/**
-	 * The identifiers of the on-going file copy operations, which no new operation can reuse
-	 */
-	struct OperationIdManager {
-		std::array<uint16_t, MaxConcurrentFileCopyOperations> activeIds{};
-		uint8_t activeCount = 0;
-
-		/**
-		 * @brief Reserve an identifier for use.
-		 *
-		 * Attempts to add the given @p id to the set of active identifiers if there is available capacity and the
-		 * identifier is not already in use.
-		 *
-		 * @param id Identifier to reserve.
-		 * @return true  If the identifier was successfully reserved.
-		 * @return false If the maximum number of identifiers is reached or @p id is already in use.
-		 */
-		[[nodiscard]] bool reserveId(const uint16_t id) {
-			if (activeCount >= MaxConcurrentFileCopyOperations || isInUse(id)) {
-				return false;
-			}
-			activeIds[activeCount++] = id;
-			return true;
-		}
-
-		/**
-		 * @brief Check whether an identifier is currently in use.
-		 *
-		 * Scans the active identifier list and returns true if the given @p id is present among the currently reserved identifiers.
-		 *
-		 * @param id Identifier to query.
-		 * @return true  If the identifier is found in the active list.
-		 * @return false If the identifier is not in use.
-		 */
-		[[nodiscard]] bool isInUse(const uint16_t id) const {
-			for (uint8_t i = 0; i < activeCount; i++) {
-				if (activeIds[i] == id) {
-					return true;
-				}
-			}
-			return false;
-		}
-
-		/**
-		 * @brief Release a previously reserved identifier.
-		 *
-		 * Removes the given @p id from the active identifier list, if present, by replacing it with the last active
-		 * entry and decrementing the active count.
-		 *
-		 * @param id Identifier to release back to the pool of available IDs.
-		 */
-		void releaseId(const uint16_t id) {
-			for (uint8_t i = 0; i < activeCount; i++) {
-				if (activeIds[i] == id) {
-					activeIds[i] = activeIds[activeCount - 1];
-					activeCount--;
-					break;
-				}
-			}
-		}
-	};
-
-	OperationIdManager operationIdManager{};
-
 };
+
+#endif //ECSS_SERVICES_FILEMANAGEMENTSERVICE_HPP

@@ -300,7 +300,7 @@ void FileManagementService::copyFile(Message& message) {
 	}
 	if (auto [operationId, sourceFullPath, targetFullPath] = parseFileCopyRequest(message);
 		validateFileCopyOperationRegistration(message, operationId, sourceFullPath, targetFullPath, FileCopyOperation::Type::COPY)) {
-		Filesystem::copyFile(operationId);
+		Filesystem::startFileCopyOperation(operationId);
 	}
 }
 
@@ -310,7 +310,7 @@ void FileManagementService::moveFile(Message& message) {
 	}
 	if (auto [operationId, sourceFullPath, targetFullPath] = parseFileCopyRequest(message);
 		validateFileCopyOperationRegistration(message, operationId, sourceFullPath, targetFullPath, FileCopyOperation::Type::MOVE)) {
-		Filesystem::moveFile(operationId);
+		Filesystem::startFileCopyOperation(operationId);
 	}
 }
 
@@ -320,7 +320,7 @@ void FileManagementService::suspendFileCopyOperations(Message& message) {
 	}
 	const uint8_t operationCount = message.readUint8();
 	for (uint8_t i = 0; i < operationCount; i++) {
-		const auto operationId = message.readUint16();
+		const auto operationId = message.read<FileCopyOperationId>();
 		FileCopyOperation* operation = findFileCopyOperation(operationId);
 		if (operation == nullptr) {
 			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdNotFound);
@@ -336,7 +336,7 @@ void FileManagementService::resumeFileCopyOperations(Message& message) {
 	}
 	const uint8_t operationCount = message.readUint8();
 	for (uint8_t i = 0; i < operationCount; i++) {
-		const auto operationId = message.readUint16();
+		const auto operationId = message.read<FileCopyOperationId>();
 		FileCopyOperation* operation = findFileCopyOperation(operationId);
 		if (operation == nullptr) {
 			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdNotFound);
@@ -352,17 +352,13 @@ void FileManagementService::abortFileCopyOperations(Message& message) {
 	}
 	const uint8_t operationCount = message.readUint8();
 	for (uint8_t i = 0; i < operationCount; i++) {
-		const auto operationId = message.readUint16();
+		const auto operationId = message.read<FileCopyOperationId>();
 		FileCopyOperation* operation = findFileCopyOperation(operationId);
 		if (operation == nullptr) {
 			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdNotFound);
 			continue;
 		}
-		if (!operation->setState(FileCopyOperation::State::FAILED)) {
-			ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::InvalidStateTransition);
-			continue;
-		}
-		notifyOperationFailure(operationId, Filesystem::FileCopyError::Aborted);
+		failFileCopyOperation(*operation, ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted);
 	}
 }
 
@@ -372,9 +368,9 @@ void FileManagementService::suspendFileCopyOperationsInPath(Message& message) {
 	}
 	auto requestedPath = message.readOctetString<Filesystem::ObjectPathSize>();
 	const auto repositoryPath = getRepositoryPath(requestedPath);
-	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].involvesRepositoryPath(repositoryPath)) {
-			fileCopyOperations[i].setState(FileCopyOperation::State::ON_HOLD);
+	for (auto& operation: fileCopyOperations) {
+		if (operation.involvesRepositoryPath(repositoryPath)) {
+			operation.setState(FileCopyOperation::State::ON_HOLD);
 		}
 	}
 }
@@ -385,9 +381,9 @@ void FileManagementService::resumeFileCopyOperationsInPath(Message& message) {
 	}
 	auto requestedPath = message.readOctetString<Filesystem::ObjectPathSize>();
 	const auto repositoryPath = getRepositoryPath(requestedPath);
-	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].involvesRepositoryPath(repositoryPath)) {
-			fileCopyOperations[i].setState(FileCopyOperation::State::PENDING);
+	for (auto& operation: fileCopyOperations) {
+		if (operation.involvesRepositoryPath(repositoryPath)) {
+			operation.setState(FileCopyOperation::State::PENDING);
 		}
 	}
 }
@@ -404,14 +400,9 @@ void FileManagementService::abortFileCopyOperationsInPath(Message& message) {
 		return;
 	}
 
-	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].isActive() && fileCopyOperations[i].involvesRepositoryPath(repositoryPath)) {
-			const uint16_t operationId = fileCopyOperations[i].operationId;
-			if (!fileCopyOperations[i].setState(FileCopyOperation::State::FAILED)) {
-				ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::InvalidStateTransition);
-				continue;
-			}
-			notifyOperationFailure(operationId, Filesystem::FileCopyError::Aborted);
+	for (auto& operation: fileCopyOperations) {
+		if (operation.isActive() && operation.involvesRepositoryPath(repositoryPath)) {
+			failFileCopyOperation(operation, ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted);
 		}
 	}
 }
@@ -437,7 +428,7 @@ void FileManagementService::disablePeriodicFileCopyStatusReporting(const Message
 }
 
 FileManagementService::FileCopyRequest FileManagementService::parseFileCopyRequest(Message& message) {
-	const uint16_t operationId = message.readUint16();
+	const auto operationId = message.read<FileCopyOperationId>();
 	auto sourceRepositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto sourceFileName = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto targetRepositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
@@ -449,23 +440,13 @@ FileManagementService::FileCopyRequest FileManagementService::parseFileCopyReque
 
 bool FileManagementService::validateFileCopyOperationRegistration(
 	const Message& message,
-	const uint16_t operationId,
+	const FileCopyOperationId operationId,
 	const Filesystem::Path& sourceFullPath,
 	const Filesystem::Path& targetFullPath,
 	const FileCopyOperation::Type operationType) {
 
-	if (operationIdManager.isInUse(operationId)) {
-		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdAlreadyInUse);
-		return false;
-	}
-
 	if (findWildcardPosition(sourceFullPath) || findWildcardPosition(targetFullPath)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
-		return false;
-	}
-
-	if (sourceFullPath.size() > Filesystem::ObjectPathSize || targetFullPath.size() > Filesystem::ObjectPathSize) {
-		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return false;
 	}
 
@@ -490,7 +471,7 @@ bool FileManagementService::validateFileCopyOperationRegistration(
 		return false;
 	}
 
-	if (const auto result = addFileCopyOperation(operationId, sourceFullPath.data(), targetFullPath.data(), operationType, message);
+	if (const auto result = addFileCopyOperation(operationId, sourceFullPath, targetFullPath, operationType, message);
 		!result.has_value()) {
 		ErrorHandler::ExecutionStartErrorType error; // NOLINT(cppcoreguidelines-init-variables)
 		switch (result.error()) {
@@ -515,18 +496,15 @@ bool FileManagementService::validateFileCopyOperationRegistration(
 
 void FileManagementService::generateFileCopyStatusReport() {
 	Message report = createTM(FileCopyStatusReport);
-	uint8_t ongoingCount = 0;
-	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].isActive()) {
-			ongoingCount++;
-		}
-	}
-	report.appendUint8(ongoingCount);
-	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].isActive()) {
-			report.appendUint16(fileCopyOperations[i].operationId);
-			report.appendUint8(static_cast<uint8_t>(fileCopyOperations[i].state));
-			report.appendUint8(fileCopyOperations[i].getProgressPercentage());
+	const auto ongoingCount = std::count_if(fileCopyOperations.begin(), fileCopyOperations.end(), [](const FileCopyOperation& operation) {
+		return operation.isActive();
+	});
+	report.appendUint8(static_cast<uint8_t>(ongoingCount));
+	for (const auto& operation: fileCopyOperations) {
+		if (operation.isActive()) {
+			report.append<FileCopyOperationId>(operation.operationId);
+			report.appendUint8(static_cast<uint8_t>(operation.state));
+			report.appendUint8(operation.getProgressPercentage());
 		}
 	}
 	storeMessage(report);
@@ -594,49 +572,34 @@ void FileManagementService::execute(Message& message) {
 	}
 }
 
-FileManagementService::FileCopyOperation* FileManagementService::findFileCopyOperation(const uint16_t operationId) {
-	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].state != FileCopyOperation::State::IDLE && fileCopyOperations[i].operationId == operationId) {
-			return &fileCopyOperations[i];
+FileManagementService::FileCopyOperation* FileManagementService::findFileCopyOperation(const FileCopyOperationId operationId) {
+	for (auto& operation: fileCopyOperations) {
+		if (operation.isActive() && operation.operationId == operationId) {
+			return &operation;
 		}
 	}
 	return nullptr;
 }
 
-etl::expected<void, FileManagementService::FileCopyOperation::OperationRegistrationError> FileManagementService::addFileCopyOperation(const uint16_t operationId,
-											   const ObjectPath& sourcePath,
-											   const ObjectPath& targetPath,
+etl::expected<void, FileManagementService::FileCopyOperation::OperationRegistrationError> FileManagementService::addFileCopyOperation(const FileCopyOperationId operationId,
+											   const Path& sourcePath,
+											   const Path& targetPath,
 											   const FileCopyOperation::Type type,
 											   const Message& message) {
-	if (activeFileCopyOperationCount >= MaxConcurrentFileCopyOperations) {
-		return etl::unexpected(FileCopyOperation::OperationRegistrationError::MAXIMUM_CONCURRENT_OPERATIONS_REACHED);
-	}
-	if (!operationIdManager.reserveId(operationId)) {
+	if (findFileCopyOperation(operationId) != nullptr) {
 		return etl::unexpected(FileCopyOperation::OperationRegistrationError::OPERATION_ID_ALREADY_EXISTS);
 	}
-	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].state == FileCopyOperation::State::IDLE) {
-			fileCopyOperations[i].initialize(operationId, sourcePath, targetPath, type, message);
-			activeFileCopyOperationCount++;
-			return {};
-		}
+	auto idleSlot = std::find_if(fileCopyOperations.begin(), fileCopyOperations.end(), [](const FileCopyOperation& operation) {
+		return operation.state == FileCopyOperation::State::IDLE;
+	});
+	if (idleSlot == fileCopyOperations.end()) {
+		return etl::unexpected(FileCopyOperation::OperationRegistrationError::MAXIMUM_CONCURRENT_OPERATIONS_REACHED);
 	}
-	operationIdManager.releaseId(operationId);
-	return etl::unexpected(FileCopyOperation::OperationRegistrationError::UNKNOWN_ERROR);
+	idleSlot->initialize(operationId, sourcePath, targetPath, type, message);
+	return {};
 }
 
-void FileManagementService::removeFileCopyOperation(const uint16_t operationId) {
-	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].operationId == operationId && fileCopyOperations[i].state != FileCopyOperation::State::IDLE) {
-			fileCopyOperations[i].reset();
-			operationIdManager.releaseId(operationId);
-			activeFileCopyOperationCount--;
-			break;
-		}
-	}
-}
-
-bool FileManagementService::setOperationState(const uint16_t operationId, const FileCopyOperation::State newState) {
+bool FileManagementService::setOperationState(const FileCopyOperationId operationId, const FileCopyOperation::State newState) {
 	FileCopyOperation* operation = findFileCopyOperation(operationId);
 	if (operation == nullptr) {
 		return false;
@@ -650,51 +613,33 @@ bool FileManagementService::hasFileCopyOperationInState(const FileCopyOperation:
 	});
 }
 
-FileManagementService::FileCopyOperation::SuspensionStatus FileManagementService::getOperationSuspensionStatus(const uint16_t operationId) const {
-	for (uint8_t i = 0; i < MaxConcurrentFileCopyOperations; i++) {
-		if (fileCopyOperations[i].state != FileCopyOperation::State::IDLE && fileCopyOperations[i].operationId == operationId) {
-			if (fileCopyOperations[i].state == FileCopyOperation::State::ON_HOLD) {
-				return FileCopyOperation::SuspensionStatus::SUSPENDED;
-			}
-			return FileCopyOperation::SuspensionStatus::NOT_SUSPENDED;
-		}
+bool FileManagementService::updateOperationProgress(const FileCopyOperationId operationId, const uint32_t bytesTransferred,
+                                                    const uint32_t totalBytes) {
+	FileCopyOperation* operation = findFileCopyOperation(operationId);
+	if (operation == nullptr) {
+		return false;
 	}
-	return FileCopyOperation::SuspensionStatus::NOT_FOUND;
+	if (operation->state == FileCopyOperation::State::PENDING) {
+		operation->setState(FileCopyOperation::State::IN_PROGRESS);
+	}
+	operation->bytesTransferred = bytesTransferred;
+	operation->totalBytes = totalBytes;
+	return true;
 }
 
-etl::expected<void, FileManagementService::FileCopyOperation::OperationProgressUpdateError> FileManagementService::updateOperationProgress(const uint16_t operationId,
-													const uint32_t bytesTransferred,
-													const uint32_t totalBytes) {
-	if (FileCopyOperation* operation = findFileCopyOperation(operationId); operation != nullptr) {
-		if (operation->state == FileCopyOperation::State::PENDING) {
-			operation->setState(FileCopyOperation::State::IN_PROGRESS);
-		}
-		operation->bytesTransferred = bytesTransferred;
-		operation->totalBytes = totalBytes;
-		if (bytesTransferred >= totalBytes && totalBytes > 0) {
-			if (operation->setState(FileCopyOperation::State::COMPLETED)) {
-				return {};
-			}
-			return etl::unexpected(FileCopyOperation::OperationProgressUpdateError::INVALID_OPERATION_STATE_TRANSITION);
-		}
-		return {};
-	}
-	return etl::unexpected(FileCopyOperation::OperationProgressUpdateError::FILE_COPY_OPERATION_NOT_FOUND);
-}
-
-void FileManagementService::notifyOperationSuccess(const uint16_t operationId) {
-	const FileCopyOperation* operation = findFileCopyOperation(operationId);
+void FileManagementService::notifyOperationSuccess(const FileCopyOperationId operationId) {
+	FileCopyOperation* operation = findFileCopyOperation(operationId);
 	if (operation == nullptr) {
 		return;
 	}
 #ifdef SERVICE_REQUESTVERIFICATION
 	Services.requestVerification.successCompletionExecutionVerification(operation->requestMessage);
 #endif
-	removeFileCopyOperation(operationId);
+	operation->reset();
 }
 
-void FileManagementService::notifyOperationFailure(const uint16_t operationId, const Filesystem::FileCopyError errorType) {
-	const FileCopyOperation* operation = findFileCopyOperation(operationId);
+void FileManagementService::notifyOperationFailure(const FileCopyOperationId operationId, const Filesystem::FileCopyError errorType) {
+	FileCopyOperation* operation = findFileCopyOperation(operationId);
 	if (operation == nullptr) {
 		return;
 	}
@@ -715,19 +660,17 @@ void FileManagementService::notifyOperationFailure(const uint16_t operationId, c
 		case Filesystem::FileCopyError::InsufficientSpace:
 			error = ErrorHandler::ExecutionCompletionErrorType::FileSystemInsufficientSpace;
 			break;
-		case Filesystem::FileCopyError::FileCopyOperationNotFound:
-			error = ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationNotFound;
-			break;
-		case Filesystem::FileCopyError::FailedToUpdateOperationState:
-			error = ErrorHandler::ExecutionCompletionErrorType::FailedToUpdateOperationState;
-			break;
-		case Filesystem::FileCopyError::Aborted:
-			error = ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted;
+		case Filesystem::FileCopyError::FailedToDeleteMovedFile:
+			error = ErrorHandler::ExecutionCompletionErrorType::FailedToDeleteMovedFile;
 			break;
 		default:
 			error = ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError;
 			break;
 	}
-	ErrorHandler::reportError(operation->requestMessage, error);
-	removeFileCopyOperation(operationId);
+	failFileCopyOperation(*operation, error);
+}
+
+void FileManagementService::failFileCopyOperation(FileCopyOperation& operation, const ErrorHandler::ExecutionCompletionErrorType error) {
+	ErrorHandler::reportError(operation.requestMessage, error);
+	operation.reset();
 }

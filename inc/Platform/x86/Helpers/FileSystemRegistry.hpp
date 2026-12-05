@@ -1,21 +1,15 @@
 #pragma once
 
-#include <etl/optional.h>
+#include <etl/vector.h>
 
-#include "Filesystem.hpp"
 #include "ECSS_Definitions.hpp"
+#include "Helpers/Filesystem.hpp"
 
+/**
+ * The file systems that the x86 file copy subservice can access, which ECSS 6.23.5.1a asks to declare. Each of them
+ * can be the source and the target of a copy.
+ */
 namespace Filesystem {
-
-	/**
-	 * Whether file copy operations can use a file system as their source, their destination or both, as ECSS
-	 * 6.23.5.1a asks to declare
-	 */
-	enum class FileSystemRole : uint8_t {
-		SourceOnly,
-		DestinationOnly,
-		SourceAndDestination
-	};
 
 	/**
 	 * Where a file system is: on board and local, on board and remote, or on the ground
@@ -31,7 +25,6 @@ namespace Filesystem {
 	 */
 	struct FileSystemDescriptor {
 		Path prefix;
-		FileSystemRole role;
 		FileSystemKind kind;
 	};
 
@@ -53,14 +46,14 @@ namespace Filesystem {
 
 	/**
 	 * Finds the first registered filesystem whose prefix is a repository path that holds @p repoPath.
-	 * @return The matching descriptor, or etl::nullopt if no registered filesystem covers the path.
+	 * @return The matching descriptor, or nullptr if no registered filesystem covers the path.
 	 */
-	inline etl::optional<FileSystemDescriptor> findFileSystemForPath(const Path& repoPath) {
+	inline const FileSystemDescriptor* findFileSystemForPath(const Path& repoPath) {
 		for (const auto& fs : fileSystems) {
 			if (isInRepository(repoPath, fs.prefix)) {
-				return fs;
+				return &fs;
 			}
 		}
-		return etl::nullopt;
+		return nullptr;
 	}
 } // namespace Filesystem

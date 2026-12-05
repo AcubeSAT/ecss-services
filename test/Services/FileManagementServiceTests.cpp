@@ -600,808 +600,655 @@ TEST_CASE("Delete a directory TC[23,10]", "[service][st23]") {
 	fs::remove_all("st23");
 }
 
-TEST_CASE("Copy a file TC[23,14], service st23", "[service][st23]") {
-	auto createFile = [](const char* path, const char* data = "") {
-		std::ofstream f(path);
-		f << data;
-	};
+/**
+ * The repositories, file and contents that the file copy subservice tests copy
+ */
+static constexpr const char* SourceRepository = "st23/source";
+static constexpr const char* TargetRepository = "st23/destination";
+static constexpr const char* CopiedFileName = "file";
+static constexpr const char* SourceFilePath = "st23/source/file";
+static constexpr const char* TargetFilePath = "st23/destination/file";
+static constexpr const char* CopiedFileContents = "data";
 
-	SECTION("Good scenario - successful execution notification") {
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::remove_all("remote");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		createFile("st23/source/file", "data");
-		fs::remove("st23/destination/file");
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		message.appendUint16(1);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(sourceFile);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
-		Filesystem::runFileCopyTask();
-		CHECK(fs::exists("st23/source/file"));
-		CHECK(fs::exists("st23/destination/file"));
+/**
+ * The identifiers of the file copy operations in the tests. Each section starts with no operation.
+ */
+static constexpr FileCopyOperationId OperationId = 1;
+static constexpr FileCopyOperationId SecondOperationId = 2;
+static constexpr FileCopyOperationId ThirdOperationId = 3;
+static constexpr FileCopyOperationId UnknownOperationId = 4;
+
+/**
+ * Creates the source and target repositories of the file copy tests, and the source file with @p contents
+ */
+static void createCopiedFile(const std::string& contents = CopiedFileContents) {
+	fs::remove_all("st23");
+	fs::remove_all("remote");
+	fs::create_directories(SourceRepository);
+	fs::create_directories(TargetRepository);
+	std::ofstream(SourceFilePath) << contents;
+}
+
+/**
+ * Executes a TC[23,14] copy a file or TC[23,15] move a file request
+ */
+static void requestFileCopyOperation(FileManagementService::MessageType messageType, FileCopyOperationId operationId,
+                                     const char* sourceRepository = SourceRepository, const char* sourceFileName = CopiedFileName,
+                                     const char* targetRepository = TargetRepository, const char* targetFileName = CopiedFileName) {
+	Message request(FileManagementService::ServiceType, messageType, Message::TC, 0);
+	request.append<FileCopyOperationId>(operationId);
+	request.appendOctetString(Filesystem::ObjectPath(sourceRepository));
+	request.appendOctetString(Filesystem::ObjectPath(sourceFileName));
+	request.appendOctetString(Filesystem::ObjectPath(targetRepository));
+	request.appendOctetString(Filesystem::ObjectPath(targetFileName));
+	MessageParser::execute(request);
+}
+
+/**
+ * Executes a TC[23,16] suspend, TC[23,17] resume or TC[23,18] abort file copy operations request
+ */
+static void requestFileCopyOperations(FileManagementService::MessageType messageType, std::initializer_list<FileCopyOperationId> operationIds) {
+	Message request(FileManagementService::ServiceType, messageType, Message::TC, 0);
+	request.appendUint8(static_cast<uint8_t>(operationIds.size()));
+	for (const FileCopyOperationId operationId: operationIds) {
+		request.append<FileCopyOperationId>(operationId);
 	}
+	MessageParser::execute(request);
+}
 
-	SECTION("Copy operation ID is in use") {
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::remove_all("remote");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		createFile("st23/source/file", "data");
-		Message message1(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		message1.appendUint16(100);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		message1.appendOctetString(sourceRepo);
-		message1.appendOctetString(sourceFile);
-		message1.appendOctetString(destRepo);
-		message1.appendOctetString(sourceFile);
-		MessageParser::execute(message1);
-		CHECK(ServiceTests::countErrors() == 0);
-		Message message2(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		message2.appendUint16(100);
-		message2.appendOctetString(sourceRepo);
-		message2.appendOctetString(sourceFile);
-		message2.appendOctetString(destRepo);
-		message2.appendOctetString(sourceFile);
-		MessageParser::execute(message2);
-		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdAlreadyInUse));
-		Filesystem::runFileCopyTask();
+/**
+ * Executes a TC[23,19], TC[23,20] or TC[23,21] request for the file copy operations involving @p repositoryPath
+ */
+static void requestFileCopyOperationsInPath(FileManagementService::MessageType messageType, const char* repositoryPath) {
+	Message request(FileManagementService::ServiceType, messageType, Message::TC, 0);
+	request.appendOctetString(Filesystem::ObjectPath(repositoryPath));
+	MessageParser::execute(request);
+}
+
+/**
+ * Registers a copy operation without a request or a file, and moves it to @p state
+ */
+static FileManagementService::FileCopyOperation& registerFileCopyOperation(FileCopyOperationId operationId,
+                                                                           FileManagementService::FileCopyOperation::State state,
+                                                                           const char* sourcePath = SourceFilePath,
+                                                                           const char* targetPath = TargetFilePath) {
+	const Message request(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
+	REQUIRE(Services.fileManagement.addFileCopyOperation(operationId, sourcePath, targetPath, FileManagementService::FileCopyOperation::Type::COPY, request).has_value());
+	auto* operation = Services.fileManagement.findFileCopyOperation(operationId);
+	REQUIRE(operation != nullptr);
+	if (state != FileManagementService::FileCopyOperation::State::PENDING) {
+		REQUIRE(operation->setState(state));
 	}
+	return *operation;
+}
 
-	SECTION("Invalid source directory path - fails at START verification") {
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::remove_all("remote");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		message.appendUint16(2);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file---";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(sourceFile);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid));
-	}
+TEST_CASE("Copy a file TC[23,14]", "[service][st23]") {
+	constexpr int expectedErrors = 1;
+	ServiceTests::reset();
+	createCopiedFile();
 
-	SECTION("Remote to remote - fails at START verification") {
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::remove_all("remote");
-		fs::create_directories("remote/source");
-		fs::create_directories("remote/destination");
-		createFile("remote/source/file", "data");
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		message.appendUint16(3);
-		String<ECSSTCRequestStringSize> sourceRepo = "remote/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo   = "remote/destination";
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(sourceFile);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationRequestedFromRemoteToRemoteRepository));
-	}
-
-	SECTION("Locked file - can be copied") {
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::remove_all("remote");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		createFile("st23/source/lockedFile", "data");
-		Message lockFileMessage(FileManagementService::ServiceType, FileManagementService::MessageType::LockFile, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo       = "st23/source";
-		String<ECSSTCRequestStringSize> lockedFile = "lockedFile";
-		lockFileMessage.appendOctetString(repo);
-		lockFileMessage.appendOctetString(lockedFile);
-		MessageParser::execute(lockFileMessage);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		message.appendUint16(4);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "lockedFile";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(sourceFile);
-		MessageParser::execute(message);
-		Filesystem::runFileCopyTask();
+	SECTION("The file is copied") {
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
 		CHECK(ServiceTests::hasNoErrors());
-		CHECK(fs::exists("st23/destination/lockedFile"));
-	}
-
-	SECTION("File bigger than one chunk") {
-		constexpr uint16_t operationId = 5;
-		constexpr size_t fileSize = 3000;
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		createFile("st23/source/file", std::string(fileSize, 'x').c_str());
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		message.appendUint16(operationId);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(sourceFile);
-		MessageParser::execute(message);
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) != nullptr);
 		Filesystem::runFileCopyTask();
 		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(ServiceTests::hasOneMessage());
 		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
-		CHECK(fs::file_size("st23/destination/file") == fileSize);
-		CHECK(Services.fileManagement.findFileCopyOperation(operationId) == nullptr);
+		CHECK(fs::exists(SourceFilePath));
+		CHECK(fs::exists(TargetFilePath));
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
 	}
 
-	SECTION("Destination file already exists - fails at COMPLETION verification") {
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::remove_all("remote");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		createFile("st23/source/file", "src-data");
-		createFile("st23/destination/file", "dest-data");
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		message.appendUint16(10);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(sourceFile);
-		MessageParser::execute(message);
+	SECTION("The operation ID is in use") {
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdAlreadyInUse));
 		Filesystem::runFileCopyTask();
-		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionCompletionErrorType::DestinationFileAlreadyExists));
-		CHECK(fs::exists("st23/source/file"));
-		CHECK(fs::exists("st23/destination/file"));
+		CHECK(fs::exists(TargetFilePath));
 	}
 
-	SECTION("Path longer than an operation stores - fails at START verification") {
-		constexpr uint16_t operationId = 11;
-		constexpr int expectedErrors = 1;
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		const String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		const std::string longFileName(Filesystem::ObjectPathSize - sourceRepo.size(), 'f');
-		createFile(("st23/source/" + longFileName).c_str(), "data");
-		const String<Filesystem::ObjectPathSize> sourceFile = longFileName.c_str();
-		const String<ECSSTCRequestStringSize> destRepo = "st23/destination";
-		const String<ECSSTCRequestStringSize> destFile = "file";
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		message.appendUint16(operationId);
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(destFile);
-		MessageParser::execute(message);
+	SECTION("The source file does not exist") {
+		constexpr const char* missingFileName = "missingFile";
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId, SourceRepository, missingFileName);
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid));
-		CHECK(Services.fileManagement.findFileCopyOperation(operationId) == nullptr);
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
+	}
+
+	SECTION("The source is a directory") {
+		constexpr const char* parentRepository = "st23";
+		constexpr const char* directoryName = "source";
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId, parentRepository, directoryName);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationRequestedOnDirectory));
+	}
+
+	SECTION("The target file name has a wildcard") {
+		constexpr const char* targetFileName = "file*";
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId, SourceRepository, CopiedFileName,
+		                         TargetRepository, targetFileName);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard));
+	}
+
+	SECTION("Both files are remote") {
+		constexpr const char* remoteSourceRepository = "remote/source";
+		constexpr const char* remoteTargetRepository = "remote/destination";
+		fs::create_directories(remoteSourceRepository);
+		fs::create_directories(remoteTargetRepository);
+		std::ofstream(std::string(remoteSourceRepository) + "/" + CopiedFileName) << CopiedFileContents;
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId, remoteSourceRepository, CopiedFileName,
+		                         remoteTargetRepository);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationRequestedFromRemoteToRemoteRepository));
+	}
+
+	SECTION("A locked file can be copied") {
+		REQUIRE(Filesystem::lockFile(SourceFilePath).has_value());
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
+		Filesystem::runFileCopyTask();
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(fs::exists(TargetFilePath));
+	}
+
+	SECTION("A file bigger than one chunk is copied") {
+		constexpr size_t fileSize = 3000;
+		createCopiedFile(std::string(fileSize, 'x'));
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
+		Filesystem::runFileCopyTask();
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
+		CHECK(fs::file_size(TargetFilePath) == fileSize);
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
+	}
+
+	SECTION("A full path longer than an object path is copied") {
+		const std::string longFileName(Filesystem::ObjectPathSize - std::string(SourceRepository).size(), 'f');
+		const std::string longSourcePath = std::string(SourceRepository) + "/" + longFileName;
+		REQUIRE(longSourcePath.size() > Filesystem::ObjectPathSize);
+		std::ofstream(longSourcePath) << CopiedFileContents;
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId, SourceRepository, longFileName.c_str());
+		Filesystem::runFileCopyTask();
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(fs::exists(TargetFilePath));
+	}
+
+	SECTION("The target file exists") {
+		constexpr const char* targetFileContents = "target data";
+		std::ofstream(TargetFilePath) << targetFileContents;
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
+		Filesystem::runFileCopyTask();
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionCompletionErrorType::DestinationFileAlreadyExists));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedCompletionOfExecution);
+		CHECK(fs::exists(SourceFilePath));
+		CHECK(fs::file_size(TargetFilePath) == std::string(targetFileContents).size());
+	}
+
+	SECTION("The target repository does not exist") {
+		constexpr const char* missingRepository = "st23/missing";
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId, SourceRepository, CopiedFileName,
+		                         missingRepository);
+		CHECK(ServiceTests::hasNoErrors());
+		Filesystem::runFileCopyTask();
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionCompletionErrorType::FileSystemWriteFailure));
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
+	}
+
+	SECTION("Every operation slot is taken") {
+		constexpr FileCopyOperationId extraOperationId = OperationId + FileManagementService::MaxConcurrentFileCopyOperations;
+		for (FileCopyOperationId operationId = OperationId; operationId < extraOperationId; operationId++) {
+			registerFileCopyOperation(operationId, FileManagementService::FileCopyOperation::State::PENDING);
+		}
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, extraOperationId);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::MaximumNumberOfFileCopyOperationsReached));
+		CHECK(Services.fileManagement.findFileCopyOperation(extraOperationId) == nullptr);
 	}
 
 	fs::remove_all("st23");
 	fs::remove_all("remote");
 }
 
-TEST_CASE("Move a file TC[23,15], service st23", "[service][st23]") {
-	auto createFile = [](const char* path, const char* data = "") {
-		std::ofstream f(path);
-		f << data;
-	};
+TEST_CASE("Move a file TC[23,15]", "[service][st23]") {
+	constexpr int expectedErrors = 1;
+	ServiceTests::reset();
+	createCopiedFile();
 
-	SECTION("Good scenario - successful execution notification") {
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		createFile("st23/source/file", "data");
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::MoveFile, Message::TC, 0);
-		message.appendUint16(1);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo = "st23/destination";
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(sourceFile);
-		MessageParser::execute(message);
+	SECTION("The file is moved") {
+		requestFileCopyOperation(FileManagementService::MessageType::MoveFile, OperationId);
 		Filesystem::runFileCopyTask();
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(fs::exists("st23/destination/file"));
-		CHECK(!fs::exists("st23/source/file"));
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
+		CHECK(fs::exists(TargetFilePath));
+		CHECK_FALSE(fs::exists(SourceFilePath));
 	}
 
-	SECTION("Move operation ID is in use") {
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		createFile("st23/source/file", "data");
-		fs::remove("st23/destination/file");
-		Message message1(FileManagementService::ServiceType, FileManagementService::MessageType::MoveFile, Message::TC, 0);
-		message1.appendUint16(100);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo = "st23/destination";
-		message1.appendOctetString(sourceRepo);
-		message1.appendOctetString(sourceFile);
-		message1.appendOctetString(destRepo);
-		message1.appendOctetString(sourceFile);
-		MessageParser::execute(message1);
-		Message message2(FileManagementService::ServiceType, FileManagementService::MessageType::MoveFile, Message::TC, 0);
-		message2.appendUint16(100);
-		message2.appendOctetString(sourceRepo);
-		message2.appendOctetString(sourceFile);
-		message2.appendOctetString(destRepo);
-		message2.appendOctetString(sourceFile);
-		MessageParser::execute(message2);
-		CHECK(ServiceTests::countErrors() == 1);
+	SECTION("The operation ID is in use") {
+		requestFileCopyOperation(FileManagementService::MessageType::MoveFile, OperationId);
+		requestFileCopyOperation(FileManagementService::MessageType::MoveFile, OperationId);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdAlreadyInUse));
 		Filesystem::runFileCopyTask();
+		CHECK(fs::exists(TargetFilePath));
 	}
 
-	SECTION("Locked file - fails at START verification") {
-		constexpr int expectedErrors = 1;
-		constexpr uint16_t operationId = 12;
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		createFile("st23/source/lockedFile", "data");
-		Message lockFileMessage(FileManagementService::ServiceType, FileManagementService::MessageType::LockFile, Message::TC, 0);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "lockedFile";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		lockFileMessage.appendOctetString(sourceRepo);
-		lockFileMessage.appendOctetString(sourceFile);
-		MessageParser::execute(lockFileMessage);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::MoveFile, Message::TC, 0);
-		message.appendUint16(operationId);
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(sourceFile);
-		MessageParser::execute(message);
+	SECTION("A locked file can't be moved") {
+		REQUIRE(Filesystem::lockFile(SourceFilePath).has_value());
+		requestFileCopyOperation(FileManagementService::MessageType::MoveFile, OperationId);
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationRequestedOnLockedFile));
-		CHECK(fs::exists("st23/source/lockedFile"));
+		CHECK(fs::exists(SourceFilePath));
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
 	}
 
-	SECTION("Destination file already exists - fails at COMPLETION verification") {
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		createFile("st23/source/file", "src-data");
-		createFile("st23/destination/file", "src-data");
-		constexpr uint16_t operationId = 11;
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::MoveFile, Message::TC, 0);
-		message.appendUint16(operationId);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		message.appendOctetString(sourceRepo);
-		message.appendOctetString(sourceFile);
-		message.appendOctetString(destRepo);
-		message.appendOctetString(sourceFile);
-		MessageParser::execute(message);
+	SECTION("A file locked after the request isn't moved") {
+		requestFileCopyOperation(FileManagementService::MessageType::MoveFile, OperationId);
+		REQUIRE(ServiceTests::hasNoErrors());
+		REQUIRE(Filesystem::lockFile(SourceFilePath).has_value());
 		Filesystem::runFileCopyTask();
-		CHECK(ServiceTests::countErrors() == 1);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionCompletionErrorType::FailedToDeleteMovedFile));
+		CHECK(fs::exists(SourceFilePath));
+		CHECK_FALSE(fs::exists(TargetFilePath));
+	}
+
+	SECTION("The target file exists") {
+		std::ofstream(TargetFilePath) << CopiedFileContents;
+		requestFileCopyOperation(FileManagementService::MessageType::MoveFile, OperationId);
+		Filesystem::runFileCopyTask();
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionCompletionErrorType::DestinationFileAlreadyExists));
-		CHECK(fs::exists("st23/source/file"));
-		CHECK(fs::exists("st23/destination/file"));
+		CHECK(fs::exists(SourceFilePath));
+		CHECK(fs::exists(TargetFilePath));
 	}
 
 	fs::remove_all("st23");
 }
 
 TEST_CASE("Suspend file copy operations TC[23,16]", "[service][st23]") {
-	SECTION("Suspend single operation by ID") {
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(100, "source/file", "dest/file",
-			FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		auto* op = Services.fileManagement.findFileCopyOperation(100);
-		REQUIRE(op != nullptr);
-		op->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::SuspendFileCopyOperation, Message::TC, 0);
-		message.appendUint8(1);
-		message.appendUint16(100);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(op->state == FileManagementService::FileCopyOperation::State::ON_HOLD);
+	using State = FileManagementService::FileCopyOperation::State;
+	constexpr int expectedErrors = 1;
+	ServiceTests::reset();
+
+	SECTION("Suspend one operation") {
+		auto& operation = registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		requestFileCopyOperations(FileManagementService::MessageType::SuspendFileCopyOperation, {OperationId});
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(operation.state == State::ON_HOLD);
 	}
 
-	SECTION("Suspend multiple operations") {
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType,FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(101, "source/file1", "dest/file1",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Services.fileManagement.addFileCopyOperation(102, "source/file2", "dest/file2",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		auto* op1 = Services.fileManagement.findFileCopyOperation(101);
-		auto* op2 = Services.fileManagement.findFileCopyOperation(102);
-		op1->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		op2->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::SuspendFileCopyOperation, Message::TC, 0);
-		message.appendUint8(2);
-		message.appendUint16(101);
-		message.appendUint16(102);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(op1->state == FileManagementService::FileCopyOperation::State::ON_HOLD);
-		CHECK(op2->state == FileManagementService::FileCopyOperation::State::ON_HOLD);
+	SECTION("Suspend several operations") {
+		auto& inProgressOperation = registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		auto& pendingOperation = registerFileCopyOperation(SecondOperationId, State::PENDING);
+		requestFileCopyOperations(FileManagementService::MessageType::SuspendFileCopyOperation, {OperationId, SecondOperationId});
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(inProgressOperation.state == State::ON_HOLD);
+		CHECK(pendingOperation.state == State::ON_HOLD);
 	}
 
-	SECTION("Suspend non-existent operation") {
-		ServiceTests::reset();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::SuspendFileCopyOperation, Message::TC, 0);
-		message.appendUint8(1);
-		message.appendUint16(999);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
+	SECTION("An unknown operation doesn't stop the others") {
+		auto& operation = registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		requestFileCopyOperations(FileManagementService::MessageType::SuspendFileCopyOperation, {UnknownOperationId, OperationId});
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdNotFound));
+		CHECK(operation.state == State::ON_HOLD);
 	}
 
 	SECTION("Suspend operation 0 when no operation exists") {
-		constexpr uint8_t operationCount = 1;
-		constexpr uint16_t operationId = 0;
-		constexpr int expectedErrors = 1;
-		ServiceTests::reset();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::SuspendFileCopyOperation, Message::TC, 0);
-		message.appendUint8(operationCount);
-		message.appendUint16(operationId);
-		MessageParser::execute(message);
+		requestFileCopyOperations(FileManagementService::MessageType::SuspendFileCopyOperation, {FileManagementService::InvalidOperationId});
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdNotFound));
 	}
 
+	SECTION("A suspended operation that has transferred its file completes") {
+		constexpr uint32_t totalBytes = 3000;
+		auto& operation = registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		requestFileCopyOperations(FileManagementService::MessageType::SuspendFileCopyOperation, {OperationId});
+		CHECK(Services.fileManagement.updateOperationProgress(OperationId, totalBytes, totalBytes));
+		CHECK(operation.state == State::ON_HOLD);
+		Services.fileManagement.notifyOperationSuccess(OperationId);
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
+	}
+
 	SECTION("Suspend a copy that hasn't started") {
-		constexpr uint8_t operationCount = 1;
-		constexpr uint16_t operationId = 103;
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		std::ofstream("st23/source/file").close();
-		Message copyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		copyMessage.appendUint16(operationId);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		copyMessage.appendOctetString(sourceRepo);
-		copyMessage.appendOctetString(sourceFile);
-		copyMessage.appendOctetString(destRepo);
-		copyMessage.appendOctetString(sourceFile);
-		MessageParser::execute(copyMessage);
-
-		Message suspendMessage(FileManagementService::ServiceType, FileManagementService::MessageType::SuspendFileCopyOperation, Message::TC, 0);
-		suspendMessage.appendUint8(operationCount);
-		suspendMessage.appendUint16(operationId);
-		MessageParser::execute(suspendMessage);
-		CHECK(Services.fileManagement.findFileCopyOperation(operationId)->state == FileManagementService::FileCopyOperation::State::ON_HOLD);
+		createCopiedFile();
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
+		requestFileCopyOperations(FileManagementService::MessageType::SuspendFileCopyOperation, {OperationId});
+		auto* operation = Services.fileManagement.findFileCopyOperation(OperationId);
+		REQUIRE(operation != nullptr);
+		CHECK(operation->state == State::ON_HOLD);
 		Filesystem::runFileCopyTask();
-		CHECK_FALSE(fs::exists("st23/destination/file"));
+		CHECK_FALSE(fs::exists(TargetFilePath));
 
-		Message resumeMessage(FileManagementService::ServiceType, FileManagementService::MessageType::ResumeFileCopyOperation, Message::TC, 0);
-		resumeMessage.appendUint8(operationCount);
-		resumeMessage.appendUint16(operationId);
-		MessageParser::execute(resumeMessage);
-		CHECK(Services.fileManagement.findFileCopyOperation(operationId)->state == FileManagementService::FileCopyOperation::State::PENDING);
+		requestFileCopyOperations(FileManagementService::MessageType::ResumeFileCopyOperation, {OperationId});
+		CHECK(operation->state == State::PENDING);
 		Filesystem::runFileCopyTask();
 		CHECK(ServiceTests::hasNoErrors());
-		CHECK(fs::exists("st23/destination/file"));
-		CHECK(Services.fileManagement.findFileCopyOperation(operationId) == nullptr);
+		CHECK(fs::exists(TargetFilePath));
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
 		fs::remove_all("st23");
 	}
 }
 
 TEST_CASE("Resume file copy operations TC[23,17]", "[service][st23]") {
-	SECTION("Resume single operation") {
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(200, "source/file", "dest/file",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		auto* op = Services.fileManagement.findFileCopyOperation(200);
-		op->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		CHECK(op->state == FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		op->setState(FileManagementService::FileCopyOperation::State::ON_HOLD);
-		CHECK(op->state == FileManagementService::FileCopyOperation::State::ON_HOLD);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ResumeFileCopyOperation, Message::TC, 0);
-		message.appendUint8(1);
-		message.appendUint16(200);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(op->state == FileManagementService::FileCopyOperation::State::PENDING);
+	using State = FileManagementService::FileCopyOperation::State;
+	constexpr int expectedErrors = 1;
+	ServiceTests::reset();
+
+	SECTION("Resume one operation") {
+		auto& operation = registerFileCopyOperation(OperationId, State::ON_HOLD);
+		requestFileCopyOperations(FileManagementService::MessageType::ResumeFileCopyOperation, {OperationId});
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(operation.state == State::PENDING);
 	}
 
-	SECTION("Resume multiple operations") {
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(201, "source/file1", "dest/file1",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Services.fileManagement.addFileCopyOperation(202, "source/file2", "dest/file2",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		auto* op1 = Services.fileManagement.findFileCopyOperation(201);
-		auto* op2 = Services.fileManagement.findFileCopyOperation(202);
-		op1->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		op1->setState(FileManagementService::FileCopyOperation::State::ON_HOLD);
-		op2->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		op2->setState(FileManagementService::FileCopyOperation::State::ON_HOLD);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ResumeFileCopyOperation, Message::TC, 0);
-		message.appendUint8(2);
-		message.appendUint16(201);
-		message.appendUint16(202);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(op1->state == FileManagementService::FileCopyOperation::State::PENDING);
-		CHECK(op2->state == FileManagementService::FileCopyOperation::State::PENDING);
+	SECTION("Resume several operations") {
+		auto& firstOperation = registerFileCopyOperation(OperationId, State::ON_HOLD);
+		auto& secondOperation = registerFileCopyOperation(SecondOperationId, State::ON_HOLD);
+		requestFileCopyOperations(FileManagementService::MessageType::ResumeFileCopyOperation, {OperationId, SecondOperationId});
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(firstOperation.state == State::PENDING);
+		CHECK(secondOperation.state == State::PENDING);
 	}
 
 	SECTION("Resume leaves an operation that is not on hold as it is") {
-		constexpr uint8_t operationCount = 1;
-		constexpr uint16_t operationId = 203;
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(operationId, "source/file", "dest/file",
-			FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		auto* op = Services.fileManagement.findFileCopyOperation(operationId);
-		REQUIRE(op != nullptr);
-		op->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ResumeFileCopyOperation, Message::TC, 0);
-		message.appendUint8(operationCount);
-		message.appendUint16(operationId);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(op->state == FileManagementService::FileCopyOperation::State::IN_PROGRESS);
+		auto& operation = registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		requestFileCopyOperations(FileManagementService::MessageType::ResumeFileCopyOperation, {OperationId});
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(operation.state == State::IN_PROGRESS);
 	}
 
-	SECTION("Resumed operation completes") {
-		constexpr uint8_t operationCount = 1;
-		constexpr uint16_t operationId = 203;
+	SECTION("A resumed operation continues and completes") {
 		constexpr uint32_t totalBytes = 3000;
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(operationId, "st23/source/file", "st23/dest/file",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		auto* op = Services.fileManagement.findFileCopyOperation(operationId);
-		op->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		Message suspendMessage(FileManagementService::ServiceType, FileManagementService::MessageType::SuspendFileCopyOperation, Message::TC, 0);
-		suspendMessage.appendUint8(operationCount);
-		suspendMessage.appendUint16(operationId);
-		MessageParser::execute(suspendMessage);
-		Message resumeMessage(FileManagementService::ServiceType, FileManagementService::MessageType::ResumeFileCopyOperation, Message::TC, 0);
-		resumeMessage.appendUint8(operationCount);
-		resumeMessage.appendUint16(operationId);
-		MessageParser::execute(resumeMessage);
-		CHECK(op->state == FileManagementService::FileCopyOperation::State::PENDING);
-		CHECK(Services.fileManagement.updateOperationProgress(operationId, totalBytes, totalBytes).has_value());
-		CHECK(op->state == FileManagementService::FileCopyOperation::State::COMPLETED);
+		auto& operation = registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		requestFileCopyOperations(FileManagementService::MessageType::SuspendFileCopyOperation, {OperationId});
+		requestFileCopyOperations(FileManagementService::MessageType::ResumeFileCopyOperation, {OperationId});
+		CHECK(operation.state == State::PENDING);
+		CHECK(Services.fileManagement.updateOperationProgress(OperationId, totalBytes, totalBytes));
+		CHECK(operation.state == State::IN_PROGRESS);
+		Services.fileManagement.notifyOperationSuccess(OperationId);
 		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
 	}
 
 	SECTION("Resume operation 0 when no operation exists") {
-		constexpr uint8_t operationCount = 1;
-		constexpr uint16_t operationId = 0;
-		constexpr int expectedErrors = 1;
-		ServiceTests::reset();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ResumeFileCopyOperation, Message::TC, 0);
-		message.appendUint8(operationCount);
-		message.appendUint16(operationId);
-		MessageParser::execute(message);
+		requestFileCopyOperations(FileManagementService::MessageType::ResumeFileCopyOperation, {FileManagementService::InvalidOperationId});
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationIdNotFound));
 	}
 }
 
-
 TEST_CASE("Abort file copy operations TC[23,18]", "[service][st23]") {
-	SECTION("Abort single operation") {
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(300, "source/file", "dest/file",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		auto* op = Services.fileManagement.findFileCopyOperation(300);
-		op->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::AbortFileCopyOperation, Message::TC, 0);
-		message.appendUint8(1);
-		message.appendUint16(300);
-		MessageParser::execute(message);
+	using State = FileManagementService::FileCopyOperation::State;
+	ServiceTests::reset();
+
+	SECTION("Abort one operation") {
 		constexpr int abortedOperations = 1;
+		registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		requestFileCopyOperations(FileManagementService::MessageType::AbortFileCopyOperation, {OperationId});
 		CHECK(ServiceTests::countErrors() == abortedOperations);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted) == abortedOperations);
 		REQUIRE(ServiceTests::hasOneMessage());
 		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedCompletionOfExecution);
-		CHECK(Services.fileManagement.findFileCopyOperation(300) == nullptr);
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
 	}
 
-	SECTION("Abort multiple operations") {
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(301, "source/file1", "dest/file1",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Services.fileManagement.addFileCopyOperation(302, "source/file2", "dest/file2",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Services.fileManagement.findFileCopyOperation(301)->setState(
-			FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		Services.fileManagement.findFileCopyOperation(302)->setState(
-			FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::AbortFileCopyOperation, Message::TC, 0);
-		message.appendUint8(2);
-		message.appendUint16(301);
-		message.appendUint16(302);
-		MessageParser::execute(message);
+	SECTION("Abort several operations") {
 		constexpr int abortedOperations = 2;
+		registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		registerFileCopyOperation(SecondOperationId, State::ON_HOLD);
+		requestFileCopyOperations(FileManagementService::MessageType::AbortFileCopyOperation, {OperationId, SecondOperationId});
 		CHECK(ServiceTests::countErrors() == abortedOperations);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted) == abortedOperations);
-		CHECK(Services.fileManagement.findFileCopyOperation(301) == nullptr);
-		CHECK(Services.fileManagement.findFileCopyOperation(302) == nullptr);
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
+		CHECK(Services.fileManagement.findFileCopyOperation(SecondOperationId) == nullptr);
 	}
 
 	SECTION("Abort a copy that hasn't started") {
-		constexpr uint8_t operationCount = 1;
-		constexpr uint16_t operationId = 303;
 		constexpr int abortedOperations = 1;
-		ServiceTests::reset();
-		fs::remove_all("st23");
-		fs::create_directories("st23/source");
-		fs::create_directories("st23/destination");
-		std::ofstream("st23/source/file").close();
-		Message copyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		copyMessage.appendUint16(operationId);
-		String<ECSSTCRequestStringSize> sourceRepo = "st23/source";
-		String<ECSSTCRequestStringSize> sourceFile = "file";
-		String<ECSSTCRequestStringSize> destRepo   = "st23/destination";
-		copyMessage.appendOctetString(sourceRepo);
-		copyMessage.appendOctetString(sourceFile);
-		copyMessage.appendOctetString(destRepo);
-		copyMessage.appendOctetString(sourceFile);
-		MessageParser::execute(copyMessage);
-
-		Message abortMessage(FileManagementService::ServiceType, FileManagementService::MessageType::AbortFileCopyOperation, Message::TC, 0);
-		abortMessage.appendUint8(operationCount);
-		abortMessage.appendUint16(operationId);
-		MessageParser::execute(abortMessage);
+		createCopiedFile();
+		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
+		requestFileCopyOperations(FileManagementService::MessageType::AbortFileCopyOperation, {OperationId});
 		Filesystem::runFileCopyTask();
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted) == abortedOperations);
 		REQUIRE(ServiceTests::hasOneMessage());
 		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedCompletionOfExecution);
-		CHECK_FALSE(fs::exists("st23/destination/file"));
+		CHECK_FALSE(fs::exists(TargetFilePath));
 		fs::remove_all("st23");
+	}
+
+	SECTION("An aborted operation takes no more progress") {
+		constexpr int abortedOperations = 1;
+		constexpr uint32_t totalBytes = 3000;
+		registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		requestFileCopyOperations(FileManagementService::MessageType::AbortFileCopyOperation, {OperationId});
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted) == abortedOperations);
+		CHECK_FALSE(Services.fileManagement.updateOperationProgress(OperationId, totalBytes, totalBytes));
 	}
 }
 
 TEST_CASE("Suspend/Resume/Abort operations in path TC[23,19-21]", "[service][st23]") {
+	using State = FileManagementService::FileCopyOperation::State;
+	constexpr const char* otherSourcePath = "other/source/file";
+	constexpr const char* otherTargetPath = "other/destination/file";
+	ServiceTests::reset();
+
 	SECTION("Suspend operations in path") {
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(400, "st23/source/file1", "st23/dest/file1",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Services.fileManagement.addFileCopyOperation(401, "st23/source/file2", "st23/dest/file2",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Services.fileManagement.addFileCopyOperation(402, "other/source/file", "other/dest/file",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		auto* op1 = Services.fileManagement.findFileCopyOperation(400);
-		auto* op2 = Services.fileManagement.findFileCopyOperation(401);
-		auto* op3 = Services.fileManagement.findFileCopyOperation(402);
-		op1->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		op2->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		op3->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::SuspendFileCopyOperationInPath, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23/source";
-		message.appendOctetString(repo);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(op1->state == FileManagementService::FileCopyOperation::State::ON_HOLD);
-		CHECK(op2->state == FileManagementService::FileCopyOperation::State::ON_HOLD);
-		CHECK(op3->state == FileManagementService::FileCopyOperation::State::IN_PROGRESS);
+		constexpr const char* secondSourcePath = "st23/source/file2";
+		constexpr const char* secondTargetPath = "st23/destination/file2";
+		auto& operation = registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		auto& secondOperation = registerFileCopyOperation(SecondOperationId, State::IN_PROGRESS, secondSourcePath, secondTargetPath);
+		auto& otherOperation = registerFileCopyOperation(ThirdOperationId, State::IN_PROGRESS, otherSourcePath, otherTargetPath);
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::SuspendFileCopyOperationInPath, SourceRepository);
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(operation.state == State::ON_HOLD);
+		CHECK(secondOperation.state == State::ON_HOLD);
+		CHECK(otherOperation.state == State::IN_PROGRESS);
 	}
 
 	SECTION("Resume operations in path") {
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(403, "st23/source/file1", "st23/dest/file1",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-
-		auto* op = Services.fileManagement.findFileCopyOperation(403);
-		op->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		op->setState(FileManagementService::FileCopyOperation::State::ON_HOLD);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::ResumeFileCopyOperationInPath, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23/source";
-		message.appendOctetString(repo);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(op->state == FileManagementService::FileCopyOperation::State::PENDING);
+		auto& operation = registerFileCopyOperation(OperationId, State::ON_HOLD);
+		auto& otherOperation = registerFileCopyOperation(SecondOperationId, State::ON_HOLD, otherSourcePath, otherTargetPath);
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::ResumeFileCopyOperationInPath, SourceRepository);
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(operation.state == State::PENDING);
+		CHECK(otherOperation.state == State::ON_HOLD);
 	}
 
-	SECTION("Abort operations in path - success") {
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(404, "st23/source/file1",
-			"st23/dest/file1", FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Services.fileManagement.findFileCopyOperation(404)->setState(FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::AbortFileCopyOperationInPath, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "st23/source";
-		message.appendOctetString(repo);
-		MessageParser::execute(message);
+	SECTION("Abort operations in path") {
 		constexpr int abortedOperations = 1;
+		registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		auto& otherOperation = registerFileCopyOperation(SecondOperationId, State::IN_PROGRESS, otherSourcePath, otherTargetPath);
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::AbortFileCopyOperationInPath, SourceRepository);
 		CHECK(ServiceTests::countErrors() == abortedOperations);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted) == abortedOperations);
-		CHECK(Services.fileManagement.findFileCopyOperation(404) == nullptr);
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
+		CHECK(otherOperation.state == State::IN_PROGRESS);
 	}
 
-	SECTION("Abort operations in path - no active operations") {
-		ServiceTests::reset();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::AbortFileCopyOperationInPath, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "empty/path";
-		message.appendOctetString(repo);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
+	SECTION("Abort operations in path when no operation is on-going") {
+		constexpr int expectedErrors = 1;
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::AbortFileCopyOperationInPath, SourceRepository);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::NoActiveFileCopyOperationsFound));
 	}
 
-	SECTION("Abort operations in path - no operations in the path") {
-		constexpr uint16_t operationId = 405;
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(operationId, "st23/source/file", "st23/dest/file",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::AbortFileCopyOperationInPath, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "other";
-		message.appendOctetString(repo);
-		MessageParser::execute(message);
+	SECTION("Abort operations in a path that no operation involves") {
+		constexpr const char* otherRepository = "other";
+		auto& operation = registerFileCopyOperation(OperationId, State::PENDING);
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::AbortFileCopyOperationInPath, otherRepository);
 		CHECK(ServiceTests::hasNoErrors());
-		REQUIRE(Services.fileManagement.findFileCopyOperation(operationId) != nullptr);
-		CHECK(Services.fileManagement.findFileCopyOperation(operationId)->state == FileManagementService::FileCopyOperation::State::PENDING);
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == &operation);
+		CHECK(operation.state == State::PENDING);
 	}
 
 	SECTION("Repository paths match whole directory names") {
-		using State = FileManagementService::FileCopyOperation::State;
-		constexpr uint16_t insideOperationId = 406;
-		constexpr uint16_t siblingOperationId = 407;
-		constexpr uint16_t otherOperationId = 408;
-		ServiceTests::reset();
-		Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-		Services.fileManagement.addFileCopyOperation(insideOperationId, "st23/source/file", "st23/dest/file",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Services.fileManagement.addFileCopyOperation(siblingOperationId, "st23/sourceExtra/file", "st23/destExtra/file",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
-		Services.fileManagement.addFileCopyOperation(otherOperationId, "other/source/file", "other/dest/file",
-													  FileManagementService::FileCopyOperation::Type::COPY, dummyMessage);
+		constexpr const char* repositoryWithSlashes = "/st23/source/";
+		constexpr const char* rootRepository = "/";
+		constexpr const char* siblingSourcePath = "st23/sourceExtra/file";
+		constexpr const char* siblingTargetPath = "st23/destinationExtra/file";
+		auto& operation = registerFileCopyOperation(OperationId, State::PENDING);
+		auto& siblingOperation = registerFileCopyOperation(SecondOperationId, State::PENDING, siblingSourcePath, siblingTargetPath);
+		auto& otherOperation = registerFileCopyOperation(ThirdOperationId, State::PENDING, otherSourcePath, otherTargetPath);
 
-		Message suspendInRepository(FileManagementService::ServiceType, FileManagementService::MessageType::SuspendFileCopyOperationInPath, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo = "/st23/source/";
-		suspendInRepository.appendOctetString(repo);
-		MessageParser::execute(suspendInRepository);
-		CHECK(Services.fileManagement.findFileCopyOperation(insideOperationId)->state == State::ON_HOLD);
-		CHECK(Services.fileManagement.findFileCopyOperation(siblingOperationId)->state == State::PENDING);
-		CHECK(Services.fileManagement.findFileCopyOperation(otherOperationId)->state == State::PENDING);
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::SuspendFileCopyOperationInPath, repositoryWithSlashes);
+		CHECK(operation.state == State::ON_HOLD);
+		CHECK(siblingOperation.state == State::PENDING);
+		CHECK(otherOperation.state == State::PENDING);
 
-		Message suspendInRoot(FileManagementService::ServiceType, FileManagementService::MessageType::SuspendFileCopyOperationInPath, Message::TC, 0);
-		String<ECSSTCRequestStringSize> root = "/";
-		suspendInRoot.appendOctetString(root);
-		MessageParser::execute(suspendInRoot);
-		CHECK(Services.fileManagement.findFileCopyOperation(siblingOperationId)->state == State::ON_HOLD);
-		CHECK(Services.fileManagement.findFileCopyOperation(otherOperationId)->state == State::ON_HOLD);
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::SuspendFileCopyOperationInPath, rootRepository);
+		CHECK(siblingOperation.state == State::ON_HOLD);
+		CHECK(otherOperation.state == State::ON_HOLD);
 		CHECK(ServiceTests::hasNoErrors());
 	}
 }
 
 TEST_CASE("Periodic file copy status reporting TC[23,22-24]", "[service][st23]") {
+	constexpr int expectedErrors = 1;
+	auto enablePeriodicReporting = [](uint16_t intervalMs) {
+		Message request(FileManagementService::ServiceType, FileManagementService::MessageType::EnablePeriodicReportingOfFileCopy, Message::TC, 0);
+		request.appendUint16(intervalMs);
+		MessageParser::execute(request);
+	};
+	ServiceTests::reset();
+
 	SECTION("Enable periodic reporting") {
-		constexpr uint16_t reportingIntervalMs = 1000;
-		ServiceTests::reset();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::EnablePeriodicReportingOfFileCopy, Message::TC, 0);
-		message.appendUint16(reportingIntervalMs);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
+		constexpr uint16_t reportingIntervalMs = FileManagementService::MaxFileCopyReportingIntervalMs;
+		REQUIRE_FALSE(Services.fileManagement.getPeriodicFileCopyReportingStatus());
+		enablePeriodicReporting(reportingIntervalMs);
+		CHECK(ServiceTests::hasNoErrors());
 		CHECK(Services.fileManagement.getPeriodicFileCopyReportingStatus());
 		CHECK(Services.fileManagement.getFileCopyReportingIntervalMs() == reportingIntervalMs);
 	}
 
 	SECTION("Interval too small") {
-		ServiceTests::reset();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::EnablePeriodicReportingOfFileCopy, Message::TC, 0);
-		message.appendUint16(50);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 1);
+		constexpr uint16_t tooShortIntervalMs = FileManagementService::MinFileCopyReportingIntervalMs - 1;
+		enablePeriodicReporting(tooShortIntervalMs);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::InvalidReportingInterval));
+		CHECK_FALSE(Services.fileManagement.getPeriodicFileCopyReportingStatus());
+	}
+
+	SECTION("Interval too large") {
+		constexpr uint16_t tooLongIntervalMs = FileManagementService::MaxFileCopyReportingIntervalMs + 1;
+		enablePeriodicReporting(tooLongIntervalMs);
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::InvalidReportingInterval));
+		CHECK(Services.fileManagement.getFileCopyReportingIntervalMs() == FileManagementService::DefaultFileCopyReportingIntervalMs);
 	}
 
 	SECTION("Disable periodic reporting") {
-		ServiceTests::reset();
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::DisablePeriodicReportingOfFileCopy, Message::TC, 0);
-		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
+		enablePeriodicReporting(FileManagementService::MinFileCopyReportingIntervalMs);
+		REQUIRE(Services.fileManagement.getPeriodicFileCopyReportingStatus());
+		Message request(FileManagementService::ServiceType, FileManagementService::MessageType::DisablePeriodicReportingOfFileCopy, Message::TC, 0);
+		MessageParser::execute(request);
+		CHECK(ServiceTests::hasNoErrors());
 		CHECK_FALSE(Services.fileManagement.getPeriodicFileCopyReportingStatus());
 	}
 }
 
 TEST_CASE("File copy status report TM[23,23]", "[service][st23]") {
 	using State = FileManagementService::FileCopyOperation::State;
-	constexpr uint16_t pendingOperationId = 500;
-	constexpr uint16_t inProgressOperationId = 501;
-	constexpr uint16_t onHoldOperationId = 502;
 	constexpr uint8_t pendingStatus = 0;
 	constexpr uint8_t inProgressStatus = 1;
-	constexpr uint8_t ongoingOperations = 3;
+	constexpr uint8_t onHoldStatus = 2;
 	constexpr uint8_t noProgress = 0;
 	ServiceTests::reset();
-	Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-	for (const uint16_t operationId: {pendingOperationId, inProgressOperationId, onHoldOperationId}) {
-		REQUIRE(Services.fileManagement.addFileCopyOperation(operationId, "st23/source/file", "st23/dest/file",
-															 FileManagementService::FileCopyOperation::Type::COPY, dummyMessage)
-					.has_value());
-	}
-	Services.fileManagement.setOperationState(inProgressOperationId, State::IN_PROGRESS);
-	Services.fileManagement.setOperationState(onHoldOperationId, State::ON_HOLD);
 
-	Services.fileManagement.generateFileCopyStatusReport();
-	REQUIRE(ServiceTests::hasOneMessage());
-	Message report = ServiceTests::get(0);
-	CHECK(report.messageType == FileManagementService::MessageType::FileCopyStatusReport);
-	REQUIRE(report.readUint8() == ongoingOperations);
-	std::map<uint16_t, uint8_t> statuses;
-	for (uint8_t operation = 0; operation < ongoingOperations; operation++) {
-		const uint16_t operationId = report.readUint16();
-		statuses[operationId] = report.readUint8();
-		CHECK(report.readUint8() == noProgress);
+	SECTION("Every on-going operation is reported") {
+		const std::map<FileCopyOperationId, uint8_t> expectedStatuses = {
+		    {OperationId, pendingStatus},
+		    {SecondOperationId, inProgressStatus},
+		    {ThirdOperationId, onHoldStatus}};
+		registerFileCopyOperation(OperationId, State::PENDING);
+		registerFileCopyOperation(SecondOperationId, State::IN_PROGRESS);
+		registerFileCopyOperation(ThirdOperationId, State::ON_HOLD);
+		Services.fileManagement.generateFileCopyStatusReport();
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == FileManagementService::MessageType::FileCopyStatusReport);
+		REQUIRE(report.readUint8() == expectedStatuses.size());
+		std::map<FileCopyOperationId, uint8_t> statuses;
+		for (size_t operation = 0; operation < expectedStatuses.size(); operation++) {
+			const auto operationId = report.read<FileCopyOperationId>();
+			statuses[operationId] = report.readUint8();
+			CHECK(report.readUint8() == noProgress);
+		}
+		CHECK(statuses == expectedStatuses);
+		CHECK(report.readPosition == report.dataSize);
 	}
-	CHECK(statuses[pendingOperationId] == pendingStatus);
-	CHECK(statuses[inProgressOperationId] == inProgressStatus);
-	CHECK(statuses[onHoldOperationId] == static_cast<uint8_t>(State::ON_HOLD));
-	CHECK(report.readPosition == report.dataSize);
+
+	SECTION("The progress of an operation is a percentage of the file") {
+		constexpr uint8_t reportedOperations = 1;
+		constexpr uint32_t totalBytes = 4000;
+		constexpr uint32_t bytesTransferred = 1000;
+		constexpr uint8_t progressPercentage = 25;
+		registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		REQUIRE(Services.fileManagement.updateOperationProgress(OperationId, bytesTransferred, totalBytes));
+		Services.fileManagement.generateFileCopyStatusReport();
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		REQUIRE(report.readUint8() == reportedOperations);
+		CHECK(report.read<FileCopyOperationId>() == OperationId);
+		CHECK(report.readUint8() == inProgressStatus);
+		CHECK(report.readUint8() == progressPercentage);
+		CHECK(report.readPosition == report.dataSize);
+	}
+
+	SECTION("Progress past the file size reads as complete") {
+		constexpr uint8_t reportedOperations = 1;
+		constexpr uint32_t totalBytes = 1000;
+		constexpr uint32_t bytesTransferred = 3000;
+		constexpr uint8_t completeProgress = 100;
+		registerFileCopyOperation(OperationId, State::IN_PROGRESS);
+		REQUIRE(Services.fileManagement.updateOperationProgress(OperationId, bytesTransferred, totalBytes));
+		Services.fileManagement.generateFileCopyStatusReport();
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		REQUIRE(report.readUint8() == reportedOperations);
+		CHECK(report.read<FileCopyOperationId>() == OperationId);
+		CHECK(report.readUint8() == inProgressStatus);
+		CHECK(report.readUint8() == completeProgress);
+	}
+
+	SECTION("A report with no on-going operation is empty") {
+		constexpr uint8_t noOperations = 0;
+		Services.fileManagement.generateFileCopyStatusReport();
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.readUint8() == noOperations);
+		CHECK(report.readPosition == report.dataSize);
+	}
 }
 
 TEST_CASE("Observe the file copy subservice 6.23.5.6", "[service][st23]") {
 	using State = FileManagementService::FileCopyOperation::State;
-	constexpr uint16_t firstOperationId = 600;
-	constexpr uint16_t secondOperationId = 601;
 	ServiceTests::reset();
-	Message dummyMessage(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
 	CHECK_FALSE(Services.fileManagement.isFileCopyOperationInProgress());
 	CHECK_FALSE(Services.fileManagement.isFileCopyOperationOnHold());
 	CHECK_FALSE(Services.fileManagement.getPeriodicFileCopyReportingStatus());
 
-	for (const uint16_t operationId: {firstOperationId, secondOperationId}) {
-		REQUIRE(Services.fileManagement.addFileCopyOperation(operationId, "st23/source/file", "st23/dest/file",
-															 FileManagementService::FileCopyOperation::Type::COPY, dummyMessage)
-					.has_value());
-	}
+	registerFileCopyOperation(OperationId, State::PENDING);
+	registerFileCopyOperation(SecondOperationId, State::PENDING);
 	CHECK_FALSE(Services.fileManagement.isFileCopyOperationInProgress());
 	CHECK_FALSE(Services.fileManagement.isFileCopyOperationOnHold());
 
-	Services.fileManagement.setOperationState(firstOperationId, State::IN_PROGRESS);
+	Services.fileManagement.setOperationState(OperationId, State::IN_PROGRESS);
 	CHECK(Services.fileManagement.isFileCopyOperationInProgress());
 	CHECK_FALSE(Services.fileManagement.isFileCopyOperationOnHold());
 
-	Services.fileManagement.setOperationState(secondOperationId, State::ON_HOLD);
+	Services.fileManagement.setOperationState(SecondOperationId, State::ON_HOLD);
 	CHECK(Services.fileManagement.isFileCopyOperationInProgress());
 	CHECK(Services.fileManagement.isFileCopyOperationOnHold());
 }

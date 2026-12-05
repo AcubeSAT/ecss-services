@@ -1,9 +1,10 @@
 #pragma once
 
 #include "ECSS_Definitions.hpp"
+#include "Helpers/TypeDefinitions.hpp"
 #include "etl/String.hpp"
 #include "etl/expected.h"
-#include "etl/result.h"
+#include "etl/optional.h"
 #include "etl/vector.h"
 
 namespace Filesystem {
@@ -87,10 +88,7 @@ namespace Filesystem {
 		WriteFailure = 2,
 		CommunicationFailure = 3,
 		InsufficientSpace = 4,
-		FileCopyOperationNotFound = 5,
-		FailedToUpdateOperationState = 6,
-		FailedToDeleteMovedFile = 7,
-		Aborted = 8,
+		FailedToDeleteMovedFile = 5,
 		UnknownError = 255
 	};
 
@@ -171,7 +169,7 @@ namespace Filesystem {
 	 */
 	inline bool isInRepository(const etl::istring& path, const etl::istring& repositoryPath) {
 		const size_t end = repositoryPath.size();
-		return repositoryPath.empty() || (path.size() > end && path.find(repositoryPath) == 0 && path[end] == '/');
+		return repositoryPath.empty() || (path.size() > end && path.compare(0, end, repositoryPath) == 0 && path[end] == '/');
 	}
 
 	/**
@@ -187,16 +185,17 @@ namespace Filesystem {
 	etl::expected<void, FilePermissionModificationError> unlockFile(const Path& path);
 
 	/**
-	 * Copies a file to the requested location using the filesystem functions.
-	 * @param operationId The copy file operation ID.
+	 * Starts a file copy operation, which copies or moves a file as the operation's type says. The platform reports
+	 * the progress with FileManagementService::updateOperationProgress() and the end with
+	 * FileManagementService::notifyOperationSuccess() or FileManagementService::notifyOperationFailure(). It reads the
+	 * paths and the type with FileManagementService::findFileCopyOperation(), pauses the operation while it is on hold,
+	 * and stops when updateOperationProgress() returns false, because TC[23,18] or TC[23,21] aborted the operation.
+	 * The service doesn't lock its operations and frees an aborted operation's identifier at once. A platform that
+	 * transfers files in another task serialises these calls with the TC task, and stops an aborted transfer before
+	 * the TC task handles another TC[23,14] or TC[23,15].
+	 * @param operationId The file copy operation ID.
 	 */
-	void copyFile(uint16_t operationId);
-
-	/**
-	 * Moves a file to the requested location using the filesystem functions.
-	 * @param operationId The move file operation ID.
-	 */
-	void moveFile(uint16_t operationId);
+	void startFileCopyOperation(FileCopyOperationId operationId);
 
 	/**
 	 * Gets the current file lock status

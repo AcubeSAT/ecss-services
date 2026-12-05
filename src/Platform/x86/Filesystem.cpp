@@ -4,7 +4,7 @@
 #include <queue>
 #include <system_error>
 
-#include "Helpers/FileSystemRegistry.hpp"
+#include "Platform/x86/Helpers/FileSystemRegistry.hpp"
 #include "Platform/x86/Helpers/TestFilesystem.hpp"
 #include "ServicePool.hpp"
 #include "Services/FileManagementService.hpp"
@@ -17,12 +17,15 @@
 namespace Filesystem {
 	namespace fs = std::filesystem;
 
-	static constexpr size_t ChunkSize = 1024;
+	/**
+	 * The number of bytes that runFileCopyTask() copies between two progress updates
+	 */
+	constexpr size_t ChunkSize = 1024;
 
 	/**
 	 * The IDs of the copy and move operations that runFileCopyTask() has yet to run.
 	 */
-	static std::queue<uint16_t> queuedOperations;
+	std::queue<FileCopyOperationId> queuedOperations;
 
 	etl::optional<FileCreationError> createFile(const Path& path) {
 		if (getNodeType(path)) {
@@ -127,11 +130,7 @@ namespace Filesystem {
 		return {};
 	}
 
-	void copyFile(const uint16_t operationId) {
-		queuedOperations.push(operationId);
-	}
-
-	void moveFile(const uint16_t operationId) {
+	void startFileCopyOperation(const FileCopyOperationId operationId) {
 		queuedOperations.push(operationId);
 	}
 
@@ -188,81 +187,79 @@ namespace Filesystem {
 	}
 
 	bool copyOperationInvolvesLocalPath(const Path& source, const Path& destination) {
-		const auto srcFs = findFileSystemForPath(source);
-		const auto dstFs = findFileSystemForPath(destination);
-
-		auto isLocal = [](const etl::optional<FileSystemDescriptor>& fs) {
-			return fs.has_value() && fs->kind == FileSystemKind::OnboardLocal;
+		auto isRemote = [](const FileSystemDescriptor* fileSystem) {
+			return fileSystem != nullptr && fileSystem->kind != FileSystemKind::OnboardLocal;
 		};
 
-		return isLocal(srcFs) || isLocal(dstFs);
+		return not (isRemote(findFileSystemForPath(source)) && isRemote(findFileSystemForPath(destination)));
 	}
 
-	template<bool IsMove>
-	void performChunkedCopy(uint16_t operationId, const fs::path& source, const fs::path& destination) {
+	/**
+	 * Copies or moves a file in chunks of ChunkSize bytes, and reports the progress and the end of its operation
+	 */
+	void performChunkedCopy(FileCopyOperationId operationId, const fs::path& source, const fs::path& destination, bool isMove) {
 		Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::IN_PROGRESS);
-		if (fs::exists(destination)) {
-			Services.fileManagement.setOperationState(operationId,FileManagementService::FileCopyOperation::State::FAILED);
-			Services.fileManagement.notifyOperationFailure(operationId,FileCopyError::DestinationFileAlreadyExists);
+		std::error_code error;
+		const bool destinationExists = fs::exists(destination, error);
+		if (error) {
+			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
+			return;
+		}
+		if (destinationExists) {
+			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::DestinationFileAlreadyExists);
+			return;
+		}
+		const size_t fileSize = fs::file_size(source, error);
+		if (error) {
+			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::ReadFailure);
+			return;
+		}
+		if (isMove && FileLockStatus::Locked == getFileLockStatus(source.c_str())) {
+			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::FailedToDeleteMovedFile);
 			return;
 		}
 		std::ifstream sourceStream(source, std::ios::binary);
 		if (!sourceStream.is_open()) {
-			Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
 			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::ReadFailure);
 			return;
 		}
 		std::ofstream destinationStream(destination, std::ios::binary);
 		if (!destinationStream.is_open()) {
-			Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
 			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
 			return;
 		}
-		size_t fileSize = fs::file_size(source);
 		char buffer[ChunkSize];
 		size_t transferred = 0;
 		while (sourceStream.read(buffer, ChunkSize) || sourceStream.gcount() > 0) {
-			std::streamsize bytesRead = sourceStream.gcount();
+			const std::streamsize bytesRead = sourceStream.gcount();
 			destinationStream.write(buffer, bytesRead);
 			if (!destinationStream) {
 				sourceStream.close();
 				destinationStream.close();
-				fs::remove(destination);
-				Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
+				fs::remove(destination, error);
 				Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
 				return;
 			}
 			transferred += static_cast<size_t>(bytesRead);
-			if (auto result = Services.fileManagement.updateOperationProgress(operationId, transferred, fileSize);
-				!result.has_value()) {
-				Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
-				switch (result.error()) {
-					case FileManagementService::FileCopyOperation::OperationProgressUpdateError::FILE_COPY_OPERATION_NOT_FOUND:
-						Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::FileCopyOperationNotFound);
-						break;
-					case FileManagementService::FileCopyOperation::OperationProgressUpdateError::INVALID_OPERATION_STATE_TRANSITION:
-					default:
-						Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::FailedToUpdateOperationState);
-						break;
-				}
-				return;
-			}
-		}
-		if constexpr (IsMove) {
-			if (!fs::remove(source)) {
-				Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
-				Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::FailedToDeleteMovedFile);
+			if (not Services.fileManagement.updateOperationProgress(operationId, transferred, fileSize)) {
+				sourceStream.close();
+				destinationStream.close();
+				fs::remove(destination, error);
 				return;
 			}
 		}
 		sourceStream.close();
 		destinationStream.close();
+		if (isMove && not fs::remove(source, error)) {
+			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::FailedToDeleteMovedFile);
+			return;
+		}
 		Services.fileManagement.notifyOperationSuccess(operationId);
 	}
 
 	void runFileCopyTask() {
 		for (auto remaining = queuedOperations.size(); remaining > 0; remaining--) {
-			const uint16_t operationId = queuedOperations.front();
+			const FileCopyOperationId operationId = queuedOperations.front();
 			queuedOperations.pop();
 			const auto* operation = Services.fileManagement.findFileCopyOperation(operationId);
 			if (operation == nullptr) {
@@ -273,28 +270,17 @@ namespace Filesystem {
 				continue;
 			}
 			try {
-				if (operation->type == FileManagementService::FileCopyOperation::Type::COPY) {
-					performChunkedCopy<false>(operationId, operation->sourcePath.data(), operation->targetPath.data());
-				} else {
-					performChunkedCopy<true>(operationId, operation->sourcePath.data(), operation->targetPath.data());
-				}
+				performChunkedCopy(operationId, operation->sourcePath.data(), operation->targetPath.data(),
+				                   operation->type == FileManagementService::FileCopyOperation::Type::MOVE);
 			} catch (const std::exception&) {
-				Services.fileManagement.setOperationState(operationId, FileManagementService::FileCopyOperation::State::FAILED);
 				Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::UnknownError);
 			}
 		}
 	}
 
-	etl::expected<void, FileSystemInitializationError> initializeFileSystems() {
-		if (!registerFileSystem(FileSystemDescriptor{Path("st23"), FileSystemRole::SourceAndDestination, FileSystemKind::OnboardLocal})) {
-			return etl::unexpected(FileSystemInitializationError::FileSystemListIsFull);
-		}
-
-		if (!registerFileSystem(FileSystemDescriptor{Path("remote"), FileSystemRole::SourceAndDestination, FileSystemKind::GroundRemote})) {
-			return etl::unexpected(FileSystemInitializationError::FileSystemListIsFull);
-		}
-
-		return{};
+	void initializeFileSystems() {
+		registerFileSystem(FileSystemDescriptor{Path("st23"), FileSystemKind::OnboardLocal});
+		registerFileSystem(FileSystemDescriptor{Path("remote"), FileSystemKind::GroundRemote});
 	}
 
 } // namespace Filesystem

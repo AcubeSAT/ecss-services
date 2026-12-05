@@ -499,10 +499,6 @@ public:
 		 * are on-going
 		 */
 		NoActiveFileCopyOperationsFound = 76,
-		/**
-		 * An invalid state transition was requested on a FileCopyOperation
-		 */
-		InvalidStateTransition = 77,
 	};
 
 	/**
@@ -568,41 +564,33 @@ public:
 		 */
 		AttemptedAccessModificationOnDirectory = 11,
 		/**
-		 * A copy file operation was requested on a directory
-		 */
-		AttemptedCopyFileOperationOnDirectory = 14,
-		/**
 		 * A copy file operation was requested on a file that already exists in the destination
 		 */
-		DestinationFileAlreadyExists = 15,
+		DestinationFileAlreadyExists = 13,
 		/**
 		 * A copy file operation failed because the filesystem failed to write to the file
 		 */
-		FileSystemWriteFailure = 16,
+		FileSystemWriteFailure = 14,
 		/**
 		 * A copy file operation failed because the filesystem failed to read from the file
 		 */
-		FileSystemReadFailure = 17,
+		FileSystemReadFailure = 15,
 		/**
 		 * A copy file operation failed because of communication failure between remote filesystems
 		 */
-		FileSystemCommunicationFailure = 18,
+		FileSystemCommunicationFailure = 16,
 		/**
 		 * A copy file operation failed because of insufficient space in the target filesystem
 		 */
-		FileSystemInsufficientSpace = 19,
-		/**
-		 * A file copy operation was not found for the provided ID
-		 */
-		FileCopyOperationNotFound = 20,
-		/**
-		 * A request to update operation state has failed.
-		 */
-		FailedToUpdateOperationState = 21,
+		FileSystemInsufficientSpace = 17,
 		/**
 		 * A file copy operation was aborted by TC[23,18] or TC[23,21]
 		 */
-		FileCopyOperationAborted = 22,
+		FileCopyOperationAborted = 18,
+		/**
+		 * A move file operation can't delete its source file, for example because the file is locked
+		 */
+		FailedToDeleteMovedFile = 19,
 	};
 
 	/**
