@@ -1528,7 +1528,9 @@ TEST_CASE("Aborting the by-time-range retrieval of packet stores") {
 
 		CHECK(ServiceTests::count() == 0);
 		for (int i = 0; i < numOfPacketStores; i++) {
-			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[i]).byTimeRangeRetrievalStatusEnabled == false);
+			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreIds[i]);
+			REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled == false);
+			REQUIRE(packetStore.retrievalEndTime == Time::DefaultCUC());
 		}
 		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[3]).byTimeRangeRetrievalStatusEnabled == true);
 
@@ -1564,7 +1566,7 @@ TEST_CASE("Aborting the by-time-range retrieval of packet stores") {
 		CHECK(ServiceTests::count() == 3);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::NonExistingPacketStore) == 3);
 		for (auto& packetStoreId: correctPacketStoreIds) {
-			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled = true;
+			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled);
 		}
 
 		ServiceTests::reset();
@@ -1591,10 +1593,11 @@ TEST_CASE("Aborting the by-time-range retrieval of packet stores") {
 
 		CHECK(ServiceTests::count() == 0);
 
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).byTimeRangeRetrievalStatusEnabled == false);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).byTimeRangeRetrievalStatusEnabled == false);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[2]).byTimeRangeRetrievalStatusEnabled == false);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[3]).byTimeRangeRetrievalStatusEnabled == false);
+		for (auto& packetStoreId: packetStoreIds) {
+			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
+			REQUIRE(packetStore.byTimeRangeRetrievalStatusEnabled == false);
+			REQUIRE(packetStore.retrievalEndTime == Time::DefaultCUC());
+		}
 
 		ServiceTests::reset();
 		Services.reset();

@@ -614,21 +614,7 @@ void StorageAndRetrievalService::abortByTimeRangeRetrieval(Message& request) {
 		return;
 	}
 
-	const NumOfPacketStores numOfPacketStores = request.readUint16();
-	if (numOfPacketStores == 0) {
-		for (auto& packetStore: packetStores) {
-			packetStore.second.byTimeRangeRetrievalStatusEnabled = false;
-		}
-		return;
-	}
-	for (NumOfPacketStores i = 0; i < numOfPacketStores; i++) {
-		auto packetStoreId = readPacketStoreId(request);
-		if (packetStores.find(packetStoreId) == packetStores.end()) {
-			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
-			continue;
-		}
-		packetStores[packetStoreId].byTimeRangeRetrievalStatusEnabled = false;
-	}
+	executeOnPacketStores(request, [](PacketStore& packetStore) { endByTimeRangeRetrieval(packetStore); });
 }
 
 void StorageAndRetrievalService::packetStoresStatusReport(const Message& request) {
