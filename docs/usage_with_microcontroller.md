@@ -281,14 +281,15 @@ void FunctionManagementService::initializeFunctionMap() {
 The StorageAndRetrievalService is responsible for storing generated telemetry in packet stores. Towards that goal, each
 platform needs to initialize their own packet store map - otherwise no telemetry will be stored. TC[15,x] requests carry
 the packet store ID as `ECSSPacketStoreIdSize` bytes padded with zeros. An ID without the padding matches no request.
+A `PacketStore` holds its packets. Create it in place in `packetStores`, not on the stack.
 
 ```cpp
 void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures() {
 	PacketStoreId statsId("stats");
 	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
-	PacketStore packetStore;
-	packetStore.storageEnabled = true;
-	packetStores.insert({statsId, packetStore});
+	auto& stats = packetStores.emplace(statsId).first->second;
+	stats.storageEnabled = true;
+	stats.virtualChannel = VirtualChannelLimits.min;
 }
 ```
 
@@ -296,15 +297,13 @@ void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures(
 
 The PacketSelectionSubservice is responsible for controlling the storage of generated telemetry in packet stores. 
 Towards that goal, each platform needs to initialize their own controlledApplications vector and configuration of what
-<ApplicationId, ServiceType, MessageType> is stored.
+<ApplicationId, ServiceType, MessageType> is stored. As with packet stores, create the configuration in place.
 
 ```cpp
 void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {
 	PacketStoreId statsId("stats");
 	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
-	ApplicationProcessConfiguration config;
-	config.addAllReportsOfApplication(ApplicationId);
-	packetStoreAppProcessConfig.insert({statsId, config});
+	packetStoreAppProcessConfig.emplace(statsId).first->second.addAllReportsOfApplication(ApplicationId);
 }
 ```
 
