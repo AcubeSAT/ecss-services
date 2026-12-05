@@ -5,27 +5,27 @@
 #include "Message.hpp"
 
 using namespace FilepathValidators;
-using namespace Filesystem;
 
 void FileManagementService::createFile(Message& message) {
-	if (not message.assertTC(ServiceType, CreateFile)) {
-		return;
-	}
-	auto [repositoryPath, fileName, fullPath] = readAndBuildPath(message);
+	message.assertTC(ServiceType, CreateFile);
+
+	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fileName = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fullPath = getFullPath(repositoryPath, fileName);
 
 	if (findWildcardPosition(fullPath)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
 		return;
 	}
 
-	auto repositoryType = getNodeType(repositoryPath);
+	auto repositoryType = Filesystem::getNodeType(repositoryPath);
 	if (not repositoryType) {
 		ErrorHandler::reportError(message,
-			ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
+		                          ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
 		return;
 	}
 
-	if (repositoryType.value() != NodeType::Directory) {
+	if (repositoryType.value() != Filesystem::NodeType::Directory) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::RepositoryPathLeadsToFile);
 		return;
 	}
@@ -40,14 +40,14 @@ void FileManagementService::createFile(Message& message) {
 
 	if (auto fileCreationError = Filesystem::createFile(fullPath)) {
 		switch (fileCreationError.value()) {
-			case FileCreationError::FileAlreadyExists: {
+			case Filesystem::FileCreationError::FileAlreadyExists: {
 				ErrorHandler::reportError(message,
-					ErrorHandler::ExecutionCompletionErrorType::FileAlreadyExists);
+				                          ErrorHandler::ExecutionCompletionErrorType::FileAlreadyExists);
 				return;
 			}
 			default: {
 				ErrorHandler::reportError(message,
-					ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
+				                          ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
 				return;
 			}
 		}
@@ -59,25 +59,25 @@ void FileManagementService::createFile(Message& message) {
 }
 
 void FileManagementService::deleteFile(Message& message) {
-	if (not message.assertTC(ServiceType, DeleteFile)) {
-		return;
-	}
+	message.assertTC(ServiceType, DeleteFile);
 
-	auto [repositoryPath, fileName, fullPath] = readAndBuildPath(message);
+	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fileName = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fullPath = getFullPath(repositoryPath, fileName);
 
 	if (findWildcardPosition(fullPath)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
 		return;
 	}
 
-	auto repositoryType = getNodeType(repositoryPath);
+	auto repositoryType = Filesystem::getNodeType(repositoryPath);
 	if (not repositoryType) {
 		ErrorHandler::reportError(message,
-			ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
+		                          ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
 	}
 
-	if (repositoryType.value() != NodeType::Directory) {
+	if (repositoryType.value() != Filesystem::NodeType::Directory) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::RepositoryPathLeadsToFile);
 		return;
 	}
@@ -89,12 +89,10 @@ void FileManagementService::deleteFile(Message& message) {
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
 				break;
 			case FileDeletionError::PathLeadsToDirectory:
-				ErrorHandler::reportError(message,
-					ErrorHandler::ExecutionCompletionErrorType::AttemptedDeleteOnDirectory);
+				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::AttemptedDeleteOnDirectory);
 				break;
 			case FileDeletionError::FileIsLocked:
-				ErrorHandler::reportError(message,
-					ErrorHandler::ExecutionCompletionErrorType::AttemptedDeleteOnLockedFile);
+				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::AttemptedDeleteOnLockedFile);
 				break;
 			default:
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::UnknownFileDeleteError);
@@ -104,18 +102,18 @@ void FileManagementService::deleteFile(Message& message) {
 }
 
 void FileManagementService::reportAttributes(Message& message) {
-	if (not message.assertTC(ServiceType, ReportAttributes)) {
-		return;
-	}
+	message.assertTC(ServiceType, ReportAttributes);
 
-	auto [repositoryPath, fileName, fullPath] = readAndBuildPath(message);
-
+	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fileName = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fullPath = getFullPath(repositoryPath, fileName);
 
 	if (findWildcardPosition(fullPath)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
 		return;
 	}
 
+	using namespace Filesystem;
 	auto fileAttributeResult = getFileAttributes(fullPath);
 	if (fileAttributeResult.is_value()) {
 		fileAttributeReport(repositoryPath, fileName, fileAttributeResult.value());
@@ -124,21 +122,18 @@ void FileManagementService::reportAttributes(Message& message) {
 
 	switch (fileAttributeResult.error()) {
 		case FileAttributeError::PathLeadsToDirectory:
-			ErrorHandler::reportError(message,
-				ErrorHandler::ExecutionCompletionErrorType::AttemptedReportAttributesOnDirectory);
+			ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::AttemptedReportAttributesOnDirectory);
 			break;
 		case FileAttributeError::FileDoesNotExist:
 			ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
 			break;
 		default:
-			ErrorHandler::reportError(message,
-				ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
+			ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
 			break;
 	}
 }
 
-void FileManagementService::fileAttributeReport(const ObjectPath& repositoryPath, const ObjectPath& fileName,
-	const Attributes& attributes) {
+void FileManagementService::fileAttributeReport(const ObjectPath& repositoryPath, const ObjectPath& fileName, const Filesystem::Attributes& attributes) {
 	Message report = createTM(MessageType::CreateAttributesReport);
 
 	report.appendOctetString(repositoryPath);
@@ -154,8 +149,8 @@ void FileManagementService::lockFile(Message& message) {
 		return;
 	}
 
-	auto repositoryPath = message.readOctetString<ObjectPathSize>();
-	auto fileName = message.readOctetString<ObjectPathSize>();
+	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fileName = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto fullPath = getFullPath(repositoryPath, fileName);
 
 	if (findWildcardPosition(fullPath)) {
@@ -188,8 +183,8 @@ void FileManagementService::unlockFile(Message& message) {
 		return;
 	}
 
-	auto repositoryPath = message.readOctetString<ObjectPathSize>();
-	auto fileName = message.readOctetString<ObjectPathSize>();
+	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fileName = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto fullPath = getFullPath(repositoryPath, fileName);
 
 	if (findWildcardPosition(fullPath)) {
@@ -218,39 +213,39 @@ void FileManagementService::unlockFile(Message& message) {
 }
 
 void FileManagementService::createDirectory(Message& message) {
-	if (not message.assertTC(ServiceType, CreateDirectory)) {
-		return;
-	}
+	message.assertTC(ServiceType, CreateDirectory);
 
-	auto [repositoryPath, fileName, fullPath] = readAndBuildPath(message);
+	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto directoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fullPath = getFullPath(repositoryPath, directoryPath);
 
 	if (findWildcardPosition(fullPath)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
 		return;
 	}
 
-	auto repositoryType = getNodeType(repositoryPath);
+	auto repositoryType = Filesystem::getNodeType(repositoryPath);
 	if (not repositoryType) {
 		ErrorHandler::reportError(message,
-			ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
+		                          ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
 		return;
 	}
 
-	if (repositoryType.value() != NodeType::Directory) {
+	if (repositoryType.value() != Filesystem::NodeType::Directory) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::RepositoryPathLeadsToFile);
 		return;
 	}
 
 	if (auto fileCreationError = Filesystem::createDirectory(fullPath)) {
 		switch (fileCreationError.value()) {
-			case DirectoryCreationError::DirectoryAlreadyExists: {
+			case Filesystem::DirectoryCreationError::DirectoryAlreadyExists: {
 				ErrorHandler::reportError(message,
-					ErrorHandler::ExecutionCompletionErrorType::DirectoryAlreadyExists);
+				                          ErrorHandler::ExecutionCompletionErrorType::DirectoryAlreadyExists);
 				return;
 			}
 			default: {
 				ErrorHandler::reportError(message,
-					ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
+				                          ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
 				return;
 			}
 		}
@@ -258,25 +253,25 @@ void FileManagementService::createDirectory(Message& message) {
 }
 
 void FileManagementService::deleteDirectory(Message& message) {
-	if (not message.assertTC(ServiceType, DeleteDirectory)) {
-		return;
-	}
+	message.assertTC(ServiceType, DeleteDirectory);
 
-	auto [repositoryPath, fileName, fullPath] = readAndBuildPath(message);
+	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto directoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
+	auto fullPath = getFullPath(repositoryPath, directoryPath);
 
 	if (findWildcardPosition(fullPath)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::UnexpectedWildcard);
 		return;
 	}
 
-	auto repositoryType = getNodeType(repositoryPath);
+	auto repositoryType = Filesystem::getNodeType(repositoryPath);
 	if (not repositoryType) {
 		ErrorHandler::reportError(message,
-			ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
+		                          ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
 	}
 
-	if (repositoryType.value() != NodeType::Directory) {
+	if (repositoryType.value() != Filesystem::NodeType::Directory) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::RepositoryPathLeadsToFile);
 		return;
 	}
@@ -288,12 +283,10 @@ void FileManagementService::deleteDirectory(Message& message) {
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
 				break;
 			case DirectoryDeletionError::DirectoryIsNotEmpty:
-				ErrorHandler::reportError(message,
-					ErrorHandler::ExecutionCompletionErrorType::AttemptedDeleteNonEmptyDirectory);
+				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::AttemptedDeleteNonEmptyDirectory);
 				break;
 			default:
-				ErrorHandler::reportError(message,
-					ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
+				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
 				break;
 		}
 	}

@@ -402,7 +402,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		Message response = ServiceTests::get(0);
 		CHECK(response.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
 
-		Filesystem::Path responsePath = Filesystem::readFullPath(response);
+		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
 
 		CHECK(responsePath == path);
 
@@ -439,7 +439,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		CHECK(response.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
 
 		// Verify response contains both blocks
-		Filesystem::Path responsePath = Filesystem::readFullPath(response);
+		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
 		CHECK(responsePath == path);
 
 		CHECK(response.read<InstructionType>() == 2);
@@ -481,7 +481,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 
 		// Verify error response contains zeros
 		Message response = ServiceTests::get(1);
-		Filesystem::Path responsePath = Filesystem::readFullPath(response);
+		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
 		CHECK(responsePath == path);
 
 		CHECK(response.read<InstructionType>() == 1);
@@ -508,7 +508,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset) == 1);
 
 		Message response = ServiceTests::get(1);
-		Filesystem::Path responsePath = Filesystem::readFullPath(response);
+		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
 		CHECK(responsePath == path);
 
 		CHECK(response.read<InstructionType>() == 1);
@@ -542,7 +542,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset) == 1);
 
 		Message response = ServiceTests::get(1);
-		Filesystem::Path responsePath = Filesystem::readFullPath(response);
+		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
 		CHECK(responsePath == path);
 
 		CHECK(response.read<InstructionType>() == 3);
@@ -592,7 +592,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MemoryReadError) == 1);
 
 		Message response = ServiceTests::get(1);
-		Filesystem::Path responsePath = Filesystem::readFullPath(response);
+		Filesystem::Path responsePath = response.readOctetString<FullPathSize>();
 		CHECK(responsePath == path);
 
 		CHECK(response.read<InstructionType>() == 1);

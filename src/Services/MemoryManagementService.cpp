@@ -181,7 +181,7 @@ void MemoryManagementService::StructuredDataMemoryManagementSubService::loadObje
 		return;
 	}
 
-	const Path fullPath = readFullPath(request);
+	const Path fullPath = request.readOctetString<FullPathSize>();
 
 	auto remainingInstructions = request.read<InstructionType>();
 	bool hasError = false;
@@ -240,7 +240,7 @@ void MemoryManagementService::StructuredDataMemoryManagementSubService::dumpObje
 	}
 
 	Message report = mainService.createTM(MemoryManagementService::MessageType::DumpedObjectMemoryDataReport);
-	const Path fullPath = readFullPath(request);
+	const Path fullPath = request.readOctetString<FullPathSize>();
 
 	auto remainingInstructions = request.read<InstructionType>();
 	report.appendOctetString(fullPath);

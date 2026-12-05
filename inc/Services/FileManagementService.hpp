@@ -30,8 +30,7 @@ public:
 	inline static constexpr char Wildcard = '*';
 
 	/**
-	 * The maximum possible size of a file, in bytes. Used by ST[23] to validate the maximum size
-	 * attribute of created files.
+	 * The maximum possible size of a file, in bytes.
 	 */
 	inline static constexpr size_t MaxPossibleFileSizeBytes = 4096;
 
@@ -142,6 +141,32 @@ public:
 	 * @param message Contains the necessary parameters to call the suitable subservice
 	 */
 	void execute(Message& message);
+
+private:
+	using ObjectPath = Filesystem::ObjectPath;
+	using Path = Filesystem::Path;
+
+	/**
+	 * Returns the full filesystem path for an object given the repository path and the file path
+	 * @param repositoryPath The repository path
+	 * @param filePath The file path
+	 * @return The full path, where the repository path and file path are separated by a single '/' (slash)
+	 *
+	 * @note All leading and trailing slashes are removed from the repositoryPath and filePath objects.
+	 */
+	inline static Path getFullPath(ObjectPath& repositoryPath, ObjectPath& filePath) {
+		etl::trim_from_left(repositoryPath, "/");
+		etl::trim_from_right(repositoryPath, "/");
+
+		etl::trim_from_left(filePath, "/");
+		etl::trim_from_right(filePath, "/");
+
+		Path fullPath = ("");
+		fullPath.append(repositoryPath);
+		fullPath.append("/");
+		fullPath.append(filePath);
+		return fullPath;
+	}
 };
 
 #endif //ECSS_SERVICES_FILEMANAGEMENTSERVICE_HPP

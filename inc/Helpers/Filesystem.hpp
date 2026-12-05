@@ -1,9 +1,6 @@
 #pragma once
 
-#include <etl/string_utilities.h>
-
 #include "ECSS_Definitions.hpp"
-#include "Message.hpp"
 #include "TypeDefinitions.hpp"
 #include "etl/String.hpp"
 #include "etl/expected.h"
@@ -47,7 +44,7 @@ namespace Filesystem {
 	 */
 	enum class FileCreationError : uint8_t {
 		FileAlreadyExists = 0,
-		UnknownError = 255,
+		UnknownError = 255
 	};
 
 	/**
@@ -227,46 +224,4 @@ namespace Filesystem {
 	 */
 	uint32_t getUnallocatedMemory();
 
-	/**
-	 * Returns the full filesystem path for an object given the repository path and the file path
-	 * @param repositoryPath The repository path
-	 * @param filePath The file path
-	 * @return The full path, where the repository path and file path are separated by a single '/' (slash)
-	 *
-	 * @note All leading and trailing slashes are removed from the repositoryPath and filePath objects.
-	 */
-	inline static Path getFullPath(ObjectPath& repositoryPath, ObjectPath& filePath) {
-		etl::trim_from_left(repositoryPath, "/");
-		etl::trim_from_right(repositoryPath, "/");
-
-		etl::trim_from_left(filePath, "/");
-		etl::trim_from_right(filePath, "/");
-
-		Path fullPath = ("");
-		fullPath.append(repositoryPath);
-		fullPath.append("/");
-		fullPath.append(filePath);
-		return fullPath;
-	}
-
-	/**
-	 * Reads a repository path and a filename from a message and constructs the full path
-	 * @param message The message to read from
-	 * @return A tuple of the repository path, the file name and the constructed full path
-	 */
-	static std::tuple<ObjectPath, ObjectPath, Path> readAndBuildPath(Message& message) {
-		ObjectPath repositoryPath = message.readOctetString<ObjectPathSize>();
-		ObjectPath fileName = message.readOctetString<ObjectPathSize>();
-		Path fullPath = getFullPath(repositoryPath, fileName);
-		return std::make_tuple(repositoryPath, fileName, fullPath);
-	}
-
-	/**
-	 * Reads a full path directly from a message
-	 * @param message The message to read from
-	 * @return The full path
-	 */
-	static Path readFullPath(Message& message) {
-		return message.readOctetString<FullPathSize>();
-	}
 } // namespace Filesystem
