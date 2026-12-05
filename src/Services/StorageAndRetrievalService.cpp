@@ -366,20 +366,6 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 		}
 
 		auto& packetStore = packetStores[packetStoreId];
-
-		// Requirement 6.15.3.5.2d(4): a time window that lies entirely in the past and contains no stored packet
-		// can never yield any packet, so the instruction is rejected.
-		const bool TimeWindowContainsPackets =
-		    std::any_of(packetStore.storedTelemetryPackets.begin(), packetStore.storedTelemetryPackets.end(),
-		                [retrievalStartTime, retrievalEndTime](const auto& storedPacket) {
-			                return storedPacket.first >= retrievalStartTime and storedPacket.first <= retrievalEndTime;
-		                });
-		const bool TimeWindowInThePast = retrievalEndTime < TimeGetter::getCurrentTimeDefaultCUC();
-		if (TimeWindowInThePast and not TimeWindowContainsPackets) {
-			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::ByTimeRangeRetrievalTimeWindowInThePast);
-			continue;
-		}
-
 		packetStore.byTimeRangeRetrievalStatusEnabled = true;
 		packetStore.retrievalStartTime = retrievalStartTime;
 		packetStore.retrievalEndTime = retrievalEndTime;
@@ -387,18 +373,22 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 		// Every packet already stored within the requested time window is released at once. Packets are stored
 		// chronologically, so the iteration skips the packets that are older than the window and stops at the first
 		// packet beyond it.
+		bool timeWindowContainsPackets = false;
 		for (auto& storedPacket: packetStore.storedTelemetryPackets) {
-			if (storedPacket.first > retrievalEndTime) {
-				break;
-			}
 			if (storedPacket.first < retrievalStartTime) {
 				continue;
 			}
+			if (storedPacket.first > retrievalEndTime) {
+				break;
+			}
 			releaseMessage(storedPacket.second);
+			timeWindowContainsPackets = true;
 		}
 
-		if (TimeWindowInThePast) {
-			endByTimeRangeRetrieval(packetStore);
+		endExpiredByTimeRangeRetrieval(packetStore, TimeGetter::getCurrentTimeDefaultCUC());
+		// Requirement 6.15.3.5.2d(4): reject a time window that lies entirely in the past without stored packets
+		if (not packetStore.byTimeRangeRetrievalStatusEnabled and not timeWindowContainsPackets) {
+			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::ByTimeRangeRetrievalTimeWindowInThePast);
 		}
 	}
 }
