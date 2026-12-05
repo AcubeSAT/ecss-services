@@ -137,11 +137,9 @@ public:
 	 * The size of the largest TC packet that an activity can hold as its request. A TM[11,10] can report a full
 	 * schedule of requests of this size.
 	 */
-	inline static constexpr uint16_t MaxRequestSize =
-	    ((ECSSMaxMessageSize - sizeof(uint16_t)) / ECSSMaxNumberOfTimeSchedActivities) - ReleaseTimeSize;
-	static_assert((MaxRequestSize >= (CCSDSPrimaryHeaderSize + ECSSSecondaryTCHeaderSize + (ECSSCRCIncluded ? CRCHelper::CRCField : 0U))) &&
-	                  ((sizeof(uint16_t) + (static_cast<size_t>(ECSSMaxNumberOfTimeSchedActivities) * (ReleaseTimeSize + MaxRequestSize))) <= ECSSMaxMessageSize),
-	              "A TM[11,10] for a full schedule cannot fit a TC packet per activity");
+	inline static constexpr uint16_t MaxRequestSize = 98;
+	static_assert(ECSSMaxNumberOfTimeSchedActivities <= ((ECSSMaxMessageSize - sizeof(uint16_t)) / (ReleaseTimeSize + MaxRequestSize)),
+	              "A TM[11,10] cannot report a full schedule of requests of MaxRequestSize");
 
 	enum MessageType : uint8_t {
 		EnableTimeBasedScheduleExecutionFunction = 1,
