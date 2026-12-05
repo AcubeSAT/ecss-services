@@ -142,7 +142,7 @@ void FileManagementService::fileAttributeReport(const ObjectPath& repositoryPath
 	report.appendUint32(attributes.sizeInBytes);
 	report.appendBoolean(attributes.isLocked);
 
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void FileManagementService::lockFile(Message& message) {
@@ -277,7 +277,7 @@ void FileManagementService::foundFilesReport(const ObjectPath& repositoryPath, c
 		report.appendOctetString(path);
 	}
 
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void FileManagementService::createDirectory(Message& message) {
@@ -480,7 +480,7 @@ void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryP
 		report.appendOctetString(notification.objectName);
 	}
 
-	storeMessage(report);
+	handleMessage(report);
 }
 
 uint32_t FileManagementService::getUnallocatedMemory() {

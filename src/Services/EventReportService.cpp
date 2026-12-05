@@ -43,7 +43,7 @@ void EventReportService::informativeEventReport(Event eventID, const String<ECSS
 		Services.eventAction.executeAction(eventID);
 		#endif
 
-		storeMessage(report);
+		handleMessage(report);
 	}
 }
 
@@ -64,7 +64,7 @@ void EventReportService::lowSeverityAnomalyReport(Event eventID, const String<EC
 		Services.eventAction.executeAction(eventID);
 		#endif
 
-		storeMessage(report);
+		handleMessage(report);
 	}
 }
 
@@ -85,7 +85,7 @@ void EventReportService::mediumSeverityAnomalyReport(Event eventID, const String
 		Services.eventAction.executeAction(eventID);
 		#endif
 
-		storeMessage(report);
+		handleMessage(report);
 	}
 }
 
@@ -106,7 +106,7 @@ void EventReportService::highSeverityAnomalyReport(Event eventID, const String<E
 		Services.eventAction.executeAction(eventID);
 		#endif
 
-		storeMessage(report);
+		handleMessage(report);
 	}
 }
 
@@ -168,7 +168,7 @@ void EventReportService::listOfDisabledEventsReport() {
 		}
 	}
 
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void EventReportService::raiseEvent(EventDefinitionId eventID, const String<ECSSEventDataAuxiliaryMaxSize>& data) {

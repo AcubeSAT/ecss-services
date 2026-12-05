@@ -1,15 +1,19 @@
 #include <iterator>
 #include "Services/StorageAndRetrievalService.hpp"
 
-String<ECSSPacketStoreIdSize> StorageAndRetrievalService::readPacketStoreId(Message& message) {
+PacketStoreId StorageAndRetrievalService::readPacketStoreId(Message& message) {
 	return message.readFixedString<ECSSPacketStoreIdSize>();
 }
 
-void StorageAndRetrievalService::deleteContentUntil(const String<ECSSPacketStoreIdSize>& packetStoreId,
+void StorageAndRetrievalService::deleteContentUntil(const PacketStoreId& packetStoreId,
                                                     const Time::DefaultCUC& timeLimit) {
-	auto& telemetryPackets = packetStores[packetStoreId].storedTelemetryPackets;
+	auto& packetStore = packetStores[packetStoreId];
+	auto& telemetryPackets = packetStore.storedTelemetryPackets;
 	while (not telemetryPackets.empty() and telemetryPackets.front().first <= timeLimit) {
 		telemetryPackets.pop_front();
+	}
+	if (not telemetryPackets.full()) {
+		packetStore.discardReported = false;
 	}
 }
 
@@ -71,8 +75,8 @@ void StorageAndRetrievalService::copyBeforeTimeTag(Message& request) {
 	}
 }
 
-bool StorageAndRetrievalService::checkPacketStores(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-                                                   const String<ECSSPacketStoreIdSize>& toPacketStoreId,
+bool StorageAndRetrievalService::checkPacketStores(const PacketStoreId& fromPacketStoreId,
+                                                   const PacketStoreId& toPacketStoreId,
                                                    const Message& request) {
 	if (packetStores.find(fromPacketStoreId) == packetStores.end() or
 	    packetStores.find(toPacketStoreId) == packetStores.end()) {
@@ -90,7 +94,7 @@ bool StorageAndRetrievalService::checkTimeWindow(const Time::DefaultCUC& startTi
 	return false;
 }
 
-bool StorageAndRetrievalService::checkDestinationPacketStore(const String<ECSSPacketStoreIdSize>& toPacketStoreId,
+bool StorageAndRetrievalService::checkDestinationPacketStore(const PacketStoreId& toPacketStoreId,
                                                              const Message& request) {
 	if (not packetStores[toPacketStoreId].storedTelemetryPackets.empty()) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::DestinationPacketStoreNotEmtpy);
@@ -99,7 +103,7 @@ bool StorageAndRetrievalService::checkDestinationPacketStore(const String<ECSSPa
 	return false;
 }
 
-bool StorageAndRetrievalService::noTimestampInTimeWindow(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
+bool StorageAndRetrievalService::noTimestampInTimeWindow(const PacketStoreId& fromPacketStoreId,
                                                          const Time::DefaultCUC& startTime, const Time::DefaultCUC& endTime, const Message& request) {
 	if (endTime < packetStores[fromPacketStoreId].storedTelemetryPackets.front().first ||
 	    startTime > packetStores[fromPacketStoreId].storedTelemetryPackets.back().first) {
@@ -109,7 +113,7 @@ bool StorageAndRetrievalService::noTimestampInTimeWindow(const String<ECSSPacket
 	return false;
 }
 
-bool StorageAndRetrievalService::noTimestampInTimeWindow(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
+bool StorageAndRetrievalService::noTimestampInTimeWindow(const PacketStoreId& fromPacketStoreId,
                                                          const Time::DefaultCUC& timeTag, const Message& request, bool isAfterTimeTag) {
 	if (isAfterTimeTag) {
 		if (timeTag > packetStores[fromPacketStoreId].storedTelemetryPackets.back().first) {
@@ -123,24 +127,24 @@ bool StorageAndRetrievalService::noTimestampInTimeWindow(const String<ECSSPacket
 	return false;
 }
 
-bool StorageAndRetrievalService::failedFromTagToTag(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-                                                    const String<ECSSPacketStoreIdSize>& toPacketStoreId,
+bool StorageAndRetrievalService::failedFromTagToTag(const PacketStoreId& fromPacketStoreId,
+                                                    const PacketStoreId& toPacketStoreId,
                                                     const Time::DefaultCUC& startTime, const Time::DefaultCUC& endTime, const Message& request) {
 	return (not checkPacketStores(fromPacketStoreId, toPacketStoreId, request) or
 	        checkTimeWindow(startTime, endTime, request) or checkDestinationPacketStore(toPacketStoreId, request) or
 	        noTimestampInTimeWindow(fromPacketStoreId, startTime, endTime, request));
 }
 
-bool StorageAndRetrievalService::failedAfterTimeTag(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-                                                    const String<ECSSPacketStoreIdSize>& toPacketStoreId,
+bool StorageAndRetrievalService::failedAfterTimeTag(const PacketStoreId& fromPacketStoreId,
+                                                    const PacketStoreId& toPacketStoreId,
                                                     const Time::DefaultCUC& startTime, const Message& request) {
 	return (not checkPacketStores(fromPacketStoreId, toPacketStoreId, request) or
 	        checkDestinationPacketStore(toPacketStoreId, request) or
 	        noTimestampInTimeWindow(fromPacketStoreId, startTime, request, true));
 }
 
-bool StorageAndRetrievalService::failedBeforeTimeTag(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-                                                     const String<ECSSPacketStoreIdSize>& toPacketStoreId,
+bool StorageAndRetrievalService::failedBeforeTimeTag(const PacketStoreId& fromPacketStoreId,
+                                                     const PacketStoreId& toPacketStoreId,
                                                      const Time::DefaultCUC& endTime, const Message& request) {
 	return (not checkPacketStores(fromPacketStoreId, toPacketStoreId, request) or
 	        checkDestinationPacketStore(toPacketStoreId, request) or
@@ -148,7 +152,7 @@ bool StorageAndRetrievalService::failedBeforeTimeTag(const String<ECSSPacketStor
 }
 
 void StorageAndRetrievalService::createContentSummary(Message& report,
-                                                      const String<ECSSPacketStoreIdSize>& packetStoreId) {
+                                                      const PacketStoreId& packetStoreId) {
 	const Time::DefaultCUC oldestStoredPacketTime(packetStores[packetStoreId].storedTelemetryPackets.front().first);
 	report.append<Time::DefaultCUC>(oldestStoredPacketTime);
 
@@ -171,7 +175,7 @@ void StorageAndRetrievalService::createContentSummary(Message& report,
 }
 
 bool StorageAndRetrievalService::failedStartOfByTimeRangeRetrieval(
-    const String<ECSSPacketStoreIdSize>& packetStoreId, Message& request) {
+    const PacketStoreId& packetStoreId, Message& request) {
 	bool errorFlag = false;
 
 	if (packetStores.find(packetStoreId) == packetStores.end()) {
@@ -193,7 +197,7 @@ bool StorageAndRetrievalService::failedStartOfByTimeRangeRetrieval(
 	return false;
 }
 
-void StorageAndRetrievalService::addPacketStore(const String<ECSSPacketStoreIdSize>& packetStoreId,
+void StorageAndRetrievalService::addPacketStore(const PacketStoreId& packetStoreId,
                                                 const PacketStore& packetStore) {
 	if (packetStoreExists(packetStoreId)) {
 		return;
@@ -204,22 +208,37 @@ void StorageAndRetrievalService::addPacketStore(const String<ECSSPacketStoreIdSi
 	packetStores.emplace(packetStoreId, packetStore);
 }
 
-void StorageAndRetrievalService::addTelemetryToPacketStore(const String<ECSSPacketStoreIdSize>& packetStoreId,
-                                                           const Time::DefaultCUC& timestamp) {
-	auto packetStore = packetStores.find(packetStoreId);
-	if (not ASSERT_INTERNAL(packetStore != packetStores.end(), ErrorHandler::InternalErrorType::ElementNotInArray)) {
-		return;
-	}
-	auto& telemetryPackets = packetStore->second.storedTelemetryPackets;
-	if (telemetryPackets.full()) {
-		if (packetStore->second.packetStoreType == PacketStore::Bounded) {
-			ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
+void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetStore, const Message& message,
+                                                            Time::DefaultCUC timestamp) {
+	if (packetStore.storedTelemetryPackets.full()) {
+		if (packetStore.packetStoreType == PacketStore::Bounded) {
+			if (not packetStore.discardReported) {
+				packetStore.discardReported = true;
+				ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::PacketStoreFull);
+			}
 			return;
 		}
-		telemetryPackets.pop_front();
+		packetStore.storedTelemetryPackets.pop_front();
 	}
-	Message tmPacket; // NOLINT(misc-const-correctness) as we might need to change
-	telemetryPackets.push_back({timestamp, tmPacket});
+	packetStore.storedTelemetryPackets.emplace_back(timestamp, message);
+	packetStore.discardReported = false;
+}
+
+void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::DefaultCUC timestamp) {
+	for (auto& packetStore: packetStores) {
+		if (not packetStore.second.storageEnabled) {
+			continue;
+		}
+		const auto Configuration = packetSelection.packetStoreAppProcessConfig.find(packetStore.first);
+		if (Configuration == packetSelection.packetStoreAppProcessConfig.end()) {
+			continue;
+		}
+		if (not Configuration->second.isReportTypeAdded(message.applicationId, message.serviceType,
+		                                                message.messageType)) {
+			continue;
+		}
+		pushTelemetryToPacketStore(packetStore.second, message, timestamp);
+	}
 }
 
 void StorageAndRetrievalService::resetPacketStores() {
@@ -231,7 +250,7 @@ NumOfPacketStores StorageAndRetrievalService::currentNumberOfPacketStores() {
 	return packetStores.size();
 }
 
-PacketStore& StorageAndRetrievalService::getPacketStore(const String<ECSSPacketStoreIdSize>& packetStoreId) {
+PacketStore& StorageAndRetrievalService::getPacketStore(const PacketStoreId& packetStoreId) {
 	auto packetStore = packetStores.find(packetStoreId);
 	if (not ASSERT_INTERNAL(packetStore != packetStores.end(), ErrorHandler::InternalErrorType::ElementNotInArray)) {
 		// TODO(#59): Proper error handling if assert fails
@@ -239,7 +258,7 @@ PacketStore& StorageAndRetrievalService::getPacketStore(const String<ECSSPacketS
 	return packetStore->second;
 }
 
-bool StorageAndRetrievalService::packetStoreExists(const String<ECSSPacketStoreIdSize>& packetStoreId) {
+bool StorageAndRetrievalService::packetStoreExists(const PacketStoreId& packetStoreId) {
 	return packetStores.find(packetStoreId) != packetStores.end();
 }
 
@@ -273,7 +292,7 @@ void StorageAndRetrievalService::enableStorageFunction(Message& request) {
 		return;
 	}
 
-	executeOnPacketStores(request, [](PacketStore& p) { p.storageStatus = true; });
+	executeOnPacketStores(request, [](PacketStore& p) { p.storageEnabled = true; });
 }
 
 void StorageAndRetrievalService::disableStorageFunction(Message& request) {
@@ -281,7 +300,7 @@ void StorageAndRetrievalService::disableStorageFunction(Message& request) {
 		return;
 	}
 
-	executeOnPacketStores(request, [](PacketStore& p) { p.storageStatus = false; });
+	executeOnPacketStores(request, [](PacketStore& p) { p.storageEnabled = false; });
 }
 
 void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
@@ -373,7 +392,7 @@ void StorageAndRetrievalService::packetStoreContentSummaryReport(Message& reques
 			report.appendString(packetStoreId);
 			createContentSummary(report, packetStoreId);
 		}
-		storeMessage(report);
+		handleMessage(report);
 		return;
 	}
 	NumOfPacketStores numOfValidPacketStores = 0;
@@ -396,7 +415,7 @@ void StorageAndRetrievalService::packetStoreContentSummaryReport(Message& reques
 		report.appendString(packetStoreId);
 		createContentSummary(report, packetStoreId);
 	}
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void StorageAndRetrievalService::changeOpenRetrievalStartTimeTag(Message& request) {
@@ -523,11 +542,11 @@ void StorageAndRetrievalService::packetStoresStatusReport(const Message& request
 	for (const auto& packetStore: packetStores) {
 		auto packetStoreId = packetStore.first;
 		report.appendString(packetStoreId);
-		report.appendBoolean(packetStore.second.storageStatus);
+		report.appendBoolean(packetStore.second.storageEnabled);
 		report.appendEnum8(packetStore.second.openRetrievalStatus);
 		report.appendBoolean(packetStore.second.byTimeRangeRetrievalStatus);
 	}
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void StorageAndRetrievalService::createPacketStores(Message& request) {
@@ -596,7 +615,7 @@ StorageAndRetrievalService::PacketStoreMap::iterator StorageAndRetrievalService:
                                                                                                    const PacketStoreMap::iterator& packetStoreEntry) {
 	const auto& packetStore = packetStoreEntry->second;
 
-	if (packetStore.storageStatus) {
+	if (packetStore.storageEnabled) {
 		ErrorHandler::reportError(
 		    request, ErrorHandler::ExecutionStartErrorType::DeletionOfPacketStoreWithStorageStatusEnabled);
 		return std::next(packetStoreEntry);
@@ -630,7 +649,7 @@ void StorageAndRetrievalService::packetStoreConfigurationReport(const Message& r
 		report.append<PacketStoreType>(typeCode);
 		report.append<VirtualChannel>(packetStore.second.virtualChannel);
 	}
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void StorageAndRetrievalService::copyPacketsInTimeWindow(Message& request) {
@@ -674,7 +693,7 @@ void StorageAndRetrievalService::resizePacketStores(Message& request) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::UnableToHandlePacketStoreSize);
 			continue;
 		}
-		if (packetStore.storageStatus) {
+		if (packetStore.storageEnabled) {
 			ErrorHandler::reportError(request,
 			                          ErrorHandler::ExecutionStartErrorType::GetPacketStoreWithStorageStatusEnabled);
 			continue;
@@ -705,7 +724,7 @@ void StorageAndRetrievalService::changeTypeToCircular(Message& request) {
 	}
 	auto& packetStore = packetStores[idToChange];
 
-	if (packetStore.storageStatus) {
+	if (packetStore.storageEnabled) {
 		ErrorHandler::reportError(request,
 		                          ErrorHandler::ExecutionStartErrorType::GetPacketStoreWithStorageStatusEnabled);
 		return;
@@ -735,7 +754,7 @@ void StorageAndRetrievalService::changeTypeToBounded(Message& request) {
 	}
 	auto& packetStore = packetStores[idToChange];
 
-	if (packetStore.storageStatus) {
+	if (packetStore.storageEnabled) {
 		ErrorHandler::reportError(request,
 		                          ErrorHandler::ExecutionStartErrorType::GetPacketStoreWithStorageStatusEnabled);
 		return;

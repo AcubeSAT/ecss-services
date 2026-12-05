@@ -225,7 +225,7 @@ inline constexpr uint8_t ECSSMaxReportTypeDefinitions = 20;
  * @note Must be at least the number of report-generating services enabled in this build, as AllReportTypes checks at
  * compile time.
  */
-inline constexpr uint8_t ECSSMaxServiceTypeDefinitions = 14;
+inline constexpr uint8_t ECSSMaxServiceTypeDefinitions = 15;
 
 /**
  * The number of possible combinations between application processes and service types, i.e. the number of all

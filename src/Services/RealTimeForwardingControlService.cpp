@@ -27,7 +27,7 @@ void RealTimeForwardingControlService::addReportTypesToAppProcessConfiguration(M
 			const ServiceTypeNum serviceType = request.read<ServiceTypeNum>();
 			uint8_t const numOfMessages = request.readUint8();
 
-			if (not applicationProcessConfiguration.checkServiceCanBeAdded(request, applicationID, numOfMessages, serviceType)) {
+			if (not applicationProcessConfiguration.checkServiceCanBeAdded(request, numOfMessages, serviceType)) {
 				continue;
 			}
 
@@ -99,7 +99,7 @@ void RealTimeForwardingControlService::reportAppProcessConfigurationContent(cons
 void RealTimeForwardingControlService::appProcessConfigurationContentReport() {
 	Message report(ServiceType, MessageType::AppProcessConfigurationContentReport, Message::TM, ApplicationId);
 	applicationProcessConfiguration.appendContentToReport(report);
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void RealTimeForwardingControlService::execute(Message& message) {

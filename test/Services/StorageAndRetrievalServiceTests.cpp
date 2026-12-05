@@ -26,8 +26,9 @@ void initializePacketStores() {
 		std::copy(concatenatedPacketStoreNames + offsets[i], concatenatedPacketStoreNames + offsets[i + 1],
 		          packetStoreData);
 
-		String<ECSSPacketStoreIdSize> packetStoreId(packetStoreData);
+		PacketStoreId packetStoreId(packetStoreData);
 		PacketStore newPacketStore;
+		newPacketStore.storageEnabled = true;
 		newPacketStore.sizeInBytes = sizes[i];
 		newPacketStore.packetStoreType = ((i % 2) == 0) ? PacketStore::Circular : PacketStore::Bounded;
 		newPacketStore.virtualChannel = virtualChannels[i];
@@ -50,7 +51,7 @@ void validPacketStoreCreationRequest(Message& request) {
 		std::copy(concatenatedPacketStoreNames + offsets[i], concatenatedPacketStoreNames + offsets[i + 1],
 		          packetStoreData);
 
-		String<ECSSPacketStoreIdSize> packetStoreId(packetStoreData);
+		PacketStoreId packetStoreId(packetStoreData);
 		request.appendString(packetStoreId);
 		request.append<PacketStoreSize>(sizes[i]);
 		if ((i % 2) == 0) {
@@ -79,7 +80,7 @@ void invalidPacketStoreCreationRequest(Message& request) {
 		std::copy(concatenatedPacketStoreNames + offsets[i], concatenatedPacketStoreNames + offsets[i + 1],
 		          packetStoreData);
 
-		String<ECSSPacketStoreIdSize> packetStoreId(packetStoreData);
+		PacketStoreId packetStoreId(packetStoreData);
 		request.appendString(packetStoreId);
 		request.append<PacketStoreSize>(sizes[i]);
 		if ((i % 2) == 0) {
@@ -91,37 +92,37 @@ void invalidPacketStoreCreationRequest(Message& request) {
 	}
 }
 
-etl::array<String<ECSSPacketStoreIdSize>, 4> validPacketStoreIds() {
+etl::array<PacketStoreId, 4> validPacketStoreIds() {
 	uint8_t packetStoreData[ECSSPacketStoreIdSize] = "ps2";
 	uint8_t packetStoreData2[ECSSPacketStoreIdSize] = "ps25";
 	uint8_t packetStoreData3[ECSSPacketStoreIdSize] = "ps799";
 	uint8_t packetStoreData4[ECSSPacketStoreIdSize] = "ps5555";
 
-	String<ECSSPacketStoreIdSize> id(packetStoreData);
-	String<ECSSPacketStoreIdSize> id2(packetStoreData2);
-	String<ECSSPacketStoreIdSize> id3(packetStoreData3);
-	String<ECSSPacketStoreIdSize> id4(packetStoreData4);
+	PacketStoreId id(packetStoreData);
+	PacketStoreId id2(packetStoreData2);
+	PacketStoreId id3(packetStoreData3);
+	PacketStoreId id4(packetStoreData4);
 
-	etl::array<String<ECSSPacketStoreIdSize>, 4> validPacketStores = {id, id2, id3, id4};
+	etl::array<PacketStoreId, 4> validPacketStores = {id, id2, id3, id4};
 	return validPacketStores;
 }
 
-etl::array<String<ECSSPacketStoreIdSize>, 4> invalidPacketStoreIds() {
+etl::array<PacketStoreId, 4> invalidPacketStoreIds() {
 	uint8_t packetStoreData[ECSSPacketStoreIdSize] = "ps1";
 	uint8_t packetStoreData2[ECSSPacketStoreIdSize] = "ps36";
 	uint8_t packetStoreData3[ECSSPacketStoreIdSize] = "ps999";
 	uint8_t packetStoreData4[ECSSPacketStoreIdSize] = "ps1234";
 
-	String<ECSSPacketStoreIdSize> id(packetStoreData);
-	String<ECSSPacketStoreIdSize> id2(packetStoreData2);
-	String<ECSSPacketStoreIdSize> id3(packetStoreData3);
-	String<ECSSPacketStoreIdSize> id4(packetStoreData4);
+	PacketStoreId id(packetStoreData);
+	PacketStoreId id2(packetStoreData2);
+	PacketStoreId id3(packetStoreData3);
+	PacketStoreId id4(packetStoreData4);
 
-	etl::array<String<ECSSPacketStoreIdSize>, 4> validPacketStores = {id, id2, id3, id4};
+	etl::array<PacketStoreId, 4> validPacketStores = {id, id2, id3, id4};
 	return validPacketStores;
 }
 
-void padWithZeros(etl::array<String<ECSSPacketStoreIdSize>, 4>& packetStoreIds) {
+void padWithZeros(etl::array<PacketStoreId, 4>& packetStoreIds) {
 	uint8_t offsets[] = {3, 4, 5, 6};
 	int index = 0;
 	// Padding every empty position with zeros, to avoid memory garbage collection, which leads to a faulty result.
@@ -135,19 +136,26 @@ void padWithZeros(etl::array<String<ECSSPacketStoreIdSize>, 4>& packetStoreIds) 
 
 void addTelemetryPacketsInPacketStores() {
 	auto packetStoreIds = validPacketStoreIds();
+	const Message Telemetry;
 
 	for (auto& timestamp: timestamps1) {
-		storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[0], timestamp);
+		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storedTelemetryPackets.push_back({timestamp, Telemetry});
 	}
 	for (auto& timestamp: timestamps2) {
-		storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[1], timestamp);
+		storageAndRetrieval.getPacketStore(packetStoreIds[1]).storedTelemetryPackets.push_back({timestamp, Telemetry});
 	}
 	for (auto& timestamp: timestamps3) {
-		storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[2], timestamp);
+		storageAndRetrieval.getPacketStore(packetStoreIds[2]).storedTelemetryPackets.push_back({timestamp, Telemetry});
 	}
 	for (auto& timestamp: timestamps4) {
-		storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[3], timestamp);
+		storageAndRetrieval.getPacketStore(packetStoreIds[3]).storedTelemetryPackets.push_back({timestamp, Telemetry});
 	}
+}
+
+void selectReportInPacketStore(const Message& report, const PacketStoreId& packetStoreId) {
+	storageAndRetrieval.packetSelection.packetStoreAppProcessConfig[packetStoreId]
+	    .definitions[std::make_pair(report.applicationId, report.serviceType)]
+	    .push_back(report.messageType);
 }
 
 void resetPacketStores() {
@@ -194,7 +202,7 @@ TEST_CASE("Creating packet stores") {
 
 	SECTION("Invalid packet store creation request") {
 		uint8_t packetStoreData[ECSSPacketStoreIdSize] = "ps2";
-		String<ECSSPacketStoreIdSize> existingPacketStoreId(packetStoreData);
+		PacketStoreId existingPacketStoreId(packetStoreData);
 		PacketStore existingPacketStore;
 		storageAndRetrieval.addPacketStore(existingPacketStoreId, existingPacketStore);
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 1);
@@ -248,18 +256,6 @@ TEST_CASE("Adding packet stores and telemetry past capacity") {
 		Services.reset();
 	}
 
-	SECTION("Adding telemetry to a packet store that doesn't exist") {
-		constexpr uint64_t packetTime = 1;
-		const auto missingPacketStoreId = invalidPacketStoreIds().front();
-		storageAndRetrieval.addTelemetryToPacketStore(missingPacketStoreId, Time::DefaultCUC(packetTime));
-
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::ElementNotInArray) == expectedErrors);
-		CHECK_FALSE(storageAndRetrieval.packetStoreExists(missingPacketStoreId));
-
-		ServiceTests::reset();
-		Services.reset();
-	}
-
 	SECTION("Adding telemetry to full circular and bounded packet stores") {
 		constexpr size_t circularStoreIndex = 0;
 		constexpr size_t boundedStoreIndex = 1;
@@ -270,9 +266,12 @@ TEST_CASE("Adding packet stores and telemetry past capacity") {
 		constexpr uint64_t lastBoundedPacketTime = firstPacketTime + ECSSMaxPacketStoreSize - 1;
 		initializePacketStores();
 		const auto packetStoreIds = validPacketStoreIds();
+		const Message Telemetry(StorageAndRetrievalService::ServiceType,
+		                        StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
+		selectReportInPacketStore(Telemetry, packetStoreIds[circularStoreIndex]);
+		selectReportInPacketStore(Telemetry, packetStoreIds[boundedStoreIndex]);
 		for (uint64_t packetTime = firstPacketTime; packetTime <= lastPacketTime; packetTime++) {
-			storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[circularStoreIndex], Time::DefaultCUC(packetTime));
-			storageAndRetrieval.addTelemetryToPacketStore(packetStoreIds[boundedStoreIndex], Time::DefaultCUC(packetTime));
+			storageAndRetrieval.storeTelemetry(Telemetry, Time::DefaultCUC(packetTime));
 		}
 
 		auto& circularPackets = storageAndRetrieval.getPacketStore(packetStoreIds[circularStoreIndex]).storedTelemetryPackets;
@@ -283,7 +282,106 @@ TEST_CASE("Adding packet stores and telemetry past capacity") {
 		auto& boundedPackets = storageAndRetrieval.getPacketStore(packetStoreIds[boundedStoreIndex]).storedTelemetryPackets;
 		CHECK(boundedPackets.size() == ECSSMaxPacketStoreSize);
 		CHECK(boundedPackets.back().first == Time::DefaultCUC(lastBoundedPacketTime));
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == extraPackets);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == expectedErrors);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Reporting the first packet a full bounded packet store discards") {
+		constexpr size_t BoundedStoreIndex = 1;
+		constexpr uint64_t PacketTime = 0;
+		constexpr NumOfPacketStores DeletedStores = 1;
+		constexpr int ReportsAfterFirstDiscard = 1;
+		constexpr int ReportsAfterStoringAgain = 2;
+		constexpr int ReportsAfterDeletingContent = 3;
+		initializePacketStores();
+		const auto PacketStoreIds = validPacketStoreIds();
+		const Time::DefaultCUC StorageTime(PacketTime);
+		const Message Telemetry(StorageAndRetrievalService::ServiceType,
+		                        StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
+		selectReportInPacketStore(Telemetry, PacketStoreIds[BoundedStoreIndex]);
+		auto& boundedStore = storageAndRetrieval.getPacketStore(PacketStoreIds[BoundedStoreIndex]);
+		auto& boundedPackets = boundedStore.storedTelemetryPackets;
+
+		while (not boundedPackets.full()) {
+			storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		}
+		CHECK(ServiceTests::hasNoErrors());
+
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == ReportsAfterFirstDiscard);
+
+		boundedPackets.pop_front();
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == ReportsAfterStoringAgain);
+
+		Message deleteContent(StorageAndRetrievalService::ServiceType,
+		                      StorageAndRetrievalService::MessageType::DeletePacketStoreContent, Message::TC, ApplicationId);
+		deleteContent.append<Time::DefaultCUC>(StorageTime);
+		deleteContent.appendUint16(DeletedStores);
+		deleteContent.appendString(PacketStoreIds[BoundedStoreIndex]);
+		boundedStore.openRetrievalStatus = PacketStore::Suspended;
+		boundedStore.byTimeRangeRetrievalStatus = false;
+		MessageParser::execute(deleteContent);
+		REQUIRE(boundedPackets.empty());
+
+		while (not boundedPackets.full()) {
+			boundedPackets.push_back({StorageTime, Telemetry});
+		}
+		storageAndRetrieval.storeTelemetry(Telemetry, StorageTime);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::PacketStoreFull) == ReportsAfterDeletingContent);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+TEST_CASE("Storing telemetry in the packet stores that select it") {
+	constexpr size_t FirstStoreIndex = 0;
+	constexpr size_t SecondStoreIndex = 1;
+	constexpr size_t UnselectedStoreIndex = 2;
+	constexpr uint64_t PacketTime = 1;
+	constexpr size_t StoredPackets = 1;
+	initializePacketStores();
+	const auto PacketStoreIds = validPacketStoreIds();
+	const Message Report(StorageAndRetrievalService::ServiceType,
+	                     StorageAndRetrievalService::MessageType::PacketStoreConfigurationReport, Message::TM, ApplicationId);
+	auto& firstStore = storageAndRetrieval.getPacketStore(PacketStoreIds[FirstStoreIndex]);
+	selectReportInPacketStore(Report, PacketStoreIds[FirstStoreIndex]);
+
+	SECTION("Every enabled packet store that selects the report stores it") {
+		selectReportInPacketStore(Report, PacketStoreIds[SecondStoreIndex]);
+		storageAndRetrieval.storeTelemetry(Report, Time::DefaultCUC(PacketTime));
+
+		REQUIRE(firstStore.storedTelemetryPackets.size() == StoredPackets);
+		CHECK(firstStore.storedTelemetryPackets.front().first == Time::DefaultCUC(PacketTime));
+		CHECK(firstStore.storedTelemetryPackets.front().second.messageType == Report.messageType);
+		CHECK(storageAndRetrieval.getPacketStore(PacketStoreIds[SecondStoreIndex]).storedTelemetryPackets.size() == StoredPackets);
+		CHECK(storageAndRetrieval.getPacketStore(PacketStoreIds[UnselectedStoreIndex]).storedTelemetryPackets.empty());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("A disabled packet store doesn't store the report") {
+		firstStore.storageEnabled = false;
+		storageAndRetrieval.storeTelemetry(Report, Time::DefaultCUC(PacketTime));
+
+		CHECK(firstStore.storedTelemetryPackets.empty());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("A packet store doesn't store a report that its configuration doesn't select") {
+		const Message OtherReport(StorageAndRetrievalService::ServiceType,
+		                          StorageAndRetrievalService::MessageType::PacketStoresStatusReport, Message::TM, ApplicationId);
+		storageAndRetrieval.storeTelemetry(OtherReport, Time::DefaultCUC(PacketTime));
+
+		CHECK(firstStore.storedTelemetryPackets.empty());
 
 		ServiceTests::reset();
 		Services.reset();
@@ -304,7 +402,7 @@ TEST_CASE("Deleting packet stores") {
 
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.storageStatus = false;
+			packetStore.storageEnabled = false;
 			packetStore.byTimeRangeRetrievalStatus = false;
 			packetStore.openRetrievalStatus = PacketStore::Suspended;
 			request.appendString(packetStoreId);
@@ -332,7 +430,7 @@ TEST_CASE("Deleting packet stores") {
 
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.storageStatus = false;
+			packetStore.storageEnabled = false;
 			packetStore.byTimeRangeRetrievalStatus = false;
 			packetStore.openRetrievalStatus = PacketStore::Suspended;
 		}
@@ -359,16 +457,16 @@ TEST_CASE("Deleting packet stores") {
 
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.storageStatus = false;
+			packetStore.storageEnabled = false;
 			packetStore.byTimeRangeRetrievalStatus = false;
 			packetStore.openRetrievalStatus = PacketStore::Suspended;
 			request.appendString(packetStoreId);
 		}
 
-		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageStatus = true;
+		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageEnabled = true;
 		storageAndRetrieval.getPacketStore(packetStoreIds[1]).byTimeRangeRetrievalStatus = true;
 		storageAndRetrieval.getPacketStore(packetStoreIds[2]).openRetrievalStatus = PacketStore::InProgress;
-		storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageStatus = true;
+		storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageEnabled = true;
 
 		MessageParser::execute(request);
 
@@ -420,12 +518,12 @@ TEST_CASE("Deleting packet stores") {
 
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.storageStatus = false;
+			packetStore.storageEnabled = false;
 			packetStore.byTimeRangeRetrievalStatus = false;
 			packetStore.openRetrievalStatus = PacketStore::Suspended;
 		}
 
-		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageStatus = true;
+		storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageEnabled = true;
 		storageAndRetrieval.getPacketStore(packetStoreIds[1]).byTimeRangeRetrievalStatus = true;
 		storageAndRetrieval.getPacketStore(packetStoreIds[2]).openRetrievalStatus = PacketStore::InProgress;
 		storageAndRetrieval.getPacketStore(packetStoreIds[3]).openRetrievalStatus = PacketStore::InProgress;
@@ -456,7 +554,7 @@ TEST_CASE("Deleting packet stores") {
 
 		for (auto& packetStoreId: correctPacketStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.storageStatus = false;
+			packetStore.storageEnabled = false;
 			packetStore.byTimeRangeRetrievalStatus = false;
 			packetStore.openRetrievalStatus = PacketStore::Suspended;
 			request.appendString(packetStoreId);
@@ -467,7 +565,7 @@ TEST_CASE("Deleting packet stores") {
 			request.appendString(packetStoreId);
 		}
 
-		storageAndRetrieval.getPacketStore(correctPacketStoreIds[0]).storageStatus = true;
+		storageAndRetrieval.getPacketStore(correctPacketStoreIds[0]).storageEnabled = true;
 		storageAndRetrieval.getPacketStore(correctPacketStoreIds[1]).byTimeRangeRetrievalStatus = true;
 
 		MessageParser::execute(request);
@@ -499,19 +597,19 @@ TEST_CASE("Enabling the storage of packet stores") {
 		request.appendUint16(numOfPacketStores);
 		for (int i = 0; i < numOfPacketStores; i++) {
 			REQUIRE(storageAndRetrieval.packetStoreExists(packetStoreIds[i]));
-			storageAndRetrieval.getPacketStore(packetStoreIds[i]).storageStatus = false;
+			storageAndRetrieval.getPacketStore(packetStoreIds[i]).storageEnabled = false;
 			request.appendString(packetStoreIds[i]);
 		}
-		storageAndRetrieval.getPacketStore(packetStoreIds[2]).storageStatus = false;
-		storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageStatus = false;
+		storageAndRetrieval.getPacketStore(packetStoreIds[2]).storageEnabled = false;
+		storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageEnabled = false;
 
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::count() == 0);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageStatus == true);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).storageStatus == true);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[2]).storageStatus == false);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageStatus == false);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageEnabled == true);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).storageEnabled == true);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[2]).storageEnabled == false);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageEnabled == false);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -546,6 +644,9 @@ TEST_CASE("Enabling the storage of packet stores") {
 		initializePacketStores();
 		auto packetStoreIds = validPacketStoreIds();
 		padWithZeros(packetStoreIds);
+		for (auto& packetStoreId: packetStoreIds) {
+			storageAndRetrieval.getPacketStore(packetStoreId).storageEnabled = false;
+		}
 
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
 
@@ -559,7 +660,7 @@ TEST_CASE("Enabling the storage of packet stores") {
 
 		CHECK(ServiceTests::count() == 0);
 		for (auto& packetStoreId: packetStoreIds) {
-			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).storageStatus == true);
+			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).storageEnabled == true);
 		}
 
 		ServiceTests::reset();
@@ -580,19 +681,19 @@ TEST_CASE("Disabling the storage of packet stores") {
 		NumOfPacketStores numOfPacketStores = 2;
 		request.appendUint16(numOfPacketStores);
 		for (int i = 0; i < numOfPacketStores; i++) {
-			storageAndRetrieval.getPacketStore(packetStoreIds[i]).storageStatus = true;
+			storageAndRetrieval.getPacketStore(packetStoreIds[i]).storageEnabled = true;
 			request.appendString(packetStoreIds[i]);
 		}
-		storageAndRetrieval.getPacketStore(packetStoreIds[2]).storageStatus = true;
-		storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageStatus = true;
+		storageAndRetrieval.getPacketStore(packetStoreIds[2]).storageEnabled = true;
+		storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageEnabled = true;
 
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::count() == 0);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageStatus == false);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).storageStatus == false);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[2]).storageStatus == true);
-		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageStatus == true);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[0]).storageEnabled == false);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[1]).storageEnabled == false);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[2]).storageEnabled == true);
+		REQUIRE(storageAndRetrieval.getPacketStore(packetStoreIds[3]).storageEnabled == true);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -639,7 +740,7 @@ TEST_CASE("Disabling the storage of packet stores") {
 
 		CHECK(ServiceTests::count() == 0);
 		for (auto& packetStoreId: packetStoreIds) {
-			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).storageStatus == false);
+			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).storageEnabled == false);
 		}
 
 		ServiceTests::reset();
@@ -1243,7 +1344,7 @@ TEST_CASE("Reporting the status of packet stores") {
 		int count = 0;
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.storageStatus = (count % 2 == 0);
+			packetStore.storageEnabled = (count % 2 == 0);
 			packetStore.byTimeRangeRetrievalStatus = (count % 2 != 0);
 			packetStore.openRetrievalStatus = (count % 2 == 0) ? PacketStore::InProgress : PacketStore::Suspended;
 			count++;
@@ -1369,7 +1470,7 @@ TEST_CASE("Resizing the packet stores") {
 		int index = 0;
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.storageStatus = false;
+			packetStore.storageEnabled = false;
 			packetStore.openRetrievalStatus = PacketStore::Suspended;
 			packetStore.byTimeRangeRetrievalStatus = false;
 
@@ -1406,7 +1507,7 @@ TEST_CASE("Resizing the packet stores") {
 		int index = 0;
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.storageStatus = (index % 2 == 0);
+			packetStore.storageEnabled = (index % 2 == 0);
 			packetStore.byTimeRangeRetrievalStatus = (index == 1);
 			packetStore.openRetrievalStatus = (index == 3) ? PacketStore::InProgress : PacketStore::Suspended;
 
@@ -1447,7 +1548,7 @@ TEST_CASE("Resizing the packet stores") {
 		int index = 0;
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.storageStatus = false;
+			packetStore.storageEnabled = false;
 			packetStore.byTimeRangeRetrievalStatus = false;
 			packetStore.openRetrievalStatus = PacketStore::Suspended;
 
@@ -1507,7 +1608,7 @@ TEST_CASE("Changing the packet store type to circular") {
 		for (auto& packetStoreId: packetStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
 			packetStore.packetStoreType = PacketStore::Bounded;
-			packetStore.storageStatus = false;
+			packetStore.storageEnabled = false;
 			packetStore.byTimeRangeRetrievalStatus = false;
 			packetStore.openRetrievalStatus = PacketStore::Suspended;
 		}
@@ -1551,14 +1652,14 @@ TEST_CASE("Changing the packet store type to circular") {
 		for (auto& packetStoreId: correctPacketStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
 			packetStore.packetStoreType = PacketStore::Bounded;
-			packetStore.storageStatus = (count == 0);
+			packetStore.storageEnabled = (count == 0);
 			packetStore.byTimeRangeRetrievalStatus = (count == 1);
 			packetStore.openRetrievalStatus = (count == 2) ? PacketStore::InProgress : PacketStore::Suspended;
 			count++;
 		}
 
-		String<ECSSPacketStoreIdSize> finalIds[4] = {wrongPacketStoreIds[0], correctPacketStoreIds[0],
-		                                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
+		PacketStoreId finalIds[4] = {wrongPacketStoreIds[0], correctPacketStoreIds[0],
+		                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
 
 		ErrorHandler::ExecutionStartErrorType expectedErrors[4] = {
 		    ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore,
@@ -1595,7 +1696,7 @@ TEST_CASE("Changing the packet store type to bounded") {
 
 		for (auto& packetStoreId: packetStoreIds) {
 			storageAndRetrieval.getPacketStore(packetStoreId).packetStoreType = PacketStore::Circular;
-			storageAndRetrieval.getPacketStore(packetStoreId).storageStatus = false;
+			storageAndRetrieval.getPacketStore(packetStoreId).storageEnabled = false;
 			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatus = false;
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus = PacketStore::Suspended;
 		}
@@ -1638,15 +1739,15 @@ TEST_CASE("Changing the packet store type to bounded") {
 		int count = 0;
 		for (auto& packetStoreId: correctPacketStoreIds) {
 			storageAndRetrieval.getPacketStore(packetStoreId).packetStoreType = PacketStore::Circular;
-			storageAndRetrieval.getPacketStore(packetStoreId).storageStatus = (count == 0);
+			storageAndRetrieval.getPacketStore(packetStoreId).storageEnabled = (count == 0);
 			storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatus = (count == 1);
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus =
 			    (count == 2) ? PacketStore::InProgress : PacketStore::Suspended;
 			count++;
 		}
 
-		String<ECSSPacketStoreIdSize> finalIds[4] = {wrongPacketStoreIds[0], correctPacketStoreIds[0],
-		                                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
+		PacketStoreId finalIds[4] = {wrongPacketStoreIds[0], correctPacketStoreIds[0],
+		                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
 
 		ErrorHandler::ExecutionStartErrorType expectedErrors[4] = {
 		    ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore,
@@ -1737,8 +1838,8 @@ TEST_CASE("Changing the virtual channel of packet stores") {
 			count++;
 		}
 
-		String<ECSSPacketStoreIdSize> finalIds[4] = {wrongPacketStoreIds[0], correctPacketStoreIds[0],
-		                                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
+		PacketStoreId finalIds[4] = {wrongPacketStoreIds[0], correctPacketStoreIds[0],
+		                             correctPacketStoreIds[1], correctPacketStoreIds[2]};
 
 		ErrorHandler::ExecutionStartErrorType expectedErrors[4] = {
 		    ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore,
@@ -1898,8 +1999,8 @@ TEST_CASE("Reporting the content summary of packet stores") {
 		auto wrongPacketStoreIds = invalidPacketStoreIds();
 		padWithZeros(correctPacketStoreIds);
 
-		String<ECSSPacketStoreIdSize> finalIds[3] = {wrongPacketStoreIds[0], wrongPacketStoreIds[1],
-		                                             correctPacketStoreIds[0]};
+		PacketStoreId finalIds[3] = {wrongPacketStoreIds[0], wrongPacketStoreIds[1],
+		                             correctPacketStoreIds[0]};
 
 		storageAndRetrieval.getPacketStore(correctPacketStoreIds[0]).openRetrievalStartTimeTag = Time::DefaultCUC(5);
 
@@ -2161,7 +2262,7 @@ TEST_CASE("Deleting packet store content") {
 		auto wrongPacketStoreIds = invalidPacketStoreIds();
 		padWithZeros(correctPacketStoreIds);
 
-		String<ECSSPacketStoreIdSize> finalIds[7] = {
+		PacketStoreId finalIds[7] = {
 		    wrongPacketStoreIds[0], wrongPacketStoreIds[1], wrongPacketStoreIds[2], correctPacketStoreIds[0],
 		    correctPacketStoreIds[1], correctPacketStoreIds[2], correctPacketStoreIds[3]};
 

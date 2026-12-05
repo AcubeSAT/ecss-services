@@ -40,6 +40,12 @@ private:
 	 */
 	StorageAndRetrievalService& mainService;
 
+	/**
+	 * Initializes the packetStoreAppProcessConfig map and the controlledApplications vector with the initial
+	 * values needed at system startup. Implemented by each platform.
+	 */
+	void initializePacketSelectionSubServiceStructures();
+
 public:
 	/**
 	 * Constructor of the Packet Selection Subservice.
@@ -48,6 +54,7 @@ public:
 	explicit PacketSelectionSubservice(StorageAndRetrievalService& parent) : mainService(parent) {
 		serviceType = ServiceType;
 		controlledApplications.push_back(ApplicationId);
+		initializePacketSelectionSubServiceStructures();
 	}
 
 	/**
