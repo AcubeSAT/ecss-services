@@ -127,16 +127,17 @@ public:
 	 * - The repository's path does not contain a wildcard
 	 * - The repository's path leads to a directory
 	 * - The search pattern is valid
-	 * A search with more found files than one TM[23,8] report or Filesystem::MaxFoundFiles can hold is rejected, as
-	 * ECSS 5.4.11.3.2b does for responses longer than a packet.
+	 * The search covers the files directly in the repository, as Filesystem::findFiles() declares.
+	 * A search that finds more files than Filesystem::MaxFoundFiles, or more than one TM[23,8] of ECSSMaxMessageSize
+	 * holds, is rejected. ECSS 5.4.11.3.2b rejects only responses longer than the largest CCSDS packet.
 	 * @param message A TC[23,7] message containing the repository path and the search pattern
 	 */
 	void findFiles(Message& message);
 
 	/**
 	 * TM[23,8] Create a report containing the full paths of all files found by TC[23,7] find a file.
-	 * @param repositoryPath The repository path used in the originating TC[23,7] request.
-	 * @param searchPattern The search pattern used in the originating TC[23,7] request.
+	 * @param repositoryPath The repository path of the TC[23,7] request, without leading or trailing slashes.
+	 * @param searchPattern The search pattern of the TC[23,7] request.
 	 * @param foundFiles Collection of absolute paths for every file that matched the search pattern.
 	 */
 	void foundFilesReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& searchPattern, const Filesystem::FoundFiles& foundFiles);

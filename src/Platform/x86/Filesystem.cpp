@@ -3,7 +3,7 @@
 #include <fstream>
 #include <system_error>
 
-#include "Services/FileManagementService.hpp"
+#include "Helpers/FilepathValidators.hpp"
 
 /**
  * Implementation of a filesystem using C++'s standard library for x86 file access.
@@ -116,53 +116,30 @@ namespace Filesystem {
 		return {};
 	}
 
-	etl::optional<FileSearchError> findFiles(const Path& path, FoundFiles& foundFiles) {
-		const fs::path fullPath(path.data());
-		const fs::path directory = fullPath.parent_path();
-		const std::string pattern = fullPath.filename().string();
+	etl::optional<FileSearchError> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles) {
+		try {
+			if (not fs::is_directory(repositoryPath.data())) {
+				return FileSearchError::DirectoryDoesNotExist;
+			}
 
-		if (!exists(directory) || !is_directory(directory)) {
-			return FileSearchError::DirectoryDoesNotExist;
-		}
-
-		auto matchesPattern = [](const std::string& name, const std::string& pat) -> bool {
-			size_t fi = 0;
-			size_t pi = 0;
-			size_t starPi = std::string::npos;
-			size_t starFi = 0;
-			while (fi < name.size()) {
-				if (pi < pat.size() && (pat[pi] == name[fi] || pat[pi] == FileManagementService::Wildcard)) {
-					if (pat[pi] == FileManagementService::Wildcard) {
-						starPi = pi++;
-						starFi = fi;
-					} else {
-						++fi;
-						++pi;
-					}
-				} else if (starPi != std::string::npos) {
-					pi = starPi + 1;
-					fi = ++starFi;
-				} else {
-					return false;
+			for (const auto& entry : fs::directory_iterator(repositoryPath.data())) {
+				if (not entry.is_regular_file()) {
+					continue;
 				}
-			}
-			while (pi < pat.size() && pat[pi] == FileManagementService::Wildcard) {
-				++pi;
-			}
-			return pi == pat.size();
-		};
-
-		for (const auto& entry : fs::directory_iterator(directory)) {
-			if (is_regular_file(entry.path())) {
-				std::string fullFilePath = entry.path().string();
-				if (const std::string filename = entry.path().filename().string(); matchesPattern(filename, pattern)) {
+				const std::string fileName = entry.path().filename().string();
+				if (fileName.size() > ObjectPathSize) {
+					return FileSearchError::UnknownError;
+				}
+				if (FilepathValidators::matchesSearchPattern(ObjectPath(fileName.c_str()), searchPattern)) {
 					if (foundFiles.paths.full()) {
 						foundFiles.isTruncated = true;
 						break;
 					}
-					foundFiles.paths.emplace_back(fullFilePath.data());
+					foundFiles.paths.emplace_back(entry.path().string().c_str());
 				}
 			}
+		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
+			return FileSearchError::UnknownError;
 		}
 		return {};
 	}

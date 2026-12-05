@@ -81,8 +81,7 @@ namespace Filesystem {
 	 * Possible errors returned by the filesystem during searching for files
 	 */
 	enum class FileSearchError : uint8_t {
-		PathLeadsToDirectory = 0,
-		DirectoryDoesNotExist = 1,
+		DirectoryDoesNotExist = 0,
 		UnknownError = 255
 	};
 
@@ -134,14 +133,15 @@ namespace Filesystem {
 	etl::optional<FileDeletionError> deleteFile(const Path& path);
 
 	/**
-	 * Finds the files of a repository whose names match a search pattern, using platform specific filesystem functions.
-	 * The search doesn't extend to sub-directories, and the wildcard '*' matches any sequence of characters, including
-	 * none, as ECSS 6.23.4.4c and 6.23.4.4d ask to declare.
-	 * @param path The repository path and the search pattern, joined by a '/'
+	 * Finds the files directly in a repository whose names match a search pattern, as
+	 * FilepathValidators::matchesSearchPattern() matches them, using platform specific filesystem functions. The
+	 * search doesn't extend to sub-directories, as ECSS 6.23.4.4d asks to declare.
+	 * @param repositoryPath The path of the repository to search in
+	 * @param searchPattern The search pattern that the file names match
 	 * @param foundFiles Receives the full paths of the found files
 	 * @return Optionally, a file search error. If no errors occur, returns etl::nullopt
 	 */
-	etl::optional<FileSearchError> findFiles(const Path& path, FoundFiles& foundFiles);
+	etl::optional<FileSearchError> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles);
 
 	/**
 	 * Creates a directory using platform specific filesystem functions

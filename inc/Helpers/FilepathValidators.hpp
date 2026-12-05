@@ -28,4 +28,14 @@ namespace FilepathValidators {
 	 * @return an error if the pattern is invalid, nothing otherwise.
 	 */
 	etl::expected<void, FilePatternError> validateSearchPattern(const Filesystem::ObjectPath& pattern);
+
+	/**
+	 * Checks whether an object name matches a search pattern. The wildcard '*' matches any sequence of characters,
+	 * including none, and every other character matches itself. This is the search of TC[23,7], which ECSS 6.23.4.4c
+	 * asks to declare.
+	 * @param name The object name.
+	 * @param pattern The search pattern.
+	 * @return true if the name matches the pattern, false otherwise.
+	 */
+	bool matchesSearchPattern(const etl::istring& name, const etl::istring& pattern);
 } //namespace FilepathValidators

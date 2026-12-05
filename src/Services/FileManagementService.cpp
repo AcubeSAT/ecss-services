@@ -218,8 +218,7 @@ void FileManagementService::findFiles(Message& message) {
 		return;
 	}
 	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
-	auto searchPattern = message.readOctetString<Filesystem::ObjectPathSize>();
-	const auto fullPath = getFullPath(repositoryPath, searchPattern);
+	const auto searchPattern = message.readOctetString<Filesystem::ObjectPathSize>();
 	const auto repositoryFullPath = getRepositoryPath(repositoryPath);
 
 	if (findWildcardPosition(repositoryFullPath)) {
@@ -227,9 +226,14 @@ void FileManagementService::findFiles(Message& message) {
 		return;
 	}
 
-	if (auto repositoryType = Filesystem::getNodeType(repositoryFullPath);
-		not repositoryType.has_value() || repositoryType.value() != Filesystem::NodeType::Directory) {
+	const auto repositoryType = Filesystem::getNodeType(repositoryFullPath);
+	if (not repositoryType) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
+		return;
+	}
+
+	if (repositoryType.value() != Filesystem::NodeType::Directory) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::RepositoryPathLeadsToFile);
 		return;
 	}
 
@@ -239,7 +243,7 @@ void FileManagementService::findFiles(Message& message) {
 	}
 
 	Filesystem::FoundFiles foundFiles;
-	if (Filesystem::findFiles(fullPath, foundFiles)) {
+	if (Filesystem::findFiles(repositoryFullPath, searchPattern, foundFiles)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
 		return;
 	}
