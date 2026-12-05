@@ -76,10 +76,10 @@ static void appendRequestID(Message& message, const Message& request) {
  * Reads the next request of a TM[11,10] notification as a full TC packet
  */
 static Message readRequest(Message& report) {
-	const uint8_t* const request = report.data.data() + report.readPosition;
-	const uint32_t requestSize = MessageParser::readPacketSize(request);
-	report.skipBytes(requestSize);
-	return MessageParser::parse(request, requestSize);
+	const uint8_t* const RequestData = report.data.data() + report.readPosition;
+	const uint32_t RequestSize = MessageParser::readPacketSize(RequestData);
+	report.skipBytes(RequestSize);
+	return MessageParser::parse(RequestData, RequestSize);
 }
 
 // Run this function to set the service up before moving on with further testing
@@ -147,8 +147,8 @@ TimeBasedSchedulingService& timeBasedService = Services.timeBasedScheduling;
  * Enables the time-based schedule execution function with a TC[11,1]
  */
 static void enableScheduleExecution() {
-	const Message request(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::EnableTimeBasedScheduleExecutionFunction, Message::TC, ApplicationId);
-	timeBasedService.enableScheduleExecution(request);
+	const Message Request(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::EnableTimeBasedScheduleExecutionFunction, Message::TC, ApplicationId);
+	timeBasedService.enableScheduleExecution(Request);
 }
 
 TEST_CASE("Execute the first activity, removes it from the list and return the release time of next activity to be executed") {
@@ -224,8 +224,8 @@ TEST_CASE("Execute an activity whose request changes the schedule", "[service][s
 		REQUIRE(not unit_test::Tester::executionFunctionStatus(timeBasedService));
 
 		const Time::DefaultCUC releaseTimeAfterReset = now + 300s;
-		constexpr SequenceCount sequenceCountAfterReset = 2;
-		insertActivity(otherRequest, releaseTimeAfterReset, sequenceCountAfterReset);
+		constexpr SequenceCount SequenceCountAfterReset = 2;
+		insertActivity(otherRequest, releaseTimeAfterReset, SequenceCountAfterReset);
 		REQUIRE(unit_test::Tester::scheduledActivities(timeBasedService).size() == SingleActivity);
 
 		enableScheduleExecution();
@@ -263,59 +263,59 @@ TEST_CASE("Execute an activity whose request changes the schedule", "[service][s
 
 TEST_CASE("Execute every activity whose release time is reached", "[service][st11]") {
 	Services.reset();
-	constexpr std::chrono::seconds releaseDelay = 100s;
-	constexpr std::chrono::seconds laterReleaseDelay = 200s;
-	constexpr SequenceCount firstSequenceCount = 0;
-	constexpr SequenceCount secondSequenceCount = 1;
-	constexpr SequenceCount laterSequenceCount = 2;
-	constexpr uint64_t numberOfDueActivities = 2;
-	const Time::DefaultCUC now(TimeGetter::getCurrentTimeDefaultCUC());
-	const Time::DefaultCUC releaseTime = now + releaseDelay;
-	const Time::DefaultCUC laterReleaseTime = now + laterReleaseDelay;
-	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	insertActivity(request, releaseTime, firstSequenceCount);
-	insertActivity(request, releaseTime, secondSequenceCount);
-	insertActivity(request, laterReleaseTime, laterSequenceCount);
+	constexpr std::chrono::seconds ReleaseDelay = 100s;
+	constexpr std::chrono::seconds LaterReleaseDelay = 200s;
+	constexpr SequenceCount FirstSequenceCount = 0;
+	constexpr SequenceCount SecondSequenceCount = 1;
+	constexpr SequenceCount LaterSequenceCount = 2;
+	constexpr uint64_t NumberOfDueActivities = 2;
+	const Time::DefaultCUC Now(TimeGetter::getCurrentTimeDefaultCUC());
+	const Time::DefaultCUC ReleaseTime = Now + ReleaseDelay;
+	const Time::DefaultCUC LaterReleaseTime = Now + LaterReleaseDelay;
+	const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	insertActivity(Request, ReleaseTime, FirstSequenceCount);
+	insertActivity(Request, ReleaseTime, SecondSequenceCount);
+	insertActivity(Request, LaterReleaseTime, LaterSequenceCount);
 	enableScheduleExecution();
 
-	CHECK(timeBasedService.executeScheduledActivity(releaseTime) == laterReleaseTime);
-	REQUIRE(ServiceTests::count() == numberOfDueActivities);
+	CHECK(timeBasedService.executeScheduledActivity(ReleaseTime) == LaterReleaseTime);
+	REQUIRE(ServiceTests::count() == NumberOfDueActivities);
 	CHECK(ServiceTests::get(0).messageType == TestService::MessageType::AreYouAliveTestReport);
 	CHECK(ServiceTests::get(1).messageType == TestService::MessageType::AreYouAliveTestReport);
 
-	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-	REQUIRE(scheduledActivities.size() == SingleActivity);
-	CHECK(scheduledActivities.at(0)->requestID.sequenceCount == laterSequenceCount);
+	const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+	REQUIRE(ScheduledActivities.size() == SingleActivity);
+	CHECK(ScheduledActivities.at(0)->requestID.sequenceCount == LaterSequenceCount);
 }
 
 TEST_CASE("Delete due activities without executing them while the execution function is disabled", "[service][st11]") {
 	Services.reset();
-	constexpr std::chrono::seconds releaseDelay = 200s;
-	constexpr std::chrono::seconds earlierReleaseDelay = 100s;
-	constexpr SequenceCount sequenceCount = 0;
-	constexpr SequenceCount disableSequenceCount = 1;
-	const Time::DefaultCUC now(TimeGetter::getCurrentTimeDefaultCUC());
-	const Time::DefaultCUC releaseTime = now + releaseDelay;
-	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	const Message disableRequest(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::DisableTimeBasedScheduleExecutionFunction, Message::TC, ApplicationId);
+	constexpr std::chrono::seconds ReleaseDelay = 200s;
+	constexpr std::chrono::seconds EarlierReleaseDelay = 100s;
+	constexpr SequenceCount RequestSequenceCount = 0;
+	constexpr SequenceCount DisableSequenceCount = 1;
+	const Time::DefaultCUC Now(TimeGetter::getCurrentTimeDefaultCUC());
+	const Time::DefaultCUC ReleaseTime = Now + ReleaseDelay;
+	const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	const Message DisableRequest(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::DisableTimeBasedScheduleExecutionFunction, Message::TC, ApplicationId);
 
 	SECTION("Disabled since the service started") {
-		insertActivity(request, releaseTime, sequenceCount);
+		insertActivity(Request, ReleaseTime, RequestSequenceCount);
 	}
 
 	SECTION("Disabled by a TC[11,2]") {
 		enableScheduleExecution();
-		timeBasedService.disableScheduleExecution(disableRequest);
-		insertActivity(request, releaseTime, sequenceCount);
+		timeBasedService.disableScheduleExecution(DisableRequest);
+		insertActivity(Request, ReleaseTime, RequestSequenceCount);
 	}
 
 	SECTION("Disabled by a TC[11,2] released before the activity") {
 		enableScheduleExecution();
-		insertActivity(disableRequest, now + earlierReleaseDelay, disableSequenceCount);
-		insertActivity(request, releaseTime, sequenceCount);
+		insertActivity(DisableRequest, Now + EarlierReleaseDelay, DisableSequenceCount);
+		insertActivity(Request, ReleaseTime, RequestSequenceCount);
 	}
 
-	CHECK(timeBasedService.executeScheduledActivity(releaseTime) == Time::DefaultCUC::max());
+	CHECK(timeBasedService.executeScheduledActivity(ReleaseTime) == Time::DefaultCUC::max());
 	CHECK(unit_test::Tester::scheduledActivities(timeBasedService).empty());
 	CHECK(not unit_test::Tester::executionFunctionStatus(timeBasedService));
 	CHECK(ServiceTests::count() == 0);
@@ -330,23 +330,23 @@ static void scheduledFunction(String<ECSSFunctionMaxArgLength> argument) {
 
 TEST_CASE("Execute a scheduled TC[8,1]", "[service][st11]") {
 	Services.reset();
-	constexpr std::chrono::seconds releaseDelay = 100s;
-	constexpr SequenceCount sequenceCount = 0;
-	constexpr uint8_t argument = 199;
-	const String<ECSSFunctionNameLength> functionName("sched");
-	const Time::DefaultCUC releaseTime = TimeGetter::getCurrentTimeDefaultCUC() + releaseDelay;
+	constexpr std::chrono::seconds ReleaseDelay = 100s;
+	constexpr SequenceCount RequestSequenceCount = 0;
+	constexpr uint8_t Argument = 199;
+	const String<ECSSFunctionNameLength> FunctionName("sched");
+	const Time::DefaultCUC ReleaseTime = TimeGetter::getCurrentTimeDefaultCUC() + ReleaseDelay;
 	scheduledFunctionArgument.reset();
-	Services.functionManagement.include(functionName, &scheduledFunction);
+	Services.functionManagement.include(FunctionName, &scheduledFunction);
 
 	Message request(FunctionManagementService::ServiceType, FunctionManagementService::MessageType::PerformFunction, Message::TC, ApplicationId);
-	request.appendFixedString(functionName);
-	request.appendUint8(argument);
-	insertActivity(request, releaseTime, sequenceCount);
+	request.appendFixedString(FunctionName);
+	request.appendUint8(Argument);
+	insertActivity(request, ReleaseTime, RequestSequenceCount);
 	enableScheduleExecution();
 
-	CHECK(timeBasedService.executeScheduledActivity(releaseTime) == Time::DefaultCUC::max());
+	CHECK(timeBasedService.executeScheduledActivity(ReleaseTime) == Time::DefaultCUC::max());
 	CHECK(ServiceTests::hasNoErrors());
-	CHECK(scheduledFunctionArgument == argument);
+	CHECK(scheduledFunctionArgument == Argument);
 }
 
 TEST_CASE("TC[11,1] Enable Schedule Execution", "[service][st11]") {
@@ -395,16 +395,16 @@ TEST_CASE("TC[11,4] Activity Insertion", "[service][st11]") {
 
 TEST_CASE("TC[11,4] Activity insertion with a request that fails to parse", "[service][st11]") {
 	Services.reset();
-	constexpr char unsupportedPUSVersion = 0;
+	constexpr char UnsupportedPUSVersion = 0;
 	const Time::DefaultCUC now(TimeGetter::getCurrentTimeDefaultCUC());
 	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	String<CCSDSMaxMessageSize> unparsableRequest = MessageParser::compose(request);
-	unparsableRequest[CCSDSPrimaryHeaderSize] = unsupportedPUSVersion;
+	unparsableRequest[CCSDSPrimaryHeaderSize] = UnsupportedPUSVersion;
 	if constexpr (ECSSCRCIncluded) {
 		unparsableRequest.resize(unparsableRequest.size() - CRCHelper::CRCField);
-		const uint16_t crc = CRCHelper::calculateCRC(reinterpret_cast<const uint8_t*>(unparsableRequest.data()), unparsableRequest.size());
-		unparsableRequest.push_back(static_cast<char>(crc >> std::numeric_limits<uint8_t>::digits));
-		unparsableRequest.push_back(static_cast<char>(crc));
+		const uint16_t CRC = CRCHelper::calculateCRC(reinterpret_cast<const uint8_t*>(unparsableRequest.data()), unparsableRequest.size());
+		unparsableRequest.push_back(static_cast<char>(CRC >> std::numeric_limits<uint8_t>::digits));
+		unparsableRequest.push_back(static_cast<char>(CRC));
 	}
 
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
@@ -444,82 +444,82 @@ TEST_CASE("TC[11,4] Activity insertion addressed to another application process"
 
 TEST_CASE("TC[11,4] Activity insertion identifies each activity by its request", "[service][st11]") {
 	Services.reset();
-	constexpr ApplicationProcessUserId requestSourceId = 7;
-	constexpr SequenceCount requestSequenceCount = 42;
-	constexpr ApplicationProcessUserId insertSourceId = requestSourceId + 1;
-	constexpr SequenceCount insertSequenceCount = requestSequenceCount + 1;
-	constexpr std::chrono::seconds releaseDelay = 100s;
-	const Time::DefaultCUC releaseTime = TimeGetter::getCurrentTimeDefaultCUC() + releaseDelay;
+	constexpr ApplicationProcessUserId RequestSourceId = 7;
+	constexpr SequenceCount RequestSequenceCount = 42;
+	constexpr ApplicationProcessUserId InsertSourceId = RequestSourceId + 1;
+	constexpr SequenceCount InsertSequenceCount = RequestSequenceCount + 1;
+	constexpr std::chrono::seconds ReleaseDelay = 100s;
+	const Time::DefaultCUC ReleaseTime = TimeGetter::getCurrentTimeDefaultCUC() + ReleaseDelay;
 
-	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, requestSourceId);
-	request.packetSequenceCount = requestSequenceCount;
+	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, RequestSourceId);
+	request.packetSequenceCount = RequestSequenceCount;
 
-	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId, insertSourceId);
-	receivedMessage.packetSequenceCount = insertSequenceCount;
+	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId, InsertSourceId);
+	receivedMessage.packetSequenceCount = InsertSequenceCount;
 	receivedMessage.appendUint16(SingleInstruction);
-	appendInstruction(receivedMessage, releaseTime, request);
+	appendInstruction(receivedMessage, ReleaseTime, request);
 
 	MessageParser::execute(receivedMessage);
 	CHECK(ServiceTests::hasNoErrors());
 
-	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-	REQUIRE(scheduledActivities.size() == SingleActivity);
-	CHECK(scheduledActivities.at(0)->requestID.sourceID == requestSourceId);
-	CHECK(scheduledActivities.at(0)->requestID.applicationID == ApplicationId);
-	CHECK(scheduledActivities.at(0)->requestID.sequenceCount == requestSequenceCount);
-	CHECK(scheduledActivities.at(0)->request == request);
+	const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+	REQUIRE(ScheduledActivities.size() == SingleActivity);
+	CHECK(ScheduledActivities.at(0)->requestID.sourceID == RequestSourceId);
+	CHECK(ScheduledActivities.at(0)->requestID.applicationID == ApplicationId);
+	CHECK(ScheduledActivities.at(0)->requestID.sequenceCount == RequestSequenceCount);
+	CHECK(ScheduledActivities.at(0)->request == request);
 }
 
 TEST_CASE("TC[11,4] Activity insertion with a request for another application process", "[service][st11]") {
 	Services.reset();
-	constexpr ApplicationProcessId otherApplicationId = ApplicationId + 1;
-	constexpr uint16_t numberOfInstructions = 2;
-	constexpr std::chrono::seconds releaseDelay = 100s;
-	const Time::DefaultCUC releaseTime = TimeGetter::getCurrentTimeDefaultCUC() + releaseDelay;
-	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	const Message otherApplicationRequest(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, otherApplicationId);
+	constexpr ApplicationProcessId OtherApplicationId = ApplicationId + 1;
+	constexpr uint16_t NumberOfInstructions = 2;
+	constexpr std::chrono::seconds ReleaseDelay = 100s;
+	const Time::DefaultCUC ReleaseTime = TimeGetter::getCurrentTimeDefaultCUC() + ReleaseDelay;
+	const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	const Message OtherApplicationRequest(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, OtherApplicationId);
 
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
-	receivedMessage.appendUint16(numberOfInstructions);
-	appendInstruction(receivedMessage, releaseTime, otherApplicationRequest);
-	appendInstruction(receivedMessage, releaseTime, request);
+	receivedMessage.appendUint16(NumberOfInstructions);
+	appendInstruction(receivedMessage, ReleaseTime, OtherApplicationRequest);
+	appendInstruction(receivedMessage, ReleaseTime, Request);
 
 	MessageParser::execute(receivedMessage);
 	CHECK(ServiceTests::countErrors() == SingleError);
 	CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
 
-	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-	REQUIRE(scheduledActivities.size() == SingleActivity);
-	CHECK(scheduledActivities.at(0)->request == request);
+	const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+	REQUIRE(ScheduledActivities.size() == SingleActivity);
+	CHECK(ScheduledActivities.at(0)->request == Request);
 }
 
 TEST_CASE("TC[11,4] Activity insertion with a request larger than an activity can hold", "[service][st11]") {
 	Services.reset();
-	constexpr std::chrono::seconds releaseDelay = 100s;
-	constexpr uint8_t requestByte = 0xAB;
-	const Time::DefaultCUC releaseTime = TimeGetter::getCurrentTimeDefaultCUC() + releaseDelay;
+	constexpr std::chrono::seconds ReleaseDelay = 100s;
+	constexpr uint8_t RequestByte = 0xAB;
+	const Time::DefaultCUC ReleaseTime = TimeGetter::getCurrentTimeDefaultCUC() + ReleaseDelay;
 	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	const uint16_t largestDataSize = TimeBasedSchedulingService::MaxRequestSize - MessageParser::compose(request).size();
-	while (request.dataSize < largestDataSize) {
-		request.appendUint8(requestByte);
+	const uint16_t LargestDataSize = TimeBasedSchedulingService::MaxRequestSize - MessageParser::compose(request).size();
+	while (request.dataSize < LargestDataSize) {
+		request.appendUint8(RequestByte);
 	}
 
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
 	receivedMessage.appendUint16(SingleInstruction);
 
 	SECTION("The largest request") {
-		appendInstruction(receivedMessage, releaseTime, request);
+		appendInstruction(receivedMessage, ReleaseTime, request);
 		MessageParser::execute(receivedMessage);
 
 		CHECK(ServiceTests::hasNoErrors());
-		const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-		REQUIRE(scheduledActivities.size() == SingleActivity);
-		CHECK(scheduledActivities.at(0)->request == request);
+		const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+		REQUIRE(ScheduledActivities.size() == SingleActivity);
+		CHECK(ScheduledActivities.at(0)->request == request);
 	}
 
 	SECTION("One byte larger than the largest request") {
-		request.appendUint8(requestByte);
-		appendInstruction(receivedMessage, releaseTime, request);
+		request.appendUint8(RequestByte);
+		appendInstruction(receivedMessage, ReleaseTime, request);
 		MessageParser::execute(receivedMessage);
 
 		CHECK(ServiceTests::countErrors() == SingleError);
@@ -530,25 +530,25 @@ TEST_CASE("TC[11,4] Activity insertion with a request larger than an activity ca
 
 TEST_CASE("TC[11,4] Activity insertion with more instructions than its data holds", "[service][st11]") {
 	Services.reset();
-	constexpr std::chrono::seconds releaseDelay = 100s;
-	const Time::DefaultCUC releaseTime = TimeGetter::getCurrentTimeDefaultCUC() + releaseDelay;
-	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	constexpr std::chrono::seconds ReleaseDelay = 100s;
+	const Time::DefaultCUC ReleaseTime = TimeGetter::getCurrentTimeDefaultCUC() + ReleaseDelay;
+	const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
 
 	SECTION("The count is larger than the number of instructions") {
-		constexpr uint16_t numberOfInstructions = std::numeric_limits<uint16_t>::max();
-		receivedMessage.appendUint16(numberOfInstructions);
-		appendInstruction(receivedMessage, releaseTime, request);
+		constexpr uint16_t NumberOfInstructions = std::numeric_limits<uint16_t>::max();
+		receivedMessage.appendUint16(NumberOfInstructions);
+		appendInstruction(receivedMessage, ReleaseTime, Request);
 	}
 
 	SECTION("The request of the last instruction runs past the end of the data") {
-		constexpr uint16_t numberOfInstructions = 2;
-		String<CCSDSMaxMessageSize> truncatedRequest = MessageParser::compose(request);
+		constexpr uint16_t NumberOfInstructions = 2;
+		String<CCSDSMaxMessageSize> truncatedRequest = MessageParser::compose(Request);
 		truncatedRequest.pop_back();
 
-		receivedMessage.appendUint16(numberOfInstructions);
-		appendInstruction(receivedMessage, releaseTime, request);
-		receivedMessage.appendDefaultCUCTimeStamp(releaseTime);
+		receivedMessage.appendUint16(NumberOfInstructions);
+		appendInstruction(receivedMessage, ReleaseTime, Request);
+		receivedMessage.appendDefaultCUCTimeStamp(ReleaseTime);
 		receivedMessage.appendString(truncatedRequest);
 	}
 
@@ -556,9 +556,9 @@ TEST_CASE("TC[11,4] Activity insertion with more instructions than its data hold
 	CHECK(ServiceTests::countErrors() == SingleError);
 	CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
 
-	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-	REQUIRE(scheduledActivities.size() == SingleActivity);
-	CHECK(scheduledActivities.at(0)->request == request);
+	const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+	REQUIRE(ScheduledActivities.size() == SingleActivity);
+	CHECK(ScheduledActivities.at(0)->request == Request);
 }
 
 TEST_CASE("TC[11,15] Time shift all scheduled activities", "[service][st11]") {
@@ -775,13 +775,13 @@ TEST_CASE("TC[11,9] Detail report scheduled activities by ID", "[service][st11]"
 		for (uint16_t i = 0; i < iterationCount; i++) {
 			Time::DefaultCUC receivedReleaseTime(response.readDefaultCUCTimeStamp());
 
-			const Message receivedTCPacket = readRequest(response);
+			const Message ReceivedTCPacket = readRequest(response);
 			if (i == 0) {
 				REQUIRE(receivedReleaseTime == scheduledActivities.at(0)->requestReleaseTime);
-				REQUIRE(receivedTCPacket == scheduledActivities.at(0)->request);
+				REQUIRE(ReceivedTCPacket == scheduledActivities.at(0)->request);
 			} else {
 				REQUIRE(receivedReleaseTime == scheduledActivities.at(2)->requestReleaseTime);
-				REQUIRE(receivedTCPacket == scheduledActivities.at(2)->request);
+				REQUIRE(ReceivedTCPacket == scheduledActivities.at(2)->request);
 			}
 		}
 	}
@@ -839,13 +839,13 @@ TEST_CASE("TM[11,10] time-based schedule detail report", "[service][st11]") {
 		for (uint16_t i = 0; i < iterationCount; i++) {
 			Time::DefaultCUC receivedReleaseTime(response.readDefaultCUCTimeStamp());
 
-			const Message receivedTCPacket = readRequest(response);
+			const Message ReceivedTCPacket = readRequest(response);
 			if (i == 0) {
 				REQUIRE(receivedReleaseTime == scheduledActivities.at(0)->requestReleaseTime);
-				REQUIRE(receivedTCPacket == scheduledActivities.at(0)->request);
+				REQUIRE(ReceivedTCPacket == scheduledActivities.at(0)->request);
 			} else {
 				REQUIRE(receivedReleaseTime == scheduledActivities.at(2)->requestReleaseTime);
-				REQUIRE(receivedTCPacket == scheduledActivities.at(2)->request);
+				REQUIRE(ReceivedTCPacket == scheduledActivities.at(2)->request);
 			}
 		}
 	}
@@ -981,9 +981,9 @@ TEST_CASE("TC[11,16] Detail report all scheduled activities", "[service][st11]")
 	for (uint16_t i = 0; i < iterationCount; i++) {
 		Time::DefaultCUC receivedReleaseTime(response.readDefaultCUCTimeStamp());
 
-		const Message receivedTCPacket = readRequest(response);
+		const Message ReceivedTCPacket = readRequest(response);
 		REQUIRE(receivedReleaseTime == scheduledActivities.at(i)->requestReleaseTime);
-		REQUIRE(receivedTCPacket.bytesEqualWith(scheduledActivities.at(i)->request));
+		REQUIRE(ReceivedTCPacket.bytesEqualWith(scheduledActivities.at(i)->request));
 	}
 }
 

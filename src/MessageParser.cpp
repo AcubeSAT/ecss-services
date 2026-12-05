@@ -107,7 +107,7 @@ Message MessageParser::parse(const uint8_t* data, uint32_t length) {
 
 	uint16_t const packetHeaderIdentification = (data[0] << 8) | data[1];
 	uint16_t const packetSequenceControl = (data[2] << 8) | data[3];
-	uint32_t const packetDataLength = readPacketSize(data) - CCSDSPrimaryHeaderSize;
+	uint32_t const PacketDataLength = readPacketSize(data) - CCSDSPrimaryHeaderSize;
 
 	// Individual fields of the CCSDS Space Packet primary header
 	uint8_t const versionNumber = data[0] >> 5;
@@ -128,16 +128,16 @@ Message MessageParser::parse(const uint8_t* data, uint32_t length) {
 	if (not ASSERT_INTERNAL(sequenceFlags == 0x3U, ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
-	if (not ASSERT_INTERNAL(packetDataLength == (length - CCSDSPrimaryHeaderSize), ErrorHandler::UnacceptablePacket)) {
+	if (not ASSERT_INTERNAL(PacketDataLength == (length - CCSDSPrimaryHeaderSize), ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
 
 	Message message(0, 0, packetType, APID);
 	message.packetSequenceCount = packetSequenceCount;
 
-	uint16_t payloadLength = packetDataLength;
+	uint16_t payloadLength = PacketDataLength;
 	if constexpr (ECSSCRCIncluded) {
-		if (not ASSERT_INTERNAL(packetDataLength >= CRCHelper::CRCField, ErrorHandler::UnacceptablePacket)) {
+		if (not ASSERT_INTERNAL(PacketDataLength >= CRCHelper::CRCField, ErrorHandler::UnacceptablePacket)) {
 			return {};
 		}
 
@@ -168,7 +168,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 
 	// Individual fields of the TC header
 	uint8_t const pusVersion = data[0] >> 4;
-	uint8_t const acknowledgementFlags = data[0] & 0x0FU;
+	uint8_t const AcknowledgementFlags = data[0] & 0x0FU;
 	ServiceTypeNum const serviceType = data[1];
 	MessageTypeNum const messageType = data[2];
 	ApplicationProcessUserId const sourceId = (data[3] << 8) + data[4];
@@ -184,7 +184,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	message.serviceType = serviceType;
 	message.messageType = messageType;
 	message.sourceId = sourceId;
-	message.acknowledgementFlags = acknowledgementFlags;
+	message.acknowledgementFlags = AcknowledgementFlags;
 	std::copy(data + ECSSSecondaryTCHeaderSize, data + ECSSSecondaryTCHeaderSize + length, message.data.begin());
 	message.dataSize = length;
 

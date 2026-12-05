@@ -411,16 +411,16 @@ TEST_CASE("TM message initialization and consistency explicit constructor", "[Me
 
 TEST_CASE("Packet size from the primary header", "[MessageParser]") {
 	SECTION("Composed packet") {
-		const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-		const String<CCSDSMaxMessageSize> packet = MessageParser::compose(request);
+		const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		const String<CCSDSMaxMessageSize> Packet = MessageParser::compose(Request);
 
-		CHECK(MessageParser::readPacketSize(reinterpret_cast<const uint8_t*>(packet.data())) == packet.size());
+		CHECK(MessageParser::readPacketSize(reinterpret_cast<const uint8_t*>(Packet.data())) == Packet.size());
 	}
 
 	SECTION("Largest packet data length") {
-		constexpr uint32_t largestPacketDataFieldSize = std::numeric_limits<uint16_t>::max() + 1;
-		const std::vector<uint8_t> packet = createPacket(Message::TC, largestPacketDataFieldSize);
+		constexpr uint32_t LargestPacketDataFieldSize = std::numeric_limits<uint16_t>::max() + 1;
+		const std::vector<uint8_t> Packet = createPacket(Message::TC, LargestPacketDataFieldSize);
 
-		CHECK(MessageParser::readPacketSize(packet.data()) == packet.size());
+		CHECK(MessageParser::readPacketSize(Packet.data()) == Packet.size());
 	}
 }

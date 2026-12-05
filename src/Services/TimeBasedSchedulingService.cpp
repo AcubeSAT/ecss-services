@@ -55,21 +55,21 @@ void TimeBasedSchedulingService::insertActivities(Message& request) {
 	uint16_t iterationCount = request.readUint16();
 	while (iterationCount-- != 0) {
 		// todo (#229): Get the group ID first, if groups are used
-		const auto requestSize = findRequestSize(request);
-		if (not requestSize) {
+		const auto RequestSize = findRequestSize(request);
+		if (not RequestSize) {
 			break;
 		}
 		const Time::DefaultCUC currentTime(TimeGetter::getCurrentTimeDefaultCUC());
 		const Time::DefaultCUC releaseTime(request.readDefaultCUCTimeStamp());
-		const uint8_t* const requestData = request.data.data() + request.readPosition;
-		request.skipBytes(*requestSize);
+		const uint8_t* const RequestData = request.data.data() + request.readPosition;
+		request.skipBytes(*RequestSize);
 
 		if ((request.applicationId != ApplicationId) || scheduledActivities.full() ||
-		    (releaseTime < (currentTime + ECSSTimeMarginForActivation)) || (*requestSize > MaxRequestSize)) {
+		    (releaseTime < (currentTime + ECSSTimeMarginForActivation)) || (*RequestSize > MaxRequestSize)) {
 			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
 			continue;
 		}
-		ScheduledActivity newActivity{MessageParser::parse(requestData, *requestSize), {}, releaseTime};
+		ScheduledActivity newActivity{MessageParser::parse(RequestData, *RequestSize), {}, releaseTime};
 		if ((newActivity.request.packetType != Message::TC) || (newActivity.request.applicationId != ApplicationId)) {
 			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
 			continue;
@@ -86,15 +86,15 @@ void TimeBasedSchedulingService::insertActivities(Message& request) {
 }
 
 etl::optional<uint16_t> TimeBasedSchedulingService::findRequestSize(const Message& request) {
-	const uint32_t requestPosition = request.readPosition + ReleaseTimeSize;
-	if (not ErrorHandler::assertRequest((requestPosition + CCSDSPrimaryHeaderSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
+	const uint32_t RequestPosition = request.readPosition + ReleaseTimeSize;
+	if (not ErrorHandler::assertRequest((RequestPosition + CCSDSPrimaryHeaderSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
 		return {};
 	}
-	const uint32_t requestSize = MessageParser::readPacketSize(request.data.data() + requestPosition);
-	if (not ErrorHandler::assertRequest((requestPosition + requestSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
+	const uint32_t RequestSize = MessageParser::readPacketSize(request.data.data() + RequestPosition);
+	if (not ErrorHandler::assertRequest((RequestPosition + RequestSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
 		return {};
 	}
-	return static_cast<uint16_t>(requestSize);
+	return static_cast<uint16_t>(RequestSize);
 }
 
 void TimeBasedSchedulingService::timeShiftAllActivities(Message& request) {
