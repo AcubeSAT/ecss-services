@@ -158,6 +158,7 @@ namespace Filesystem {
 	/**
 	 * Lists the objects directly in a directory, with the name and the type (file or directory) of each, using platform
 	 * specific filesystem functions. The "." and ".." entries aren't objects of the directory.
+	 * If an object name is longer than ObjectPathSize, it returns UnknownError.
 	 * @param path A String representing the path of the directory on the filesystem
 	 * @param summary Receives the objects of the directory
 	 * @return Optionally, a directory summary error. If no errors occur, returns etl::nullopt
