@@ -228,7 +228,7 @@ void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetS
 		releaseOpenRetrievalPacket(packetStore, storedPacket);
 	}
 	if (packetStore.byTimeRangeRetrievalStatusEnabled and timestamp >= packetStore.retrievalStartTime) {
-		releaseMessage(storedPacket.second);
+		releaseRetrievedPacket(storedPacket.second, packetStore.virtualChannel);
 	}
 }
 
@@ -249,7 +249,7 @@ void StorageAndRetrievalService::releaseOpenRetrievalPacket(PacketStore& packetS
 	} else if (storedPacket.first == packetStore.openRetrievalStartTimeTag) {
 		packetStore.packetsReleasedAtOpenRetrievalStartTimeTag++;
 	}
-	releaseMessage(storedPacket.second);
+	releaseRetrievedPacket(storedPacket.second, packetStore.virtualChannel);
 }
 
 void StorageAndRetrievalService::endByTimeRangeRetrieval(PacketStore& packetStore) {
@@ -381,7 +381,7 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 			if (storedPacket.first > retrievalEndTime) {
 				break;
 			}
-			releaseMessage(storedPacket.second);
+			releaseRetrievedPacket(storedPacket.second, packetStore.virtualChannel);
 			timeWindowContainsPackets = true;
 		}
 

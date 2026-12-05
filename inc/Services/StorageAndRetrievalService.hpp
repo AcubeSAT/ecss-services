@@ -239,6 +239,12 @@ private:
 	void initializeStorageAndRetrievalServiceStructures();
 
 	/**
+	 * Function to be implemented by each platform. Releases a packet that a retrieval takes from a packet store, on
+	 * the virtual channel of that packet store (6.15.3.4.1b, 6.15.3.5.1c).
+	 */
+	void releaseRetrievedPacket(Message& packet, VirtualChannel virtualChannel);
+
+	/**
 	 * Returns the error that keeps a packet store from being deleted by TC[15,21], if its storage is enabled or it has
 	 * a retrieval in progress (6.15.3.8.2d).
 	 */
