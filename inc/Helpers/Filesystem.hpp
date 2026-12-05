@@ -4,6 +4,7 @@
 #include "etl/String.hpp"
 #include "etl/expected.h"
 #include "etl/result.h"
+#include "etl/vector.h"
 
 namespace Filesystem {
 	constexpr size_t FullPathSize = ECSSMaxStringSize;
@@ -22,6 +23,22 @@ namespace Filesystem {
 	struct Attributes {
 		size_t sizeInBytes;
 		bool isLocked;
+	};
+
+	/**
+	 * Maximum number of files that can be reported in a single TM[23,8] found files report.
+	 */
+	constexpr size_t MaxFoundFiles = 16;
+
+	/**
+	 * Holds the paths of files found by a TC[23,7] find-file search
+	 */
+	struct FoundFiles {
+		etl::vector<Path, MaxFoundFiles> paths;
+		/**
+		 * Set when more files matched than paths can hold
+		 */
+		bool isTruncated = false;
 	};
 
 	/**
@@ -57,6 +74,14 @@ namespace Filesystem {
 		FileDoesNotExist = 0,
 		PathLeadsToDirectory = 1,
 		FilePermissionModificationFailed = 2,
+		UnknownError = 255
+	};
+
+	/**
+	 * Possible errors returned by the filesystem during searching for files
+	 */
+	enum class FileSearchError : uint8_t {
+		DirectoryDoesNotExist = 0,
 		UnknownError = 255
 	};
 
@@ -115,6 +140,17 @@ namespace Filesystem {
 	 * @return Optionally, a file deletion error. If no errors occur, returns etl::nullopt
 	 */
 	etl::optional<FileDeletionError> deleteFile(const Path& path);
+
+	/**
+	 * Finds the files directly in a repository whose names match a search pattern, as
+	 * FilepathValidators::matchesSearchPattern() matches them, using platform specific filesystem functions. The
+	 * search doesn't extend to sub-directories, as ECSS 6.23.4.4d asks to declare.
+	 * @param repositoryPath The path of the repository to search in
+	 * @param searchPattern The search pattern that the file names match
+	 * @param foundFiles Receives the full paths of the found files
+	 * @return Optionally, a file search error. If no errors occur, returns etl::nullopt
+	 */
+	etl::optional<FileSearchError> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles);
 
 	/**
 	 * Creates a directory using platform specific filesystem functions

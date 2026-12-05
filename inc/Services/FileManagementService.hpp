@@ -41,8 +41,8 @@ public:
 		CreateAttributesReport = 4,
 		LockFile = 5,
 		UnlockFile = 6,
-		FindFile = 7,
-		FoundFileReport = 8,
+		FindFiles = 7,
+		FoundFilesReport = 8,
 		CreateDirectory = 9,
 		DeleteDirectory = 10,
 		RenameDirectory = 11,
@@ -60,6 +60,10 @@ public:
 		FileCopyStatusReport = 23,
 		DisablePeriodicReportingOfFileCopy = 24
 	};
+
+	FileManagementService() {
+		serviceType = ServiceType;
+	}
 
 	/**
      * TC[23,1] Create a file at the provided repository path, give it the provided file name and file size
@@ -101,7 +105,7 @@ public:
 	void fileAttributeReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& fileName, const Filesystem::Attributes& attributes);
 
 	/**
-	 * TM[23,5] Lock a file at the provided repository path and file name.
+	 * TC[23,5] Lock a file at the provided repository path and file name.
 	 * Checks done prior to locking a file:
 	 * - The path is valid, meaning it leads to an existing file
 	 * - The repository's path and file's name do not contain a wildcard
@@ -109,12 +113,34 @@ public:
 	void lockFile(Message& message);
 
 	/**
-	 * TM[23,6] Unlock a file at the provided repository path and file name.
+	 * TC[23,6] Unlock a file at the provided repository path and file name.
 	 * Checks done prior to unlocking a file:
 	 * - The path is valid, meaning it leads to an existing file
 	 * - The repository's path and file's name do not contain a wildcard
 	 */
 	void unlockFile(Message& message);
+
+	/**
+	 * TC[23,7] Find a file at the provided repository and directory path,
+	 * that matches the provided search pattern.
+	 * Checks done prior to finding a file:
+	 * - The repository's path does not contain a wildcard
+	 * - The repository's path leads to a directory
+	 * - The search pattern is valid
+	 * The search covers the files directly in the repository, as Filesystem::findFiles() declares.
+	 * A search that finds more files than Filesystem::MaxFoundFiles, or more than one TM[23,8] of ECSSMaxMessageSize
+	 * holds, is rejected. ECSS 5.4.11.3.2b rejects only responses longer than the largest CCSDS packet.
+	 * @param message A TC[23,7] message containing the repository path and the search pattern
+	 */
+	void findFiles(Message& message);
+
+	/**
+	 * TM[23,8] Create a report containing the full paths of all files found by TC[23,7] find a file.
+	 * @param repositoryPath The repository path of the TC[23,7] request, without leading or trailing slashes.
+	 * @param searchPattern The search pattern of the TC[23,7] request.
+	 * @param foundFiles Collection of absolute paths for every file that matched the search pattern.
+	 */
+	void foundFilesReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& searchPattern, const Filesystem::FoundFiles& foundFiles);
 
 	/**
      * TC[23,9] Create a directory on the filesystem
@@ -176,6 +202,19 @@ private:
 		fullPath.append("/");
 		fullPath.append(filePath);
 		return fullPath;
+	}
+
+	/**
+	 * Returns the trimmed filesystem path for a repository.
+	 * @param repositoryPath The repository path; leading and trailing slashes are removed in-place.
+	 * @return The trimmed repository path as a full Path string.
+	 */
+	static Path getRepositoryPath(ObjectPath& repositoryPath) {
+		trim_from_left(repositoryPath, "/");
+		trim_from_right(repositoryPath, "/");
+		Path path = ("");
+		path.append(repositoryPath);
+		return path;
 	}
 };
 

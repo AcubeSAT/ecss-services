@@ -3,6 +3,8 @@
 #include <fstream>
 #include <system_error>
 
+#include "Helpers/FilepathValidators.hpp"
+
 /**
  * Implementation of a filesystem using C++'s standard library for x86 file access.
  *
@@ -111,6 +113,34 @@ namespace Filesystem {
 			return etl::unexpected(FilePermissionModificationError::FilePermissionModificationFailed);
 		}
 
+		return {};
+	}
+
+	etl::optional<FileSearchError> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles) {
+		try {
+			if (not fs::is_directory(repositoryPath.data())) {
+				return FileSearchError::DirectoryDoesNotExist;
+			}
+
+			for (const auto& entry : fs::directory_iterator(repositoryPath.data())) {
+				if (not entry.is_regular_file()) {
+					continue;
+				}
+				const std::string fileName = entry.path().filename().string();
+				if (fileName.size() > ObjectPathSize) {
+					return FileSearchError::UnknownError;
+				}
+				if (FilepathValidators::matchesSearchPattern(ObjectPath(fileName.c_str()), searchPattern)) {
+					if (foundFiles.paths.full()) {
+						foundFiles.isTruncated = true;
+						break;
+					}
+					foundFiles.paths.emplace_back(entry.path().string().c_str());
+				}
+			}
+		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
+			return FileSearchError::UnknownError;
+		}
 		return {};
 	}
 
