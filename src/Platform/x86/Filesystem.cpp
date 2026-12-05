@@ -191,6 +191,34 @@ namespace Filesystem {
 		}
 	}
 
+	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath) {
+		if (const etl::optional<NodeType> nodeType = getNodeType(oldPath); not nodeType) {
+			return etl::unexpected(DirectoryRenameError::DirectoryDoesNotExist);
+		}
+
+		try {
+			for (const auto& entry: fs::recursive_directory_iterator(oldPath.data())) {
+				const std::string entryPath = entry.path().string();
+				if (entryPath.size() > FullPathSize) {
+					return etl::unexpected(DirectoryRenameError::UnknownError);
+				}
+				if (entry.is_regular_file() && FileLockStatus::Locked == getFileLockStatus(entryPath.c_str())) {
+					return etl::unexpected(DirectoryRenameError::DirectoryContainsLockedFile);
+				}
+			}
+		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
+			return etl::unexpected(DirectoryRenameError::UnknownError);
+		}
+
+		std::error_code ec;
+		fs::rename(oldPath.data(), newPath.data(), ec);
+		if (ec) {
+			return etl::unexpected(DirectoryRenameError::UnknownError);
+		}
+
+		return {};
+	}
+
 	uint32_t getUnallocatedMemory() {
 		// Dummy value for use during testing
 		return 42U;

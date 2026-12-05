@@ -103,6 +103,15 @@ namespace Filesystem {
 	};
 
 	/**
+	 * Possible errors returned by the filesystem during directory renaming
+	 */
+	enum class DirectoryRenameError : uint8_t {
+		DirectoryDoesNotExist = 0,
+		DirectoryContainsLockedFile = 1,
+		UnknownError = 255
+	};
+
+	/**
 	 * The current file lock status
 	 */
 	enum class FileLockStatus : uint8_t {
@@ -156,6 +165,15 @@ namespace Filesystem {
 	 * @return Optionally, a directory deletion error. If no errors occur, returns etl::nullopt
 	 */
 	etl::optional<DirectoryDeletionError> deleteDirectory(const Path& path);
+
+	/**
+	 * Renames a directory using platform specific filesystem functions.
+	 * A locked file in the directory, or in any directory below it, prevents the rename (ECSS 6.23.4.5.3 note 2).
+	 * @param oldPath A String representing the path on the filesystem
+	 * @param newPath A String representing the new path of the directory, in the same repository
+	 * @return The directory rename error, if the rename fails
+	 */
+	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath);
 
 	/**
 	 * Gets the file metadata
