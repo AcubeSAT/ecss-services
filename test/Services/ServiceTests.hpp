@@ -3,6 +3,7 @@
 
 #include <vector>
 #include <map>
+#include <optional>
 #include <string>
 #include <Message.hpp>
 #include <ServicePool.hpp>
@@ -22,6 +23,12 @@ protected:
 	 * testing code can fetch these Messages using the ServiceTests::get() method.
 	 */
 	static std::vector<Message> queuedMessages;
+
+	/**
+	 * The virtual channel of each message in queuedMessages that ST[15] retrieved from a packet store. Messages
+	 * released in real time have none.
+	 */
+	inline static std::vector<std::optional<VirtualChannel>> queuedVirtualChannels;
 
 	/**
 	 * The list of Errors that the ErrorHandler caught.
@@ -70,10 +77,20 @@ public:
 	}
 
 	/**
-	 * Add a message to the queue of messages having been sent
+	 * Add a message to the queue of messages having been sent. A message that ST[15] retrieved from a packet store
+	 * comes with the virtual channel it was released on.
 	 */
-	static void queue(const Message& message) {
+	static void queue(const Message& message, std::optional<VirtualChannel> virtualChannel = std::nullopt) {
 		queuedMessages.push_back(message);
+		queuedVirtualChannels.push_back(virtualChannel);
+	}
+
+	/**
+	 * Get the virtual channel of a queued message, which only messages retrieved from a packet store have
+	 * @param number The number of the message, starting from 0 in chronological order
+	 */
+	static std::optional<VirtualChannel> getVirtualChannel(uint64_t number) {
+		return queuedVirtualChannels.at(number);
 	}
 
 	/**
@@ -131,6 +148,7 @@ public:
 
 	static void resetErrors() {
 		queuedMessages.clear();
+		queuedVirtualChannels.clear();
 		thrownErrors.clear();
 		lastLog.clear();
 		expectingErrors = false;

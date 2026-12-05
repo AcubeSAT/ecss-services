@@ -500,6 +500,15 @@ public:
 		 * are on-going
 		 */
 		NoActiveFileCopyOperationsFound = 77,
+		/**
+		 * By-time-range retrieval time window lies entirely in the past and the packet store contains no packet
+		 * with a time stamp inside it (ECSS-E-ST-70-41C 6.15.3.5.2d)
+		 */
+		ByTimeRangeRetrievalTimeWindowInThePast = 82,
+		/**
+		 * New start time tag is in the future - during the change open retrieval starting time tag TC[15,14]
+		 */
+		NewStartTimeTagIsInTheFuture = 83,
 	};
 
 	/**

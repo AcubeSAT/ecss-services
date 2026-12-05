@@ -701,7 +701,7 @@ void FileManagementService::generateFileCopyStatusReport() {
 			report.appendUint8(operation.getProgressPercentage());
 		}
 	}
-	storeMessage(report);
+	handleMessage(report);
 }
 
 uint32_t FileManagementService::getUnallocatedMemory() {

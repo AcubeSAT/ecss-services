@@ -255,6 +255,10 @@ void FunctionManagementService::initializeFunctionMap() {
 void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures() {
 }
 
+void StorageAndRetrievalService::releaseRetrievedPacket(Message& packet, VirtualChannel virtualChannel) {
+	ServiceTests::queue(packet, virtualChannel);
+}
+
 void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {}
 
 void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures() {

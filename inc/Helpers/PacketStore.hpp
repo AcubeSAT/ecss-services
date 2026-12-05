@@ -28,6 +28,11 @@ public:
 	 */
 	Time::DefaultCUC openRetrievalStartTimeTag{0};
 	/**
+	 * How many of the packets stored at the open retrieval start time tag the open retrieval has released. Several
+	 * packets can share a time stamp.
+	 */
+	uint32_t packetsReleasedAtOpenRetrievalStartTimeTag = 0;
+	/**
 	 * The start time of a by-time-range retrieval process, i.e. retrieval of packets between two specified time-tags.
 	 */
 	Time::DefaultCUC retrievalStartTime{0};
@@ -63,7 +68,7 @@ public:
 	/**
 	 * Whether the by-time-range retrieval of packet stores is enabled for this packet-store.
 	 */
-	bool byTimeRangeRetrievalStatus = false;
+	bool byTimeRangeRetrievalStatusEnabled = false;
 	PacketStoreType packetStoreType = Circular;
 	PacketStoreOpenRetrievalStatus openRetrievalStatus = Suspended;
 

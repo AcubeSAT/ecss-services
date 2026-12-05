@@ -7,6 +7,7 @@
 #include "Service.hpp"
 #include "etl/delegate.h"
 #include "etl/flat_map.h"
+#include "etl/optional.h"
 
 /**
  * Implementation of ST[15] Storage and Retrieval Service, as defined in ECSS-E-ST-70-41C.
@@ -37,7 +38,7 @@ public:
 	/**
 	 * The type of Time::DefaultCUC that the subservice sets to each incoming telemetry packet.
 	 */
-	TimeStampType timeStamping = StorageBased;
+	TimeStampType timeStamping = PacketBased;
 
 	/**
 	 * The packet selection sub-service of the Storage and Retrieval service.
@@ -56,8 +57,43 @@ private:
 	 * Appends a telemetry packet to the packet store, respecting the packet store type: when a circular packet
 	 * store is full, the oldest packet is overwritten; when a bounded packet store is full, the packet is discarded.
 	 * A full bounded packet store reports PacketStoreFull with the first packet it discards, once until it has room again.
+	 *
+	 * If the open retrieval of the packet store is in progress, the newly stored packet is also released to the
+	 * ground station, as per requirement 6.15.3.4.1b of the standard. The same holds for a packet stored inside the
+	 * time window of an enabled by-time-range retrieval (requirement 6.15.3.5.1c).
 	 */
-	static void pushTelemetryToPacketStore(PacketStore& packetStore, const Message& message, Time::DefaultCUC timestamp);
+	void pushTelemetryToPacketStore(PacketStore& packetStore, const Message& message, Time::DefaultCUC timestamp);
+
+	/**
+	 * Removes the oldest packet of a packet store, and counts it out of the packets released at the open retrieval
+	 * start time tag if it was one of them.
+	 */
+	static void removeOldestPacket(PacketStore& packetStore);
+
+	/**
+	 * Releases a packet of the open retrieval of a packet store and moves the open retrieval start time tag to the
+	 * time stamp of that packet. Consecutive suspend and resume operations then neither skip nor repeat any packet
+	 * (requirement 6.15.3.4.1c).
+	 */
+	void releaseOpenRetrievalPacket(PacketStore& packetStore, std::pair<Time::DefaultCUC, Message>& storedPacket);
+
+	/**
+	 * Resumes the open retrieval of a single packet store as per 6.15.3.4.3 of the standard: sets the open
+	 * retrieval status to "in progress" and releases every packet stored from the open retrieval start time tag
+	 * onwards that the open retrieval has not released.
+	 */
+	void resumeOpenRetrieval(PacketStore& packetStore);
+
+	/**
+	 * Sets the by-time-range retrieval status of a packet store to "disabled" and clears its retrieval time window.
+	 */
+	static void endByTimeRangeRetrieval(PacketStore& packetStore);
+
+	/**
+	 * Ends the by-time-range retrieval of a packet store if the given time is later than its end retrieval time, as
+	 * per requirement 6.15.3.5.1c(3). It runs before each request.
+	 */
+	static void endExpiredByTimeRangeRetrieval(PacketStore& packetStore, const Time::DefaultCUC& currentTime);
 
 	/**
 	 * Helper function that reads the packet store ID string from a TM[15] message
@@ -203,17 +239,29 @@ private:
 	void initializeStorageAndRetrievalServiceStructures();
 
 	/**
-	 * Deletes a packet store for TC[15,21]. Reports an error and keeps the packet store if its storage is enabled or it
-	 * has a retrieval in progress.
+	 * Function to be implemented by each platform. Releases a packet that a retrieval takes from a packet store, on
+	 * the virtual channel of that packet store (6.15.3.4.1b, 6.15.3.5.1c).
+	 */
+	void releaseRetrievedPacket(Message& packet, VirtualChannel virtualChannel);
+
+	/**
+	 * Returns the error that keeps a packet store from being deleted by TC[15,21], if its storage is enabled or it has
+	 * a retrieval in progress (6.15.3.8.2d).
+	 */
+	static etl::optional<ErrorHandler::ExecutionStartErrorType> findDeletionError(const PacketStore& packetStore);
+
+	/**
+	 * Deletes a packet store and its packet selection configuration.
 	 *
 	 * @return The entry after \p packetStoreEntry.
 	 */
-	PacketStoreMap::iterator deletePacketStore(const Message& request, const PacketStoreMap::iterator& packetStoreEntry);
+	PacketStoreMap::iterator deletePacketStore(const PacketStoreMap::iterator& packetStoreEntry);
 
 	/**
-	 * Calls deletePacketStore for every packet store, for a TC[15,21] without packet store IDs.
+	 * Deletes every packet store that findDeletionError allows, for a TC[15,21] without packet store IDs. The other
+	 * packet stores stay, without a failure report (6.15.3.8.2h).
 	 */
-	void deleteAllPacketStores(const Message& request);
+	void deleteAllPacketStores();
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 15;
@@ -391,6 +439,8 @@ public:
 	/**
 	 * It is responsible to call the suitable function that executes a telecommand packet. The source of that packet
 	 * is the ground station.
+	 *
+	 * Every by-time-range retrieval whose end retrieval time has passed ends before the request is executed.
 	 *
 	 * @note This function is called from the main execute() that is defined in the file MessageParser.hpp
 	 * @param request Contains the necessary parameters to call the suitable subservice

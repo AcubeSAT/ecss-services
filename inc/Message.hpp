@@ -48,7 +48,7 @@ public:
 
 		if (applicationId != message.applicationId || sourceId != message.sourceId || destinationId != message.destinationId
 			|| messageTypeCounter != message.messageTypeCounter || packetSequenceCount != message.packetSequenceCount
-			|| timeReferenceStatus != message.timeReferenceStatus) {
+			|| timeReferenceStatus != message.timeReferenceStatus || timeTag != message.timeTag) {
 			return false;
 		}
 
@@ -130,6 +130,12 @@ public:
 
 	//> 7.4.1, as defined in CCSDS 133.0-B-1
 	uint16_t packetSequenceCount = 0;
+
+	/**
+	 * The time tag of a TM, which its packet carries in the time field of the secondary header (5.4.2.1f, 7.4.3.1k).
+	 * finalize() sets it to the on-board time, after the values of the report are collected (5.4.2.1g).
+	 */
+	Time::DefaultCUC timeTag{};
 
 	// TODO (#205): Find out if we need more than 16 bits for this
 	uint16_t dataSize = 0;
