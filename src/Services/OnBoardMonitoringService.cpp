@@ -388,7 +388,7 @@ void OnBoardMonitoringService::reportParameterMonitoringDefinitions(Message& mes
 			}
 		}
 	}
-	storeMessage(pmonDefinitionReport);
+	handleMessage(pmonDefinitionReport);
 }
 
 void OnBoardMonitoringService::enableParameterMonitoringFunction(const Message& message) {
@@ -436,7 +436,7 @@ void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const
 		pmonStatusReport.append<PMONDefinitionId>(pmon.first);
 		pmonStatusReport.appendBoolean(pmon.second.get().isMonitoringEnabled());
 	}
-	storeMessage(pmonStatusReport);
+	handleMessage(pmonStatusReport);
 }
 
 void OnBoardMonitoringService::checkAll() const {

@@ -37,7 +37,7 @@ public:
 	/**
 	 * The type of Time::DefaultCUC that the subservice sets to each incoming telemetry packet.
 	 */
-	TimeStampType timeStamping = PacketBased;
+	TimeStampType timeStamping = StorageBased;
 
 	/**
 	 * The packet selection sub-service of the Storage and Retrieval service.
@@ -45,8 +45,7 @@ public:
 	PacketSelectionSubservice packetSelection{*this};
 
 private:
-	typedef String<ECSSPacketStoreIdSize> packetStoreId;
-	using PacketStoreMap = etl::flat_map<packetStoreId, PacketStore, ECSSMaxPacketStores>;
+	using PacketStoreMap = etl::flat_map<PacketStoreId, PacketStore, ECSSMaxPacketStores>;
 
 	/**
 	 * All packet stores, held by the Storage and Retrieval Service. Each packet store has its ID as key.
@@ -54,9 +53,16 @@ private:
 	PacketStoreMap packetStores;
 
 	/**
+	 * Appends a telemetry packet to the packet store, respecting the packet store type: when a circular packet
+	 * store is full, the oldest packet is overwritten; when a bounded packet store is full, the packet is discarded.
+	 * A full bounded packet store reports PacketStoreFull with the first packet it discards, once until it has room again.
+	 */
+	static void pushTelemetryToPacketStore(PacketStore& packetStore, const Message& message, Time::DefaultCUC timestamp);
+
+	/**
 	 * Helper function that reads the packet store ID string from a TM[15] message
 	 */
-	static inline String<ECSSPacketStoreIdSize> readPacketStoreId(Message& message);
+	static inline PacketStoreId readPacketStoreId(Message& message);
 
 	/**
 	 * Helper function that, given a time-limit, deletes every packet stored in the specified packet-store, up to the
@@ -65,7 +71,7 @@ private:
 	 * @param packetStoreId required to access the correct packet store.
 	 * @param timeLimit the limit until which, packets are deleted.
 	 */
-	void deleteContentUntil(const String<ECSSPacketStoreIdSize>& packetStoreId, const Time::DefaultCUC& timeLimit);
+	void deleteContentUntil(const PacketStoreId& packetStoreId, const Time::DefaultCUC& timeLimit);
 
 	/**
 	 * Copies all TM packets from source packet store to the target packet-store, that fall between the two specified
@@ -99,8 +105,8 @@ private:
 	 * @param request used to raise errors.
 	 * @return true if an error has occurred.
 	 */
-	bool checkPacketStores(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-	                       const String<ECSSPacketStoreIdSize>& toPacketStoreId, const Message& request);
+	bool checkPacketStores(const PacketStoreId& fromPacketStoreId,
+	                       const PacketStoreId& toPacketStoreId, const Message& request);
 
 	/**
 	 * Checks whether the time window makes logical sense (end time should be after the start time)
@@ -116,7 +122,7 @@ private:
 	 * checking.
 	 * @param request used to raise errors.
 	 */
-	bool checkDestinationPacketStore(const String<ECSSPacketStoreIdSize>& toPacketStoreId, const Message& request);
+	bool checkDestinationPacketStore(const PacketStoreId& toPacketStoreId, const Message& request);
 
 	/**
 	 * Checks if there are no stored Time::DefaultCUC that fall between the two specified time-tags.
@@ -128,7 +134,7 @@ private:
 	 * This function assumes that `startTime` and `endTime` are valid at this point, so any necessary error checking
 	 * regarding these variables, should have already occurred.
 	 */
-	bool noTimestampInTimeWindow(const String<ECSSPacketStoreIdSize>& fromPacketStoreId, const Time::DefaultCUC& startTime,
+	bool noTimestampInTimeWindow(const PacketStoreId& fromPacketStoreId, const Time::DefaultCUC& startTime,
 	                             const Time::DefaultCUC& endTime, const Message& request);
 
 	/**
@@ -139,7 +145,7 @@ private:
 	 * @param request used to raise errors.
 	 * @param fromPacketStoreId the source packet store, whose content is to be copied.
 	 */
-	bool noTimestampInTimeWindow(const String<ECSSPacketStoreIdSize>& fromPacketStoreId, const Time::DefaultCUC& timeTag,
+	bool noTimestampInTimeWindow(const PacketStoreId& fromPacketStoreId, const Time::DefaultCUC& timeTag,
 	                             const Message& request, bool isAfterTimeTag);
 
 	/**
@@ -150,8 +156,8 @@ private:
 	 * @param request used to raise errors.
 	 * @return true if an error has occurred.
 	 */
-	bool failedFromTagToTag(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-	                        const String<ECSSPacketStoreIdSize>& toPacketStoreId, const Time::DefaultCUC& startTime,
+	bool failedFromTagToTag(const PacketStoreId& fromPacketStoreId,
+	                        const PacketStoreId& toPacketStoreId, const Time::DefaultCUC& startTime,
 	                        const Time::DefaultCUC& endTime, const Message& request);
 
 	/**
@@ -162,8 +168,8 @@ private:
 	 * @param request used to raise errors.
 	 * @return true if an error has occurred.
 	 */
-	bool failedAfterTimeTag(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-	                        const String<ECSSPacketStoreIdSize>& toPacketStoreId, const Time::DefaultCUC& startTime,
+	bool failedAfterTimeTag(const PacketStoreId& fromPacketStoreId,
+	                        const PacketStoreId& toPacketStoreId, const Time::DefaultCUC& startTime,
 	                        const Message& request);
 
 	/**
@@ -174,8 +180,8 @@ private:
 	 * @param request used to raise errors.
 	 * @return true if an error has occurred.
 	 */
-	bool failedBeforeTimeTag(const String<ECSSPacketStoreIdSize>& fromPacketStoreId,
-	                         const String<ECSSPacketStoreIdSize>& toPacketStoreId, const Time::DefaultCUC& endTime,
+	bool failedBeforeTimeTag(const PacketStoreId& fromPacketStoreId,
+	                         const PacketStoreId& toPacketStoreId, const Time::DefaultCUC& endTime,
 	                         const Message& request);
 
 	/**
@@ -184,12 +190,17 @@ private:
 	 * @param request used to raise errors.
 	 * @return true if an error has occurred.
 	 */
-	bool failedStartOfByTimeRangeRetrieval(const String<ECSSPacketStoreIdSize>& packetStoreId, Message& request);
+	bool failedStartOfByTimeRangeRetrieval(const PacketStoreId& packetStoreId, Message& request);
 
 	/**
 	 * Forms the content summary of the specified packet-store and appends it to a report message.
 	 */
-	void createContentSummary(Message& report, const String<ECSSPacketStoreIdSize>& packetStoreId);
+	void createContentSummary(Message& report, const PacketStoreId& packetStoreId);
+
+	/**
+	 * Function to be implemented by each platform. Initializes the packet stores of the service.
+	 */
+	void initializeStorageAndRetrievalServiceStructures();
 
 	/**
 	 * Deletes a packet store for TC[15,21]. Reports an error and keeps the packet store if its storage is enabled or it
@@ -236,19 +247,22 @@ public:
 	};
 
 	StorageAndRetrievalService() {
+		initializeStorageAndRetrievalServiceStructures();
 		serviceType = ServiceType;
 	}
 
 	/**
 	 * Adds new packet store into packet stores.
 	 */
-	void addPacketStore(const String<ECSSPacketStoreIdSize>& packetStoreId, const PacketStore& packetStore);
+	void addPacketStore(const PacketStoreId& packetStoreId, const PacketStore& packetStore);
 
 	/**
-	 * Adds a telemetry packet with the given timestamp to the specified packet store. When the store is full, a
-	 * circular store drops its oldest packet and a bounded store discards the new one.
+	 * Stores the provided telemetry message into every packet store whose storage is enabled and whose
+	 * application process storage-control configuration (@ref PacketSelectionSubservice) contains the message's
+	 * (application process, service type, message type). Messages that no packet store is interested in are
+	 * silently ignored, as per the packet selection concept of ECSS-E-ST-70-41C 6.15.
 	 */
-	void addTelemetryToPacketStore(const String<ECSSPacketStoreIdSize>& packetStoreId, const Time::DefaultCUC& timestamp);
+	void storeTelemetry(const Message& message, Time::DefaultCUC timestamp);
 
 	/**
 	 * Deletes the content from all the packet stores.
@@ -263,12 +277,12 @@ public:
 	/**
 	 * Returns the packet store with the specified packet store ID.
 	 */
-	PacketStore& getPacketStore(const String<ECSSPacketStoreIdSize>& packetStoreId);
+	PacketStore& getPacketStore(const PacketStoreId& packetStoreId);
 
 	/**
 	 * Returns true if the specified packet store is present in packet stores.
 	 */
-	bool packetStoreExists(const String<ECSSPacketStoreIdSize>& packetStoreId);
+	bool packetStoreExists(const PacketStoreId& packetStoreId);
 
 	/**
 	 * Given a request that contains a number N, followed by N packet store IDs, this method calls function on every

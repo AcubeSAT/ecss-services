@@ -43,10 +43,7 @@ std::multimap<std::pair<ErrorHandler::ErrorSource, uint16_t>, bool> ServiceTests
 std::string ServiceTests::lastLog;
 bool ServiceTests::expectingErrors = false;
 
-void Service::storeMessage(Message& message) {
-	// Just add the message to the queue
-	ServiceTests::queue(message);
-}
+void Service::platformSpecificHandleMessage(Message&) {}
 
 template <typename ErrorType>
 void ErrorHandler::logError(const Message&, ErrorType errorType) {
@@ -251,6 +248,19 @@ void st08FunctionTest(String<ECSSFunctionMaxArgLength> a) {
 
 void FunctionManagementService::initializeFunctionMap() {
 	FunctionManagementService::include(String<ECSSFunctionNameLength>("st08FunctionTest"), &st08FunctionTest);
+}
+
+void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures() {
+}
+
+void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {}
+
+void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures() {
+	applicationProcessConfiguration.addAllReportsOfApplication(ApplicationId);
+}
+
+void Service::releaseMessage(Message& message) {
+	ServiceTests::queue(message);
 }
 
 CATCH_REGISTER_LISTENER(ServiceTestsListener)

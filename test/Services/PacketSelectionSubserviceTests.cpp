@@ -11,13 +11,13 @@
 StorageAndRetrievalService& storageAndRetrieval1 = Services.storageAndRetrieval;
 PacketSelectionSubservice& packetSelection = storageAndRetrieval1.packetSelection;
 
-String<ECSSPacketStoreIdSize> addPacketStoreToPacketSelection(uint8_t nameSuffix = '1') {
+PacketStoreId addPacketStoreToPacketSelection(uint8_t nameSuffix = '1') {
 	constexpr std::string_view NamePrefix = "ps";
 	uint8_t packetStoreData[ECSSPacketStoreIdSize] = {};
 	std::copy(NamePrefix.begin(), NamePrefix.end(), packetStoreData);
 	packetStoreData[NamePrefix.size()] = nameSuffix;
 
-	String<ECSSPacketStoreIdSize> packetStoreID(packetStoreData);
+	PacketStoreId packetStoreID(packetStoreData);
 	storageAndRetrieval1.addPacketStore(packetStoreID, PacketStore());
 	return packetStoreID;
 }
@@ -132,7 +132,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		resetPacketSelection();
 	}
 
-	SECTION("Report types of existing service types, with the max service types reached") {
+	SECTION("Report types of existing service types, when the application process has every service type") {
 		Message request(StorageAndRetrievalService::ServiceType,
 		                StorageAndRetrievalService::MessageType::AddReportTypesToAppProcessConfiguration,
 		                Message::TC, ApplicationId);
@@ -157,65 +157,66 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		resetPacketSelection();
 	}
 
-	SECTION("Max service types already reached") {
+	SECTION("Adding a service type to a full configuration") {
 		Message request(StorageAndRetrievalService::ServiceType,
 		                StorageAndRetrievalService::MessageType::AddReportTypesToAppProcessConfiguration,
 		                Message::TC, ApplicationId);
-
-		constexpr uint8_t FreeServiceTypeSlots = 1;
 
 		auto packetStoreID = addPacketStoreToPacketSelection();
 		request.appendFixedString(packetStoreID);
 		ForwardingAndPacketHelper::validReportTypes(request);
 
 		auto& configuration = packetSelection.packetStoreAppProcessConfig[packetStoreID];
-		ForwardingAndPacketHelper::addUnusedServiceTypes(configuration, ApplicationId, ECSSMaxServiceTypeDefinitions - FreeServiceTypeSlots);
-		CHECK(configuration.definitions.size() == ECSSMaxServiceTypeDefinitions - FreeServiceTypeSlots);
+		ForwardingAndPacketHelper::addUnusedServiceTypes(configuration, ApplicationId, ECSSMaxApplicationsServicesCombinations);
+		REQUIRE(configuration.definitions.full());
 
 		MessageParser::execute(request);
 
-		const auto ExpectedErrors = std::size(ForwardingAndPacketHelper::messages2);
-		CHECK(ServiceTests::count() == ExpectedErrors);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == ExpectedErrors);
-		REQUIRE(configuration.definitions.size() == ECSSMaxServiceTypeDefinitions);
+		Message allReportsRequest(StorageAndRetrievalService::ServiceType,
+		                          StorageAndRetrievalService::MessageType::AddReportTypesToAppProcessConfiguration,
+		                          Message::TC, ApplicationId);
+		allReportsRequest.appendFixedString(packetStoreID);
+		ForwardingAndPacketHelper::validAllReportsOfService(allReportsRequest);
+		MessageParser::execute(allReportsRequest);
+
+		constexpr auto ExpectedErrors = ForwardingAndPacketHelper::ReportTypesOfServices + std::size(ForwardingAndPacketHelper::services);
+		CHECK(ServiceTests::countErrors() == ExpectedErrors);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::MapFull) == ExpectedErrors);
+		for (auto serviceType: ForwardingAndPacketHelper::services) {
+			REQUIRE(not configuration.isServiceAdded(ApplicationId, serviceType));
+		}
 
 		resetPacketSelection();
 	}
 
-	SECTION("Report type of an already added service type, after the max service types are reached") {
+	SECTION("Report type of an already added service type, with a full configuration") {
 		Message request(StorageAndRetrievalService::ServiceType,
 		                StorageAndRetrievalService::MessageType::AddReportTypesToAppProcessConfiguration,
 		                Message::TC, ApplicationId);
 
-		constexpr uint8_t FreeServiceTypeSlots = 1;
 		constexpr uint8_t NumOfApplications = 1;
-		constexpr uint8_t NumOfServices = 2;
+		constexpr uint8_t NumOfServices = 1;
 		constexpr uint8_t NumOfMessages = 1;
-		const ServiceTypeNum NewServiceType = ForwardingAndPacketHelper::services[0];
 		const ServiceTypeNum ExistingServiceType = ForwardingAndPacketHelper::services[1];
 
 		auto packetStoreID = addPacketStoreToPacketSelection();
 
 		auto& configuration = packetSelection.packetStoreAppProcessConfig[packetStoreID];
 		configuration.definitions[std::make_pair(ApplicationId, ExistingServiceType)].push_back(ForwardingAndPacketHelper::messages2[0]);
-		ForwardingAndPacketHelper::addUnusedServiceTypes(configuration, ApplicationId, ECSSMaxServiceTypeDefinitions - FreeServiceTypeSlots);
-		REQUIRE(configuration.definitions.size() == ECSSMaxServiceTypeDefinitions - FreeServiceTypeSlots);
+		ForwardingAndPacketHelper::addUnusedServiceTypes(configuration, ApplicationId, ECSSMaxApplicationsServicesCombinations);
+		REQUIRE(configuration.definitions.full());
 
 		request.appendFixedString(packetStoreID);
 		request.appendUint8(NumOfApplications);
 		request.append<ApplicationProcessId>(ApplicationId);
 		request.appendUint8(NumOfServices);
-		request.append<ServiceTypeNum>(NewServiceType); // reaches the maximum
-		request.appendUint8(NumOfMessages);
-		request.append<MessageTypeNum>(ForwardingAndPacketHelper::messages1[0]);
 		request.append<ServiceTypeNum>(ExistingServiceType);
 		request.appendUint8(NumOfMessages);
 		request.append<MessageTypeNum>(ForwardingAndPacketHelper::messages2[1]);
 
 		MessageParser::execute(request);
 
-		CHECK(ServiceTests::count() == 0);
-		CHECK(configuration.isReportTypeAdded(ApplicationId, NewServiceType, ForwardingAndPacketHelper::messages1[0]));
+		CHECK(ServiceTests::hasNoErrors());
 		CHECK(configuration.isReportTypeAdded(ApplicationId, ExistingServiceType, ForwardingAndPacketHelper::messages2[1]));
 
 		resetPacketSelection();
@@ -324,33 +325,27 @@ TEST_CASE("Add report types to the packet selection subservice") {
 
 		const ApplicationProcessId ApplicationID1 = ForwardingAndPacketHelper::validInvalidApplications[0];
 		const ApplicationProcessId ApplicationID3 = ForwardingAndPacketHelper::validInvalidApplications[2];
-		constexpr uint8_t FreeServiceTypeSlots = 1;
-		constexpr uint8_t NotControlledApplications = 1;
 
 		auto packetStoreID = addPacketStoreToPacketSelection();
 		packetSelection.controlledApplications.push_back(ApplicationID3);
 		request.appendFixedString(packetStoreID);
 		ForwardingAndPacketHelper::validInvalidReportTypes(request);
 
-		auto& configuration = packetSelection.packetStoreAppProcessConfig[packetStoreID];
-		ForwardingAndPacketHelper::addUnusedServiceTypes(configuration, ApplicationID3, ECSSMaxServiceTypeDefinitions - FreeServiceTypeSlots);
-		CHECK(configuration.definitions.size() == ECSSMaxServiceTypeDefinitions - FreeServiceTypeSlots);
-
 		MessageParser::execute(request);
 
 		constexpr auto NotControlledReportTypes = ForwardingAndPacketHelper::ReportTypesOfServices;
-		const auto ReportTypesWithoutServiceTypeSlot = std::size(ForwardingAndPacketHelper::messages2);
 		const uint8_t ServicesWithOneReportType = ForwardingAndPacketHelper::countServicesWithOneReportType();
-		CHECK(ServiceTests::count() == NotControlledReportTypes + ReportTypesWithoutServiceTypeSlot + ServicesWithOneReportType);
+		CHECK(ServiceTests::count() == NotControlledReportTypes + ServicesWithOneReportType);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == NotControlledReportTypes);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == ReportTypesWithoutServiceTypeSlot);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxReportTypesReached) == ServicesWithOneReportType);
 
-		const auto ControlledApplications = std::size(ForwardingAndPacketHelper::validInvalidApplications) - NotControlledApplications;
-		auto& definitions = configuration.definitions;
-		REQUIRE(definitions.size() == ControlledApplications * ECSSMaxServiceTypeDefinitions);
+		auto& configuration = packetSelection.packetStoreAppProcessConfig[packetStoreID];
+		REQUIRE(configuration.definitions.size() == ECSSMaxServiceTypeDefinitions + std::size(ForwardingAndPacketHelper::services));
 		for (auto serviceType: ForwardingAndPacketHelper::allServices) {
-			REQUIRE(definitions.find(std::make_pair(ApplicationID1, serviceType)) != definitions.end());
+			REQUIRE(configuration.isServiceAdded(ApplicationID1, serviceType));
+		}
+		for (auto serviceType: ForwardingAndPacketHelper::services) {
+			REQUIRE(configuration.isServiceAdded(ApplicationID3, serviceType));
 		}
 
 		resetPacketSelection();
@@ -395,7 +390,6 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		constexpr auto NotControlledReportTypes = ForwardingAndPacketHelper::ReportTypesOfServices;
 		CHECK(ServiceTests::count() == NotControlledReportTypes);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::NotControlledApplication) == NotControlledReportTypes);
-		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached) == 0);
 
 		auto& configuration = packetSelection.packetStoreAppProcessConfig[packetStoreID];
 		auto& definitions = configuration.definitions;
@@ -1046,7 +1040,7 @@ TEST_CASE("Deleting a packet store deletes its application process storage-contr
 		}
 		auto keptPacketStoreID = addPacketStoreToPacketSelection(KeptPacketStoreSuffix);
 		addReportTypes(keptPacketStoreID);
-		storageAndRetrieval1.getPacketStore(keptPacketStoreID).storageStatus = true;
+		storageAndRetrieval1.getPacketStore(keptPacketStoreID).storageEnabled = true;
 		REQUIRE(configurations.size() == std::size(DeletedPacketStoreSuffixes) + KeptPacketStores);
 
 		deleteAllPacketStores();

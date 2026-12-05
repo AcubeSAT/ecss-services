@@ -54,14 +54,24 @@ PacketSender packetSender;
  */
 inline constexpr bool SendToYamcs = true;
 
-void Service::storeMessage(Message& message) {
-	// appends the remaining bits to complete a byte
-	message.finalize();
-
-	// Create a new stream to display the packet
+void Service::releaseMessage(Message& message) {
 	std::ostringstream ss;
 
-	// Just print it to the screen
+	ss << "    " << ((message.packetType == Message::TM) ? "TM" : "TC") << "["
+	   << std::hex
+	   << static_cast<int>(message.serviceType) << "," // Ignore-MISRA
+	   << static_cast<int>(message.messageType)        // Ignore-MISRA
+	   << "] released!";
+	LOG_DEBUG << ss.str();
+
+	if constexpr (SendToYamcs) {
+		packetSender.sendPacketToYamcs(message);
+	}
+}
+
+void Service::platformSpecificHandleMessage(Message& message) {
+	std::ostringstream ss;
+
 	ss << "New " << ((message.packetType == Message::TM) ? "TM" : "TC") << "["
 	   << std::hex
 	   << static_cast<int>(message.serviceType) << "," // Ignore-MISRA
@@ -70,12 +80,6 @@ void Service::storeMessage(Message& message) {
 
 	for (unsigned int i = 0; i < message.dataSize; i++) {
 		ss << static_cast<int>(message.data[i]) << " "; // Ignore-MISRA
-	}
-
-
-	// Send data to YAMCS port
-	if constexpr (SendToYamcs) {
-		packetSender.sendPacketToYamcs(message);
 	}
 	LOG_DEBUG << ss.str();
 }
