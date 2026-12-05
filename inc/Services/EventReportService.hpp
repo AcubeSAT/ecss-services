@@ -16,10 +16,48 @@
 
 class EventReportService : public Service
 {
+public:
+    enum class EventReportSeverity : uint8_t {
+        Informative = 1,
+        Low = 2,
+        Medium = 3,
+        High = 4
+    };
+
 private:
-    static constexpr uint16_t NumberOfEvents = 5;
-    etl::bitset<NumberOfEvents> enabledEvents;
+    static constexpr uint16_t NumberOfEvents = 6;
+
+    /**
+     * One bit per event definition, indexed by the raw event definition ID. IDs start at 1, so slot 0 is
+     * unused.
+     */
+    using EventStates = etl::bitset<NumberOfEvents + 1>;
+
+    /**
+     * Report generation state per event definition.
+     */
+    EventStates enabledEvents;
     static constexpr uint16_t LastElementID = std::numeric_limits<uint16_t>::max();
+
+    /**
+     * Severity of each event definition (6.5.3b of ECSS-E-ST-70-41C), at index ID - 1.
+     */
+    static constexpr etl::array<EventReportSeverity, NumberOfEvents> EventDefinitionSeverities = {
+        EventReportSeverity::Informative, // UnknownEvent
+        EventReportSeverity::Low,         // WWDGReset
+        EventReportSeverity::Medium,      // AssertionFail
+        EventReportSeverity::High,        // MCUStart
+        EventReportSeverity::Low,         // FailedStartOfExecution
+        EventReportSeverity::Low,         // ParameterOutOfLimits
+    };
+
+    /**
+     * Counts the event definitions whose report generation is disabled, leaving out the unused slot 0.
+     */
+    uint16_t countDisabledEvents() const {
+        const size_t enabledEventDefinitions = enabledEvents.count() - (enabledEvents.test(0) ? 1 : 0);
+        return static_cast<uint16_t>(NumberOfEvents - enabledEventDefinitions);
+    }
 public:
     inline static constexpr ServiceTypeNum ServiceType = 5;
 
@@ -34,7 +72,6 @@ public:
         ReportListOfDisabledEvents = 7,
         DisabledListEventReport = 8,
     };
-
 
     // Variables that count the event reports per severity level
     uint16_t lowSeverityReportCount = 0;
@@ -96,9 +133,16 @@ public:
         /**
          * When an execution of a notification/event fails to start
          */
-        FailedStartOfExecution = 5
-    };
+        FailedStartOfExecution = 5,
 
+        /**
+         * Generic event to be used by default for parameter monitoring definitions (ST[12]) whose checking
+         * status transitioned to an out-of-limits status. Each parameter monitoring definition is configured
+         * with the event definition it raises per checking status, so mission-specific event definitions can
+         * be used instead of this one.
+         */
+        ParameterOutOfLimits = 6,
+    };
 
     /**
      * TM[5,1] informative event report
@@ -181,7 +225,7 @@ public:
      * Getter for enabledEvents bitset
      * @return enabledEvents, just in case the whole bitset is needed
      */
-    etl::bitset<NumberOfEvents> getStateOfEvents()
+    EventStates getStateOfEvents()
     {
         return enabledEvents;
     }
@@ -216,6 +260,19 @@ public:
 	 * @return True if the number of events is smaller or equal to the number of events in the service, false otherwise.
 	 */
 	static inline bool isNumberOfEventsValid(uint16_t tcNumberOfEvents);
+
+    /**
+     * Raises the event with the given event definition ID.
+     *
+     * The severity of the event comes from EventDefinitionSeverities, and the corresponding
+     * event report (TM[5,1] informative, TM[5,2] low, TM[5,3] medium or TM[5,4] high severity) is
+     * generated. An event without an entry there is raised as high severity.
+     *
+     * @param eventID The ID of the event to be raised. Invalid IDs (0, or larger than the number of event
+     * definitions) are reported as an internal error and no event is raised.
+     * @param data The auxiliary data of the event report
+     */
+    void raiseEvent(EventDefinitionId eventID, const String<ECSSEventDataAuxiliaryMaxSize>& data);
 
     /**
      * It is responsible to call the suitable function that executes a telecommand packet. The source of that packet
