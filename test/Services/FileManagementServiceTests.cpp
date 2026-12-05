@@ -608,9 +608,13 @@ static void requestRepositorySummary(const char* repositoryPath) {
 	MessageParser::execute(request);
 }
 
+constexpr uint8_t FileObjectType = 0;
+constexpr uint8_t DirectoryObjectType = 1;
+
 TEST_CASE("Summary-report the content of a repository TC[23,12]", "[service][st23]") {
 	constexpr int expectedErrors = 1;
-	fs::create_directories("st23/directory");
+	const String<ECSSTCRequestStringSize> repo = "st23/directory";
+	fs::create_directories(repo.c_str());
 
 	SECTION("Repository does not exist") {
 		requestRepositorySummary("st23/test");
@@ -631,18 +635,63 @@ TEST_CASE("Summary-report the content of a repository TC[23,12]", "[service][st2
 		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
 	}
 
+	SECTION("Repository is empty") {
+		constexpr uint8_t expectedObjects = 0;
+
+		requestRepositorySummary(repo.c_str());
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == FileManagementService::MessageType::SummaryDirectoryReport);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+		CHECK(report.readUint8() == expectedObjects);
+		CHECK(report.readPosition == report.dataSize);
+	}
+
+	SECTION("Repository path has leading and trailing slashes") {
+		requestRepositorySummary("/st23/directory/");
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).readOctetString<Filesystem::ObjectPathSize>() == repo);
+	}
+
+	SECTION("Object name fills an object path") {
+		constexpr uint8_t expectedObjects = 1;
+		const std::string objectName(Filesystem::ObjectPathSize, 'f');
+		const std::string objectPath = "st23/directory/" + objectName;
+		std::ofstream(objectPath).close();
+
+		requestRepositorySummary(repo.c_str());
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+		CHECK(report.readUint8() == expectedObjects);
+		CHECK(report.readUint8() == FileObjectType);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == objectName.c_str());
+
+		ServiceTests::reset();
+		fs::rename(objectPath, objectPath + "f");
+		requestRepositorySummary(repo.c_str());
+		CHECK(ServiceTests::countErrors() == expectedErrors);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnknownExecutionCompletionError));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedCompletionOfExecution);
+	}
+
 	fs::remove_all("st23");
 }
 
 TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
 	const String<ECSSTCRequestStringSize> repo = "st23/directory";
-	const std::map<std::string, Filesystem::NodeType> expectedObjects = {
-	    {"directory2", Filesystem::NodeType::Directory},
-	    {"file1", Filesystem::NodeType::File},
-	    {"file2", Filesystem::NodeType::File}};
+	const std::map<std::string, uint8_t> expectedObjects = {
+	    {"directory2", DirectoryObjectType},
+	    {"file1", FileObjectType},
+	    {"file2", FileObjectType}};
 	fs::create_directories("st23/directory/directory2");
 	std::ofstream("st23/directory/file1").close();
 	std::ofstream("st23/directory/file2").close();
+	std::ofstream("st23/directory/directory2/file3").close();
 
 	requestRepositorySummary(repo.c_str());
 	CHECK(ServiceTests::hasNoErrors());
@@ -652,9 +701,9 @@ TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
 	CHECK(report.messageType == FileManagementService::MessageType::SummaryDirectoryReport);
 	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
 	REQUIRE(report.readUint8() == expectedObjects.size());
-	std::map<std::string, Filesystem::NodeType> reportedObjects;
+	std::map<std::string, uint8_t> reportedObjects;
 	for (size_t object = 0; object < expectedObjects.size(); object++) {
-		const auto objectType = static_cast<Filesystem::NodeType>(report.readUint8());
+		const uint8_t objectType = report.readUint8();
 		reportedObjects[report.readOctetString<Filesystem::ObjectPathSize>().c_str()] = objectType;
 	}
 	CHECK(reportedObjects == expectedObjects);
@@ -668,12 +717,20 @@ TEST_CASE("Summary-report beyond the report limits TC[23,12]", "[service][st23]"
 	const String<ECSSTCRequestStringSize> repo = "st23/directory";
 	fs::create_directories("st23/directory");
 
-	SECTION("More objects than the filesystem returns") {
-		constexpr size_t extraFiles = 1;
-		for (size_t file = 0; file < Filesystem::MaxDirectoryNotifications + extraFiles; file++) {
+	SECTION("Objects that fill the filesystem's list") {
+		for (size_t file = 0; file < Filesystem::MaxDirectoryNotifications; file++) {
 			std::ofstream("st23/directory/file" + std::to_string(file)).close();
 		}
 
+		requestRepositorySummary(repo.c_str());
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		report.readOctetString<Filesystem::ObjectPathSize>();
+		CHECK(report.readUint8() == Filesystem::MaxDirectoryNotifications);
+
+		ServiceTests::reset();
+		std::ofstream("st23/directory/file" + std::to_string(Filesystem::MaxDirectoryNotifications)).close();
 		requestRepositorySummary(repo.c_str());
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
