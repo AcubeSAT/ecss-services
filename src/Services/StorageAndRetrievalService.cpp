@@ -232,7 +232,8 @@ void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetS
 	    timestamp >= packetStore.openRetrievalStartTimeTag) {
 		releaseOpenRetrievalPacket(packetStore, storedPacket);
 	}
-	if (packetStore.byTimeRangeRetrievalStatusEnabled and timestamp >= packetStore.retrievalStartTime) {
+	if (packetStore.byTimeRangeRetrievalStatusEnabled and timestamp >= packetStore.retrievalStartTime and
+	    timestamp <= packetStore.retrievalEndTime) {
 		releaseRetrievedPacket(storedPacket.second, packetStore.virtualChannel);
 	}
 }
@@ -272,7 +273,6 @@ void StorageAndRetrievalService::endExpiredByTimeRangeRetrieval(PacketStore& pac
 
 void StorageAndRetrievalService::storeTelemetry(const Message& message, Time::DefaultCUC timestamp) {
 	for (auto& packetStore: packetStores) {
-		endExpiredByTimeRangeRetrieval(packetStore.second, timestamp);
 		if (not packetStore.second.storageEnabled) {
 			continue;
 		}

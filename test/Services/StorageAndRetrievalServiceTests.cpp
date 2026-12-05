@@ -1613,12 +1613,13 @@ TEST_CASE("Starting the by-time-range retrieval of packet stores") {
 			REQUIRE(packetStore.retrievalEndTime == WindowEnd);
 		}
 
-		// A message stored after the end retrieval time ends the by-time-range retrieval of every packet store
+		// A message stored with a time stamp after the end retrieval time isn't released, and the retrieval goes on
+		// until the on-board time passes its end
 		storageAndRetrieval.storeTelemetry(telemetry, WindowEnd + StorageDelay);
 		CHECK(ServiceTests::hasNoErrors());
 		CHECK(ServiceTests::count() == PacketsInsideWindow);
 		for (const auto& packetStoreId: RequestedPacketStoreIds) {
-			checkByTimeRangeRetrievalDisabled(packetStoreId);
+			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).byTimeRangeRetrievalStatusEnabled);
 		}
 
 		ServiceTests::reset();

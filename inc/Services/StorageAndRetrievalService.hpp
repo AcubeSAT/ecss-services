@@ -91,7 +91,7 @@ private:
 
 	/**
 	 * Ends the by-time-range retrieval of a packet store if the given time is later than its end retrieval time, as
-	 * per requirement 6.15.3.5.1c(3). It runs before a packet is stored and before a request is executed.
+	 * per requirement 6.15.3.5.1c(3). It runs before each request.
 	 */
 	static void endExpiredByTimeRangeRetrieval(PacketStore& packetStore, const Time::DefaultCUC& currentTime);
 
@@ -309,9 +309,6 @@ public:
 	 * application process storage-control configuration (@ref PacketSelectionSubservice) contains the message's
 	 * (application process, service type, message type). Messages that no packet store is interested in are
 	 * silently ignored, as per the packet selection concept of ECSS-E-ST-70-41C 6.15.
-	 *
-	 * A message stored after the end retrieval time of a packet store ends its by-time-range retrieval, whether that
-	 * packet store stores the message or not.
 	 */
 	void storeTelemetry(const Message& message, Time::DefaultCUC timestamp);
 
