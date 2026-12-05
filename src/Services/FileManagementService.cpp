@@ -243,8 +243,15 @@ void FileManagementService::findFiles(Message& message) {
 	}
 
 	Filesystem::FoundFiles foundFiles;
-	if (Filesystem::findFiles(repositoryFullPath, searchPattern, foundFiles)) {
-		ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
+	if (auto fileSearchError = Filesystem::findFiles(repositoryFullPath, searchPattern, foundFiles)) {
+		switch (fileSearchError.value()) {
+			case Filesystem::FileSearchError::DirectoryDoesNotExist:
+				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
+				break;
+			default:
+				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError);
+				break;
+		}
 		return;
 	}
 
