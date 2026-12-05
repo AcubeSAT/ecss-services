@@ -88,7 +88,7 @@ namespace AllReportTypes {
 
 	[[maybe_unused]] constexpr MessageTypeNum ST23Reports[] = {
 	    FileManagementService::MessageType::CreateAttributesReport,
-	    FileManagementService::MessageType::FoundFileReport,
+	    FileManagementService::MessageType::FoundFilesReport,
 	    FileManagementService::MessageType::SummaryDirectoryReport,
 	    FileManagementService::MessageType::FileCopyStatusReport};
 
