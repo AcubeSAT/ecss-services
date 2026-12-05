@@ -475,6 +475,10 @@ public:
 		 */
 		UnknownEventDefinition = 67,
 		/**
+		 * Search file pattern is empty or contains illegal characters
+		 */
+		InvalidSearchPattern = 68,
+		/**
 		 * The files or directories that a request reports don't fit in one report (ST[23])
 		 */
 		ObjectsDoNotFitInReport = 69,
@@ -542,6 +546,10 @@ public:
 		 * A lock/unlock file command was requested on a directory
 		 */
 		AttemptedAccessModificationOnDirectory = 11,
+		/**
+		 * A rename directory command was requested on a directory that contains a locked file
+		 */
+		AttemptedRenameOnDirectoryThatContainsLockedFile = 12,
 	};
 
 	/**

@@ -26,6 +26,22 @@ namespace Filesystem {
 	};
 
 	/**
+	 * Maximum number of files that can be reported in a single TM[23,8] found files report.
+	 */
+	constexpr size_t MaxFoundFiles = 16;
+
+	/**
+	 * Holds the paths of files found by a TC[23,7] find-file search
+	 */
+	struct FoundFiles {
+		etl::vector<Path, MaxFoundFiles> paths;
+		/**
+		 * Set when more files matched than paths can hold
+		 */
+		bool isTruncated = false;
+	};
+
+	/**
 	 * The type of a node in the file system, with the object type values of ECSS Table 8-28
 	 */
 	enum class NodeType : uint8_t {
@@ -87,6 +103,14 @@ namespace Filesystem {
 	};
 
 	/**
+	 * Possible errors returned by the filesystem during searching for files
+	 */
+	enum class FileSearchError : uint8_t {
+		DirectoryDoesNotExist = 0,
+		UnknownError = 255
+	};
+
+	/**
 	 * Possible errors returned by the filesystem during directory creation
 	 */
 	enum class DirectoryCreationError : uint8_t {
@@ -100,6 +124,15 @@ namespace Filesystem {
 	enum class DirectoryDeletionError : uint8_t {
 		DirectoryDoesNotExist = 0,
 		DirectoryIsNotEmpty = 1,
+		UnknownError = 255
+	};
+
+	/**
+	 * Possible errors returned by the filesystem during directory renaming
+	 */
+	enum class DirectoryRenameError : uint8_t {
+		DirectoryDoesNotExist = 0,
+		DirectoryContainsLockedFile = 1,
 		UnknownError = 255
 	};
 
@@ -142,6 +175,17 @@ namespace Filesystem {
 	etl::optional<FileDeletionError> deleteFile(const Path& path);
 
 	/**
+	 * Finds the files directly in a repository whose names match a search pattern, as
+	 * FilepathValidators::matchesSearchPattern() matches them, using platform specific filesystem functions. The
+	 * search doesn't extend to sub-directories, as ECSS 6.23.4.4d asks to declare.
+	 * @param repositoryPath The path of the repository to search in
+	 * @param searchPattern The search pattern that the file names match
+	 * @param foundFiles Receives the full paths of the found files
+	 * @return Optionally, a file search error. If no errors occur, returns etl::nullopt
+	 */
+	etl::optional<FileSearchError> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles);
+
+	/**
 	 * Creates a directory using platform specific filesystem functions
 	 * @param path A String representing the path on the filesystem
 	 * @return Optionally, a directory creation error. If no errors occur, returns etl::nullopt
@@ -154,6 +198,15 @@ namespace Filesystem {
 	 * @return Optionally, a directory deletion error. If no errors occur, returns etl::nullopt
 	 */
 	etl::optional<DirectoryDeletionError> deleteDirectory(const Path& path);
+
+	/**
+	 * Renames a directory using platform specific filesystem functions.
+	 * A locked file in the directory, or in any directory below it, prevents the rename (ECSS 6.23.4.5.3 note 2).
+	 * @param oldPath A String representing the path on the filesystem
+	 * @param newPath A String representing the new path of the directory, in the same repository
+	 * @return The directory rename error, if the rename fails
+	 */
+	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath);
 
 	/**
 	 * Lists the objects directly in a directory, with the name and the type (file or directory) of each, using platform
