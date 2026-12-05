@@ -62,7 +62,8 @@ public:
 	inline static constexpr bool InitialPeriodicReportingState = false;
 
 	/**
-	 * The operation identifier of a file copy operation slot that holds no operation.
+	 * The operation identifier of a file copy operation slot that holds no operation. Lookups skip free slots, and a
+	 * request can use this identifier too.
 	 */
 	inline static constexpr FileCopyOperationId InvalidOperationId = 0;
 
