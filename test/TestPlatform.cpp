@@ -255,6 +255,10 @@ void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures(
 
 void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {}
 
+void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures() {
+	applicationProcessConfiguration.addAllReportsOfApplication(ApplicationId);
+}
+
 void Service::releaseMessage(Message& message) {
 	ServiceTests::queue(message);
 }
