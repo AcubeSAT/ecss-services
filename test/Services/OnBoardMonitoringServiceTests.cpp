@@ -9,6 +9,29 @@
 
 OnBoardMonitoringService& onBoardMonitoringService = Services.onBoardMonitoringService;
 
+/**
+ * The number of consecutive checks that the tests run to establish a new checking status with the
+ * repetition number of the fixtures.
+ */
+constexpr int TestCheckCount = 6;
+
+/**
+ * The time between two consecutive checks in the delta check tests.
+ */
+constexpr auto CheckInterval = std::chrono::seconds(15);
+
+/**
+ * Mock times of consecutive checks, CheckInterval apart.
+ */
+const etl::array<UTCTimestamp, TestCheckCount> CheckMockTimes = {
+	UTCTimestamp(2024, 4, 10, 10, 15, 15),
+	UTCTimestamp(2024, 4, 10, 10, 15, 30),
+	UTCTimestamp(2024, 4, 10, 10, 15, 45),
+	UTCTimestamp(2024, 4, 10, 10, 16, 0),
+	UTCTimestamp(2024, 4, 10, 10, 16, 15),
+	UTCTimestamp(2024, 4, 10, 10, 16, 30),
+};
+
 static constexpr PMONDefinitionId ExpectedValueCheckId = 0;
 static constexpr ParameterId ExpectedValueCheckMonitoredParameterId = 8;
 static constexpr PMONDefinitionId LimitCheckId = 1;
@@ -17,7 +40,8 @@ static constexpr PMONDefinitionId DeltaCheckId = 2;
 static constexpr ParameterId DeltaCheckMonitoredParameterId = 9;
 
 struct Fixtures {
-	PMONExpectedValueCheck monitoringDefinition1 = PMONExpectedValueCheck(ExpectedValueCheckMonitoredParameterId, 5, 10, 8, 0);
+	PMONExpectedValueCheck monitoringDefinition1 =
+	    PMONExpectedValueCheck(ExpectedValueCheckMonitoredParameterId, 5, 10, 8, EventReportService::Event::ParameterOutOfLimits);
 	PMONLimitCheck monitoringDefinition2 = PMONLimitCheck(LimitCheckMonitoredParameterId, 5, 2, 1, 9, 2);
 	PMONDeltaCheck monitoringDefinition3 = PMONDeltaCheck(DeltaCheckMonitoredParameterId, 5, 5, 3, 3, 11, 4);
 	PMONDeltaCheck monitoringDefinition4 = PMONDeltaCheck(7, 5, 5, 3, 3, 11, 4);
@@ -26,7 +50,7 @@ struct Fixtures {
 	 * Constructor to modify monitoring definitions if needed
 	 */
 	Fixtures() {
-		monitoringDefinition1.monitoringEnabled = true;
+		monitoringDefinition1.setMonitoringEnabled(true);
 	}
 	/**
 	 * Singleton function to access the instance	
@@ -50,7 +74,7 @@ struct Fixtures {
 		static std::optional<Fixtures> instance;
 };
 
-	std::optional<Fixtures> Fixtures::instance{};
+std::optional<Fixtures> Fixtures::instance{};
 
 void initialiseParameterMonitoringDefinitions(OnBoardMonitoringService& service = onBoardMonitoringService) {
 	// Reset fixtures to the defaults set up by the constructor
@@ -78,12 +102,12 @@ TEST_CASE("Enable Parameter Monitoring Definitions") {
 		MessageParser::execute(request);
 		CHECK(ServiceTests::count() == 0);
 
-		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoringEnabled == true));
-		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().monitoringEnabled == true));
-		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().monitoringEnabled == true));
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().repetitionCounter == 0);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().repetitionCounter == 0);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().repetitionCounter == 0);
+		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().isMonitoringEnabled() == true));
+		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().isMonitoringEnabled() == true));
+		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().isMonitoringEnabled() == true));
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().getRepetitionCounter() == 0);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().getRepetitionCounter() == 0);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().getRepetitionCounter() == 0);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -104,10 +128,10 @@ TEST_CASE("Enable Parameter Monitoring Definitions") {
 		MessageParser::execute(request);
 		CHECK(ServiceTests::count() == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::GetNonExistingParameterMonitoringDefinition) == 1);
-		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoringEnabled == true));
-		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().monitoringEnabled == true));
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().repetitionCounter == 0);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().repetitionCounter == 0);
+		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().isMonitoringEnabled() == true));
+		CHECK((onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().isMonitoringEnabled() == true));
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().getRepetitionCounter() == 0);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().getRepetitionCounter() == 0);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -119,8 +143,8 @@ TEST_CASE("Enable Parameter Monitoring Definitions") {
 		constexpr PMONRepetitionNumber repetitionCounter = 3;
 		constexpr PMONRepetitionNumber resetRepetitionCounter = 0;
 		auto& definition = onBoardMonitoringService.getPMONDefinition(PMONId).get();
-		const PMONRepetitionNumber repetitionNumber = definition.repetitionNumber;
-		definition.repetitionCounter = repetitionCounter;
+		const PMONRepetitionNumber repetitionNumber = definition.getRepetitionNumber();
+		definition.setRepetitionCounter(repetitionCounter);
 
 		Message request(OnBoardMonitoringService::ServiceType,
 		                OnBoardMonitoringService::MessageType::EnableParameterMonitoringDefinitions, Message::TC, ApplicationId);
@@ -150,18 +174,18 @@ TEST_CASE("Disable Parameter Monitoring Definitions") {
 		request.append<PMONDefinitionId>(PMONIds[0]);
 		request.append<PMONDefinitionId>(PMONIds[1]);
 		request.append<PMONDefinitionId>(PMONIds[2]);
-		onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoringEnabled = true;
-		onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().monitoringEnabled = true;
-		onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().monitoringEnabled = true;
+		onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().setMonitoringEnabled(true);
+		onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().setMonitoringEnabled(true);
+		onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().setMonitoringEnabled(true);
 
 		MessageParser::execute(request);
 		CHECK(ServiceTests::count() == 0);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoringEnabled == false);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().monitoringEnabled == false);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().monitoringEnabled == false);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().checkingStatus == PMON::Unchecked);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().checkingStatus == PMON::Unchecked);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().checkingStatus == PMON::Unchecked);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().isMonitoringEnabled() == false);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().isMonitoringEnabled() == false);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().isMonitoringEnabled() == false);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().getCheckingStatus() == PMON::Unchecked);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().getCheckingStatus() == PMON::Unchecked);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().getCheckingStatus() == PMON::Unchecked);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -178,18 +202,18 @@ TEST_CASE("Disable Parameter Monitoring Definitions") {
 		request.append<PMONDefinitionId>(PMONIds[1]);
 		request.append<PMONDefinitionId>(PMONIds[2]);
 		request.append<PMONDefinitionId>(PMONIds[3]);
-		onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoringEnabled = true;
-		onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().monitoringEnabled = true;
-		onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().monitoringEnabled = true;
+		onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().setMonitoringEnabled(true);
+		onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().setMonitoringEnabled(true);
+		onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().setMonitoringEnabled(true);
 		MessageParser::execute(request);
 		CHECK(ServiceTests::count() == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::GetNonExistingParameterMonitoringDefinition) == 1);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoringEnabled == false);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().monitoringEnabled == false);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().monitoringEnabled == false);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().checkingStatus == PMON::Unchecked);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().checkingStatus == PMON::Unchecked);
-		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().checkingStatus == PMON::Unchecked);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().isMonitoringEnabled() == false);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().isMonitoringEnabled() == false);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().isMonitoringEnabled() == false);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().getCheckingStatus() == PMON::Unchecked);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().getCheckingStatus() == PMON::Unchecked);
+		CHECK(onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().getCheckingStatus() == PMON::Unchecked);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -475,12 +499,12 @@ TEST_CASE("Add Parameter Monitoring Definitions") {
 		REQUIRE(onBoardMonitoringService.getCount(addedExpectedValueCheckId) == 1);
 
 		auto& deltaCheck = dynamic_cast<PMONDeltaCheck&>(onBoardMonitoringService.getPMONDefinition(addedDeltaCheckId).get());
-		CHECK(deltaCheck.checkType == PMON::CheckType::Delta);
+		CHECK(deltaCheck.getCheckType() == PMON::CheckType::Delta);
 		CHECK(deltaCheck.getLowDeltaThreshold() == NewLowDeltaThreshold);
 		CHECK(deltaCheck.getHighDeltaThreshold() == NewHighDeltaThreshold);
 
 		auto& expectedValueCheck = dynamic_cast<PMONExpectedValueCheck&>(onBoardMonitoringService.getPMONDefinition(addedExpectedValueCheckId).get());
-		CHECK(expectedValueCheck.checkType == PMON::CheckType::ExpectedValue);
+		CHECK(expectedValueCheck.getCheckType() == PMON::CheckType::ExpectedValue);
 		CHECK(expectedValueCheck.getMask() == NewMask);
 		CHECK(expectedValueCheck.getExpectedValue() == NewExpectedValue);
 
@@ -753,11 +777,11 @@ TEST_CASE("Modify Parameter Monitoring Definitions") {
 		auto& baseDefinition = onBoardMonitoringService.getPMONDefinition(PMONId).get();
 		auto& modifiedDefinition = static_cast<PMONLimitCheck&>(baseDefinition);
 
-		CHECK(modifiedDefinition.repetitionNumber == repetitionNumber);
-		CHECK(modifiedDefinition.lowLimit == lowLimit);
-		CHECK(modifiedDefinition.highLimit == highLimit);
-		CHECK(modifiedDefinition.belowLowLimitEvent == belowLowLimitEvent);
-		CHECK(modifiedDefinition.aboveHighLimitEvent == aboveHighLimitEvent);
+		CHECK(modifiedDefinition.getRepetitionNumber() == repetitionNumber);
+		CHECK(modifiedDefinition.getLowLimit() == lowLimit);
+		CHECK(modifiedDefinition.getHighLimit() == highLimit);
+		CHECK(modifiedDefinition.getBelowLowLimitEvent() == belowLowLimitEvent);
+		CHECK(modifiedDefinition.getAboveHighLimitEvent() == aboveHighLimitEvent);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -870,10 +894,10 @@ TEST_CASE("Modify Parameter Monitoring Definitions") {
 
 		CHECK(ServiceTests::count() == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::DifferentParameterMonitoringDefinitionAndCheckType) == 1);
-		CHECK(definition.repetitionNumber == definitionBefore.repetitionNumber);
-		CHECK(definition.expectedValue == definitionBefore.expectedValue);
-		CHECK(definition.mask == definitionBefore.mask);
-		CHECK(definition.unexpectedValueEvent == definitionBefore.unexpectedValueEvent);
+		CHECK(definition.getRepetitionNumber() == definitionBefore.getRepetitionNumber());
+		CHECK(definition.getExpectedValue() == definitionBefore.getExpectedValue());
+		CHECK(definition.getMask() == definitionBefore.getMask());
+		CHECK(definition.getUnexpectedValueEvent() == definitionBefore.getUnexpectedValueEvent());
 
 		ServiceTests::reset();
 		Services.reset();
@@ -940,9 +964,9 @@ TEST_CASE("Modify Parameter Monitoring Definitions") {
 		auto& baseDefinition = onBoardMonitoringService.getPMONDefinition(DeltaCheckId).get();
 		auto& modifiedDefinition = dynamic_cast<PMONDeltaCheck&>(baseDefinition);
 
-		CHECK(modifiedDefinition.repetitionNumber == NewRepetitionNumber);
-		CHECK(modifiedDefinition.lowDeltaThreshold == NewLowDeltaThreshold);
-		CHECK(modifiedDefinition.highDeltaThreshold == NewHighDeltaThreshold);
+		CHECK(modifiedDefinition.getRepetitionNumber() == NewRepetitionNumber);
+		CHECK(modifiedDefinition.getLowDeltaThreshold() == NewLowDeltaThreshold);
+		CHECK(modifiedDefinition.getHighDeltaThreshold() == NewHighDeltaThreshold);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -952,10 +976,10 @@ TEST_CASE("Modify Parameter Monitoring Definitions") {
 		initialiseParameterMonitoringDefinitions();
 		auto& limitCheck = dynamic_cast<PMONLimitCheck&>(onBoardMonitoringService.getPMONDefinition(LimitCheckId).get());
 		auto& deltaCheck = dynamic_cast<PMONDeltaCheck&>(onBoardMonitoringService.getPMONDefinition(DeltaCheckId).get());
-		limitCheck.repetitionCounter = 3;
-		limitCheck.checkingStatus = PMON::WithinLimits;
-		deltaCheck.repetitionCounter = 3;
-		deltaCheck.checkingStatus = PMON::WithinThreshold;
+		limitCheck.setRepetitionCounter(3);
+		limitCheck.setCheckingStatus(PMON::WithinLimits);
+		deltaCheck.setRepetitionCounter(3);
+		deltaCheck.setCheckingStatus(PMON::WithinThreshold);
 		const PMONLimitCheck limitCheckBefore = limitCheck;
 		const PMONDeltaCheck deltaCheckBefore = deltaCheck;
 
@@ -970,12 +994,12 @@ TEST_CASE("Modify Parameter Monitoring Definitions") {
 		CHECK(ServiceTests::count() == 2);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::HighLimitIsLowerThanLowLimit) == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::HighThresholdIsLowerThanLowThreshold) == 1);
-		CHECK(limitCheck.repetitionNumber == limitCheckBefore.repetitionNumber);
-		CHECK(limitCheck.repetitionCounter == limitCheckBefore.repetitionCounter);
-		CHECK(limitCheck.checkingStatus == limitCheckBefore.checkingStatus);
-		CHECK(deltaCheck.repetitionNumber == deltaCheckBefore.repetitionNumber);
-		CHECK(deltaCheck.repetitionCounter == deltaCheckBefore.repetitionCounter);
-		CHECK(deltaCheck.checkingStatus == deltaCheckBefore.checkingStatus);
+		CHECK(limitCheck.getRepetitionNumber() == limitCheckBefore.getRepetitionNumber());
+		CHECK(limitCheck.getRepetitionCounter() == limitCheckBefore.getRepetitionCounter());
+		CHECK(limitCheck.getCheckingStatus() == limitCheckBefore.getCheckingStatus());
+		CHECK(deltaCheck.getRepetitionNumber() == deltaCheckBefore.getRepetitionNumber());
+		CHECK(deltaCheck.getRepetitionCounter() == deltaCheckBefore.getRepetitionCounter());
+		CHECK(deltaCheck.getCheckingStatus() == deltaCheckBefore.getCheckingStatus());
 
 		ServiceTests::reset();
 		Services.reset();
@@ -996,9 +1020,9 @@ TEST_CASE("Modify Parameter Monitoring Definitions") {
 
 		CHECK(ServiceTests::count() == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::PMONCheckTypeInvalid) == 1);
-		CHECK(definition.repetitionNumber == definitionBefore.repetitionNumber);
-		CHECK(definition.lowLimit == definitionBefore.lowLimit);
-		CHECK(definition.highLimit == definitionBefore.highLimit);
+		CHECK(definition.getRepetitionNumber() == definitionBefore.getRepetitionNumber());
+		CHECK(definition.getLowLimit() == definitionBefore.getLowLimit());
+		CHECK(definition.getHighLimit() == definitionBefore.getHighLimit());
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1016,7 +1040,7 @@ TEST_CASE("Modify Parameter Monitoring Definitions") {
 
 		CHECK(ServiceTests::count() == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooShort) == 1);
-		CHECK(onBoardMonitoringService.getPMONDefinition(LimitCheckId).get().repetitionNumber == NewRepetitionNumber);
+		CHECK(onBoardMonitoringService.getPMONDefinition(LimitCheckId).get().getRepetitionNumber() == NewRepetitionNumber);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1036,9 +1060,9 @@ TEST_CASE("Modify Parameter Monitoring Definitions") {
 
 		CHECK(ServiceTests::count() == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MessageTooShort) == 1);
-		CHECK(definition.repetitionNumber == definitionBefore.repetitionNumber);
-		CHECK(definition.expectedValue == definitionBefore.expectedValue);
-		CHECK(definition.mask == definitionBefore.mask);
+		CHECK(definition.getRepetitionNumber() == definitionBefore.getRepetitionNumber());
+		CHECK(definition.getExpectedValue() == definitionBefore.getExpectedValue());
+		CHECK(definition.getMask() == definitionBefore.getMask());
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1070,9 +1094,9 @@ TEST_CASE("Report Parameter Monitoring Definitions") {
 		auto& pmon0 = onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get();
 
 		CHECK(report.readEnum16() == PMONIds[0]);
-		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoredParameterId);
-		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoringEnabled);
-		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().repetitionNumber);
+		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().getMonitoredParameterId());
+		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().isMonitoringEnabled());
+		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().getRepetitionNumber());
 
 		REQUIRE(pmon0.getCheckType() == PMON::CheckType::ExpectedValue);
 		auto expectedValueCheck = static_cast<PMONExpectedValueCheck&>(pmon0);
@@ -1084,9 +1108,9 @@ TEST_CASE("Report Parameter Monitoring Definitions") {
 		auto& pmon1 = onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get();
 
 		CHECK(report.readEnum16() == PMONIds[1]);
-		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().monitoredParameterId);
-		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().monitoringEnabled);
-		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().repetitionNumber);
+		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().getMonitoredParameterId());
+		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().isMonitoringEnabled());
+		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[1]).get().getRepetitionNumber());
 
 		REQUIRE(pmon1.getCheckType() == PMON::CheckType::Limit);
 		auto limitCheck = static_cast<PMONLimitCheck&>(pmon1);
@@ -1098,9 +1122,9 @@ TEST_CASE("Report Parameter Monitoring Definitions") {
 
 		auto& pmon2 = onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get();
 		CHECK(report.readEnum16() == PMONIds[2]);
-		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().monitoredParameterId);
-		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().monitoringEnabled);
-		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().repetitionNumber);
+		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().getMonitoredParameterId());
+		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().isMonitoringEnabled());
+		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[2]).get().getRepetitionNumber());
 
 		REQUIRE(pmon2.getCheckType() == PMON::CheckType::Delta);
 		auto deltaCheck = static_cast<PMONDeltaCheck&>(pmon2);
@@ -1113,9 +1137,9 @@ TEST_CASE("Report Parameter Monitoring Definitions") {
 
 		auto& pmon3 = onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get();
 		CHECK(report.readEnum16() == PMONIds[3]);
-		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().monitoredParameterId);
-		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().monitoringEnabled);
-		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().repetitionNumber);
+		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().getMonitoredParameterId());
+		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().isMonitoringEnabled());
+		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[3]).get().getRepetitionNumber());
 
 		REQUIRE(pmon3.getCheckType() == PMON::CheckType::Delta);
 		auto deltaCheck1 = static_cast<PMONDeltaCheck&>(pmon3);
@@ -1172,9 +1196,9 @@ TEST_CASE("Report Parameter Monitoring Definitions") {
 		auto& pmon0 = definitionOpt0.get();
 
 		CHECK(report.readEnum16() == PMONIds[0]);
-		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoredParameterId);
-		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().monitoringEnabled);
-		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().repetitionNumber);
+		CHECK(report.read<ParameterId>() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().getMonitoredParameterId());
+		CHECK(report.readEnum8() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().isMonitoringEnabled());
+		CHECK(report.read<PMONRepetitionNumber>() == onBoardMonitoringService.getPMONDefinition(PMONIds[0]).get().getRepetitionNumber());
 
 		REQUIRE(pmon0.getCheckType() == PMON::CheckType::ExpectedValue);
 		auto expectedValueCheck = static_cast<PMONExpectedValueCheck&>(pmon0);
@@ -1196,12 +1220,14 @@ TEST_CASE("Limit Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		pmon.performCheck();
-		CHECK(pmon.getRepetitionCounter() == 2);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount + 1);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1215,9 +1241,11 @@ TEST_CASE("Limit Check Behavior") {
 		param.setValue(1);
 		REQUIRE(param.getValue() == 1);
 
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1231,9 +1259,11 @@ TEST_CASE("Limit Check Behavior") {
 		param.setValue(10);
 		REQUIRE(param.getValue() == 10);
 
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1245,32 +1275,44 @@ TEST_CASE("Limit Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(5);
-		pmon.performCheck();
-		CHECK(pmon.getRepetitionCounter() == 2);
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		CHECK(pmon.getRepetitionCounter() == 2 * TestCheckCount);
 
 		param.setValue(1);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(1);
-		pmon.performCheck();
-		CHECK(pmon.getRepetitionCounter() == 2);
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		CHECK(pmon.getRepetitionCounter() == 2 * TestCheckCount);
 
 		param.setValue(10);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(5);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1279,19 +1321,25 @@ TEST_CASE("Limit Check Behavior") {
 	SECTION("Continuous Monitoring Within Limits") {
 		initialiseParameterMonitoringDefinitions();
 		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
-		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
 
-		for (unsigned char i = 2; i <= 8; ++i) {
-			param.setValue(i);
+		constexpr PMONRepetitionNumber repetitionNumber = 1;
+		pmon.setRepetitionNumber(repetitionNumber);
+		const auto lowLimit = static_cast<uint32_t>(pmon.getLowLimit());
+		const auto highLimit = static_cast<uint32_t>(pmon.getHighLimit());
+
+		for (auto value = lowLimit; value <= highLimit; ++value) {
+			param->setValue(value);
 			pmon.performCheck();
 			CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
 		}
 
-		param.setValue(1);
+		param->setValue(lowLimit - 1);
 		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
 
-		param.setValue(10);
+		param->setValue(highLimit + 1);
 		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
 
@@ -1300,15 +1348,16 @@ TEST_CASE("Limit Check Behavior") {
 	}
 
 	SECTION("NaN value or limit") {
+		constexpr PMONRepetitionNumber establishOnEveryCheck = 1;
 		Parameter<float> param(std::numeric_limits<float>::quiet_NaN());
-		PMONLimitCheck pmon(6, 5, 2, 1, 9, 2);
+		PMONLimitCheck pmon(6, establishOnEveryCheck, 2, 1, 9, 2);
 		pmon.monitoredParameter = etl::reference_wrapper<ParameterBase>(param);
 
 		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::Invalid);
 
 		param.setValue(5);
-		pmon.highLimit = std::numeric_limits<PMONLimit>::quiet_NaN();
+		pmon.setHighLimit(std::numeric_limits<PMONLimit>::quiet_NaN());
 		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::Invalid);
 		CHECK(pmon.getRepetitionCounter() == 2);
@@ -1325,14 +1374,16 @@ TEST_CASE("Expected Value Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
-		pmon.mask = 0xFF;
+		pmon.setMask(0xFF);
 
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		pmon.performCheck();
-		CHECK(pmon.getRepetitionCounter() == 2);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount + 1);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1344,14 +1395,16 @@ TEST_CASE("Expected Value Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
-		pmon.mask = 0xFF;
+		pmon.setMask(0xFF);
 
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		pmon.performCheck();
-		CHECK(pmon.getRepetitionCounter() == 2);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount + 1);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1363,16 +1416,20 @@ TEST_CASE("Expected Value Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(5);
-		pmon.mask = 0xFF;
+		pmon.setMask(0xFF);
 
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(10);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 		ServiceTests::reset();
 		Services.reset();
 	}
@@ -1383,21 +1440,27 @@ TEST_CASE("Expected Value Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
-		pmon.mask = 0xFF;
+		pmon.setMask(0xFF);
 
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(5);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(10);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1409,16 +1472,20 @@ TEST_CASE("Expected Value Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(0);
-		pmon.mask = 0xFF;
+		pmon.setMask(0xFF);
 
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(255);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 2);
+		CHECK(pmon.getRepetitionCounter() == 2 * TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1430,16 +1497,20 @@ TEST_CASE("Expected Value Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(10);
-		pmon.mask = 0x00;
+		pmon.setMask(0x00);
 
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(5);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 2);
+		CHECK(pmon.getRepetitionCounter() == 2 * TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1451,17 +1522,21 @@ TEST_CASE("Expected Value Check Behavior") {
 		auto& param = dynamic_cast<Parameter<uint16_t>&>(pmon.monitoredParameter.get());
 
 		param.setValue(0xFF);
-		pmon.mask = 0b1111'0000;
-		pmon.expectedValue = 0b1111'0000;
+		pmon.setMask(0b1111'0000);
+		pmon.setExpectedValue(0b1111'0000);
 
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::ExpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		param.setValue(0b0000'1111);
-		pmon.performCheck();
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1477,21 +1552,32 @@ TEST_CASE("Delta Check Perform Check") {
 		param.setValue(10);
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
 		pmon.performCheck();
+
 		CHECK(pmon.getCheckingStatus() == PMON::Invalid);
 		CHECK(pmon.getRepetitionCounter() == 1);
 
-
-		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 15));
-		param.setValue(180);
-		pmon.performCheck();
+		uint16_t prevValue = 0;
+		for (const auto& mockTime: CheckMockTimes) {
+			ServiceTests::setMockTime(mockTime);
+			prevValue += 180;
+			param.setValue(prevValue);
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::AboveHighThreshold);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 30));
 		param.setValue(5);
-		pmon.performCheck();
+		UTCTimestamp mockTime = CheckMockTimes.back();
+		for (int i = 0; i < TestCheckCount; i++) {
+			mockTime += CheckInterval;
+			ServiceTests::setMockTime(mockTime);
+			prevValue -= 180;
+			param.setValue(prevValue);
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowThreshold);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -1505,25 +1591,25 @@ TEST_CASE("Delta Check Perform Check") {
 		param.setValue(10);
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
 		pmon.performCheck();
-		CHECK(pmon.getCheckingStatus() == PMON::Invalid);
+		CHECK(pmon.getNextCheckingStatus() == PMON::Invalid);
 		CHECK(pmon.getRepetitionCounter() == 1);
 
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 15));
-		param.setValue(20);
+		param.setValue(23);
 		pmon.performCheck();
-		CHECK(pmon.getCheckingStatus() == PMON::BelowLowThreshold);
+		CHECK(pmon.getNextCheckingStatus() == PMON::BelowLowThreshold);
 		CHECK(pmon.getRepetitionCounter() == 1);
 
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 30));
 		param.setValue(50);
 		pmon.performCheck();
-		CHECK(pmon.getCheckingStatus() == PMON::BelowLowThreshold);
+		CHECK(pmon.getNextCheckingStatus() == PMON::BelowLowThreshold);
 		CHECK(pmon.getRepetitionCounter() == 2);
 
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 45));
 		param.setValue(100);
 		pmon.performCheck();
-		CHECK(pmon.getCheckingStatus() == PMON::WithinThreshold);
+		CHECK(pmon.getNextCheckingStatus() == PMON::WithinThreshold);
 		CHECK(pmon.getRepetitionCounter() == 1);
 
 		ServiceTests::reset();
@@ -1541,16 +1627,23 @@ TEST_CASE("Delta Check Perform Check") {
 		CHECK(pmon.getCheckingStatus() == PMON::Invalid);
 		CHECK(pmon.getRepetitionCounter() == 1);
 
-		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 15));
 		param.setValue(20);
-		pmon.performCheck();
+		for (const auto& mockTime: CheckMockTimes) {
+			ServiceTests::setMockTime(mockTime);
+			pmon.performCheck();
+		}
 		CHECK(pmon.getCheckingStatus() == PMON::BelowLowThreshold);
-		CHECK(pmon.getRepetitionCounter() == 1);
+		CHECK(pmon.getRepetitionCounter() == TestCheckCount);
 
-		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 30));
-		param.setValue(100);
+		
+		UTCTimestamp withinThresholdTime = CheckMockTimes.back();
+		withinThresholdTime += CheckInterval;
+		ServiceTests::setMockTime(withinThresholdTime);
+			
+		param.setValue(140);
 		pmon.performCheck();
-		CHECK(pmon.getCheckingStatus() == PMON::WithinThreshold);
+		
+		CHECK(pmon.getNextCheckingStatus() == PMON::WithinThreshold);
 		CHECK(pmon.getRepetitionCounter() == 1);
 
 		ServiceTests::reset();
@@ -1558,8 +1651,9 @@ TEST_CASE("Delta Check Perform Check") {
 	}
 
 	SECTION("NaN value, delta or threshold") {
+		constexpr PMONRepetitionNumber establishOnEveryCheck = 1;
 		Parameter<float> param(10);
-		PMONDeltaCheck pmon(9, 5, 5, 3, 3, 11, 4);
+		PMONDeltaCheck pmon(9, establishOnEveryCheck, 5, 3, 3, 11, 4);
 		pmon.monitoredParameter = etl::reference_wrapper<ParameterBase>(param);
 
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
@@ -1594,7 +1688,7 @@ TEST_CASE("Delta Check Perform Check") {
 
 		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 16, 0));
 		param.setValue(280);
-		pmon.highDeltaThreshold = std::numeric_limits<DeltaThreshold>::quiet_NaN();
+		pmon.setHighDeltaThreshold(std::numeric_limits<DeltaThreshold>::quiet_NaN());
 		pmon.performCheck();
 		CHECK(pmon.getCheckingStatus() == PMON::Invalid);
 		CHECK(pmon.getRepetitionCounter() == 4);
@@ -1638,16 +1732,18 @@ TEST_CASE("Check All Behavior") {
         auto& param3 = dynamic_cast<Parameter<uint32_t>&>(pmon3.monitoredParameter.get());
 
         param1.setValue(10);
-        pmonExpected.mask = 0xFF;
+		pmonExpected.setMask(0xFF);
         param2.setValue(5);
-    	pmonLimit.monitoringEnabled = true;
+    	pmonLimit.setMonitoringEnabled(true);
         param3.setValue(100);
 
     	CHECK(pmonExpected.getCheckingStatus() == PMON::Unchecked);
     	CHECK(pmonLimit.getCheckingStatus() == PMON::Unchecked);
     	CHECK(pmonDelta.getCheckingStatus() == PMON::Unchecked);
 
-    	onBoardMonitoringService.checkAll();
+    	for (int i = 0; i < TestCheckCount; i++) {
+    		onBoardMonitoringService.checkAll();
+    	}
 
     	CHECK(pmonExpected.getCheckingStatus() == PMON::ExpectedValue);
     	CHECK(pmonLimit.getCheckingStatus() == PMON::WithinLimits);
@@ -1668,20 +1764,22 @@ TEST_CASE("Check All Behavior") {
     	auto& param2 = dynamic_cast<Parameter<uint32_t>&>(pmon2.monitoredParameter.get());
 
     	param1.setValue(10);
-    	pmonExpected.mask = 0xFF;
+		pmonExpected.setMask(0xFF);
     	param2.setValue(5);
-    	pmonExpected.monitoringEnabled = false;
-    	pmonLimit.monitoringEnabled = false;
+    	pmonExpected.setMonitoringEnabled(false);
+    	pmonLimit.setMonitoringEnabled(false);
 
     	onBoardMonitoringService.checkAll();
 
     	CHECK(pmonExpected.getCheckingStatus() == PMON::Unchecked);
     	CHECK(pmonLimit.getCheckingStatus() == PMON::Unchecked);
 
-    	pmonExpected.monitoringEnabled = true;
-    	pmonLimit.monitoringEnabled = true;
+    	pmonExpected.setMonitoringEnabled(true);
+    	pmonLimit.setMonitoringEnabled(true);
 
-    	onBoardMonitoringService.checkAll();
+    	for (int i = 0; i < TestCheckCount; i++) {
+    		onBoardMonitoringService.checkAll();
+    	}
 
     	CHECK(pmonExpected.getCheckingStatus() == PMON::ExpectedValue);
     	CHECK(pmonLimit.getCheckingStatus() == PMON::WithinLimits);
@@ -1698,17 +1796,22 @@ TEST_CASE("Check All Behavior") {
     	auto& param1 = dynamic_cast<Parameter<uint16_t>&>(pmon1.monitoredParameter.get());
 
     	param1.setValue(10);
-    	pmonExpected.mask = 0xFF;
+    	pmonExpected.setMask(0xFF);
 
-    	onBoardMonitoringService.checkAll();
-    	CHECK(pmonExpected.getCheckingStatus() == PMON::ExpectedValue);
+    	for (int i = 0; i < TestCheckCount; i++) {
+    		onBoardMonitoringService.checkAll();
+    	}    	CHECK(pmonExpected.getCheckingStatus() == PMON::ExpectedValue);
 
     	param1.setValue(5);
-    	onBoardMonitoringService.checkAll();
+    	for (int i = 0; i < TestCheckCount; i++) {
+    		onBoardMonitoringService.checkAll();
+    	}
     	CHECK(pmonExpected.getCheckingStatus() == PMON::UnexpectedValue);
 
     	param1.setValue(10);
-    	onBoardMonitoringService.checkAll();
+    	for (int i = 0; i < TestCheckCount; i++) {
+    		onBoardMonitoringService.checkAll();
+    	}
     	CHECK(pmonExpected.getCheckingStatus() == PMON::ExpectedValue);
 
     	ServiceTests::reset();
@@ -1798,7 +1901,8 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		auto& pmon = onBoardMonitoringService.getPMONDefinition(1).get();
 		auto& pmonLimit = dynamic_cast<PMONLimitCheck&>(pmon);
 		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
-		pmonLimit.monitoringEnabled = true;
+		pmonLimit.setMonitoringEnabled(true);
+		pmonLimit.setRepetitionNumber(1); // Establish a new checking status on every check
 		param.setValue(15); // Above the high limit of 9
 
 		// While the parameter monitoring function is disabled, no check is performed
@@ -1829,12 +1933,12 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		initialiseParameterMonitoringDefinitions();
 		auto& enabledPMON = onBoardMonitoringService.getPMONDefinition(enabledPMONId).get();
 		auto& disabledPMON = onBoardMonitoringService.getPMONDefinition(disabledPMONId).get();
-		enabledPMON.monitoringEnabled = true;
-		enabledPMON.checkingStatus = PMON::AboveHighLimit;
-		enabledPMON.repetitionCounter = repetitionCounter;
+		enabledPMON.setMonitoringEnabled(true);
+		enabledPMON.setCheckingStatus(PMON::AboveHighLimit);
+		enabledPMON.setRepetitionCounter(repetitionCounter);
 		REQUIRE_FALSE(disabledPMON.isMonitoringEnabled());
-		disabledPMON.checkingStatus = PMON::AboveHighThreshold;
-		disabledPMON.repetitionCounter = repetitionCounter;
+		disabledPMON.setCheckingStatus(PMON::AboveHighThreshold);
+		disabledPMON.setRepetitionCounter(repetitionCounter);
 
 		enableParameterMonitoringFunction();
 
@@ -1852,7 +1956,7 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 TEST_CASE("Report Status of each Parameter Monitoring Definition", "[service][st12]") {
 	SECTION("Valid request produces a TM[12,14] status report") {
 		initialiseParameterMonitoringDefinitions();
-		onBoardMonitoringService.getPMONDefinition(1).get().monitoringEnabled = true;
+		onBoardMonitoringService.getPMONDefinition(1).get().setMonitoringEnabled(true);
 
 		Message request(OnBoardMonitoringService::ServiceType,
 		                OnBoardMonitoringService::ReportStatusOfParameterMonitoringDefinition, Message::TC, 0);
@@ -1885,9 +1989,285 @@ TEST_CASE("Report Out Of Limits", "[service][st12]") {
 		                Message::TC, 0);
 		MessageParser::execute(request);
 
-		// The TM[12,11] out-of-limits report requires the check transition list, which is not implemented yet
+		// The TM[12,11] out-of-limits report generation is tracked in issue #334
 		CHECK(ServiceTests::count() == 0);
 		CHECK(ServiceTests::hasNoErrors());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+TEST_CASE("Event Raising", "[service][st12][st05]") {
+	SECTION("Establishing an unexpected value raises the configured event") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
+		auto* param = dynamic_cast<Parameter<uint16_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
+
+		pmon.setMonitoringEnabled(true);
+		pmon.setMask(0xFF);
+		param->setValue(5); // Differs from the expected value of 10
+
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		CHECK(pmon.getCheckingStatus() == PMON::UnexpectedValue);
+
+		// Establishing UnexpectedValue raises the configured event, with low severity
+		CHECK(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.serviceType == EventReportService::ServiceType);
+		CHECK(report.messageType == EventReportService::MessageType::LowSeverityAnomalyReport);
+		CHECK(report.read<EventDefinitionId>() == pmon.getUnexpectedValueEvent());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Establishing an in-limits status does not raise an event") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
+
+		pmon.setMonitoringEnabled(true);
+		param->setValue(5); // Within the limits [2, 9]
+
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		CHECK(pmon.getCheckingStatus() == PMON::WithinLimits);
+
+		CHECK(ServiceTests::count() == 0);
+		CHECK(ServiceTests::hasNoErrors());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Limit check raises the event configured for each limit") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
+
+		pmon.setMonitoringEnabled(true);
+		param->setValue(1); // Below the low limit of 2
+
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		CHECK(pmon.getCheckingStatus() == PMON::BelowLowLimit);
+
+		// The below-low-limit event of the fixture is informative
+		REQUIRE(ServiceTests::count() == 1);
+		Message belowLowLimitReport = ServiceTests::get(0);
+		CHECK(belowLowLimitReport.messageType == EventReportService::MessageType::InformativeEventReport);
+		CHECK(belowLowLimitReport.read<EventDefinitionId>() == pmon.getBelowLowLimitEvent());
+
+		param->setValue(15); // Above the high limit of 9
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
+
+		// The above-high-limit event of the fixture has low severity
+		REQUIRE(ServiceTests::count() == 2);
+		Message aboveHighLimitReport = ServiceTests::get(1);
+		CHECK(aboveHighLimitReport.messageType == EventReportService::MessageType::LowSeverityAnomalyReport);
+		CHECK(aboveHighLimitReport.read<EventDefinitionId>() == pmon.getAboveHighLimitEvent());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Delta check raises the configured event with the transition as auxiliary data") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
+
+		pmon.setMonitoringEnabled(true);
+		param->setValue(10);
+		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
+		pmon.performCheck(); // No previous value, so the Invalid status is established
+
+		// A delta of +180 per 15 seconds exceeds the high delta threshold of 11 per second
+		uint32_t value = 10;
+		for (const auto& mockTime: CheckMockTimes) {
+			ServiceTests::setMockTime(mockTime);
+			value += 180;
+			param->setValue(value);
+			pmon.performCheck();
+		}
+		CHECK(pmon.getCheckingStatus() == PMON::AboveHighThreshold);
+
+		// The above-high-threshold event of the fixture has high severity
+		REQUIRE(ServiceTests::count() == 1);
+		Message report = ServiceTests::get(0);
+		CHECK(report.serviceType == EventReportService::ServiceType);
+		CHECK(report.messageType == EventReportService::MessageType::HighSeverityAnomalyReport);
+		CHECK(report.read<EventDefinitionId>() == pmon.getAboveHighThresholdEvent());
+
+		// The auxiliary data describes the transition from Invalid (2) to AboveHighThreshold (10)
+		etl::array<uint8_t, ECSSEventDataAuxiliaryMaxSize> eventData = {};
+		report.readString(eventData.data(), ECSSEventDataAuxiliaryMaxSize);
+		CHECK(strcmp(reinterpret_cast<const char*>(eventData.data()), "ID 9 from 2 to 10") == 0);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("An event definition ID of 0 raises no event") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
+
+		constexpr PMONRepetitionNumber repetitionNumber = 1;
+		pmon.setMonitoringEnabled(true);
+		pmon.setRepetitionNumber(repetitionNumber);
+		pmon.setAboveHighLimitEvent(PMON::NoEventDefinitionId);
+		param->setValue(static_cast<uint32_t>(pmon.getHighLimit()) + 1);
+
+		pmon.performCheck();
+		CHECK(pmon.getCheckingStatus() == PMON::AboveHighLimit);
+
+		CHECK(ServiceTests::count() == 0);
+		CHECK(ServiceTests::hasNoErrors());
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+}
+
+TEST_CASE("Transition List Management", "[service][st12]") {
+	SECTION("Transition list updates correctly for Expected Value Check") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition1;
+		auto* param = dynamic_cast<Parameter<uint16_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
+
+		pmon.setMonitoringEnabled(true);
+		param->setValue(10); // Expected value
+		pmon.setMask(0xFF);
+
+		// First transition: Unchecked -> ExpectedValue
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
+		CHECK(pmon.getCheckTransitions()[0].second == PMON::ExpectedValue);
+
+		// Second transition: ExpectedValue -> UnexpectedValue
+		param->setValue(5);
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		// Check newest transition
+		CHECK(pmon.getCheckTransitions()[1].first == PMON::ExpectedValue);
+		CHECK(pmon.getCheckTransitions()[1].second == PMON::UnexpectedValue);
+		// Check previous transition
+		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
+		CHECK(pmon.getCheckTransitions()[0].second == PMON::ExpectedValue);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Transition list updates correctly for Limit Check") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+
+		pmon.setMonitoringEnabled(true);
+		param.setValue(5); // Within limits
+
+		// First transition: Unchecked -> WithinLimits
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
+		CHECK(pmon.getCheckTransitions()[0].second == PMON::WithinLimits);
+
+		// Second transition: WithinLimits -> BelowLowLimit
+		param.setValue(1);
+		for (int i = 0; i < TestCheckCount; i++) {
+			pmon.performCheck();
+		}
+		// Check newest transition
+		CHECK(pmon.getCheckTransitions()[1].first == PMON::WithinLimits);
+		CHECK(pmon.getCheckTransitions()[1].second == PMON::BelowLowLimit);
+		// Check previous transition
+		CHECK(pmon.getCheckTransitions()[0].first == PMON::Unchecked);
+		CHECK(pmon.getCheckTransitions()[0].second == PMON::WithinLimits);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Transition list updates correctly for Delta Check") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition3;
+		auto& param = dynamic_cast<Parameter<uint32_t>&>(pmon.monitoredParameter.get());
+
+		param.setValue(10);
+		ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 30));
+		uint16_t prevValue = 0;
+		for (const auto& mockTime: CheckMockTimes) {
+			ServiceTests::setMockTime(mockTime);
+			prevValue += 150;
+			param.setValue(prevValue);
+			pmon.performCheck();
+		}
+		CHECK(pmon.getCheckTransitions()[0].first == PMON::Invalid);
+		CHECK(pmon.getCheckTransitions()[0].second == PMON::WithinThreshold);
+
+		// Second transition: WithinThreshold -> AboveHighThreshold
+		prevValue = 0;
+		UTCTimestamp mockTime = CheckMockTimes.back();
+		for (int i = 0; i < TestCheckCount; i++) {
+			mockTime += CheckInterval;
+			ServiceTests::setMockTime(mockTime);
+			prevValue += 180;
+			param.setValue(prevValue);
+			pmon.performCheck();
+		}
+		// Check newest transition
+		CHECK(pmon.getCheckTransitions()[1].first == PMON::WithinThreshold);
+		CHECK(pmon.getCheckTransitions()[1].second == PMON::AboveHighThreshold);
+		// Check previous transition
+		CHECK(pmon.getCheckTransitions()[0].first == PMON::Invalid);
+		CHECK(pmon.getCheckTransitions()[0].second == PMON::WithinThreshold);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Going back and forth past the list capacity keeps establishing statuses and raising events") {
+		initialiseParameterMonitoringDefinitions();
+		auto& pmon = Fixtures::getInstance().monitoringDefinition2;
+		auto* param = dynamic_cast<Parameter<uint32_t>*>(&pmon.monitoredParameter.get());
+		REQUIRE(param != nullptr);
+
+		constexpr PMONRepetitionNumber repetitionNumber = 1;
+		constexpr size_t numberOfTransitions = 100;
+		pmon.setRepetitionNumber(repetitionNumber);
+		const auto lowLimit = static_cast<uint32_t>(pmon.getLowLimit());
+		const auto highLimit = static_cast<uint32_t>(pmon.getHighLimit());
+
+		for (size_t transition = 0; transition < numberOfTransitions; transition++) {
+			const bool aboveHighLimit = transition % 2 == 0;
+			param->setValue(aboveHighLimit ? highLimit + 1 : lowLimit);
+			pmon.performCheck();
+			CHECK(pmon.getCheckingStatus() == (aboveHighLimit ? PMON::AboveHighLimit : PMON::WithinLimits));
+		}
+
+		CHECK(pmon.getCheckTransitions().size() == CheckTransitionListSize);
+		CHECK(static_cast<size_t>(ServiceTests::countThrownErrors(ErrorHandler::PMONCheckTransitionsFull)) ==
+		      numberOfTransitions - CheckTransitionListSize);
+		CHECK(ServiceTests::count() == numberOfTransitions / 2);
 
 		ServiceTests::reset();
 		Services.reset();

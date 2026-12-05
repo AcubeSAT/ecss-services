@@ -144,6 +144,10 @@ public:
 		 * Attempt to insert an element whose key is already in a map
 		 */
 		DuplicateMapKey = 25,
+		/**
+		 * PMON Check transition cannot be stored because the internal buffer is full
+		 */
+		PMONCheckTransitionsFull = 26,
 	};
 
 	/**
@@ -467,13 +471,17 @@ public:
 		 */
 		TimeBasedScheduleReportIsFull = 66,
 		/**
+		 * Attempt to enable or disable the report generation of an unknown event definition (ST[05])
+		 */
+		UnknownEventDefinition = 67,
+		/**
 		 * Search file pattern is empty or contains illegal characters
 		 */
-		InvalidSearchPattern = 67,
+		InvalidSearchPattern = 68,
 		/**
 		 * The files or directories that a request reports don't fit in one report (ST[23])
 		 */
-		ObjectsDoNotFitInReport = 68,
+		ObjectsDoNotFitInReport = 69,
 	};
 
 	/**
