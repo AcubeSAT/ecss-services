@@ -225,9 +225,6 @@ void StorageAndRetrievalService::pushTelemetryToPacketStore(PacketStore& packetS
 	auto& storedPacket = packetStore.storedTelemetryPackets.emplace_back(timestamp, message);
 	packetStore.discardReported = false;
 
-	// While the open retrieval of a packet store is in progress, every newly stored packet that is not older than
-	// the open retrieval start time tag is part of the retrieval process, so it is released right away
-	// (requirement 6.15.3.4.1b).
 	if (packetStore.openRetrievalStatus == PacketStore::InProgress and
 	    timestamp >= packetStore.openRetrievalStartTimeTag) {
 		releaseOpenRetrievalPacket(packetStore, storedPacket);
@@ -373,9 +370,6 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 
 		auto& packetStore = packetStores[packetStoreId];
 
-		// Every packet already stored within the requested time window is released at once. Packets are stored
-		// chronologically, so the iteration skips the packets that are older than the window and stops at the first
-		// packet beyond it.
 		bool timeWindowContainsPackets = false;
 		for (auto& storedPacket: packetStore.storedTelemetryPackets) {
 			if (storedPacket.first < retrievalStartTime) {
@@ -388,13 +382,11 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 			timeWindowContainsPackets = true;
 		}
 
-		// A time window in the past ends with the packets released above (6.15.3.5.1c(3))
 		if (retrievalEndTime >= CurrentTime) {
 			packetStore.byTimeRangeRetrievalStatusEnabled = true;
 			packetStore.retrievalStartTime = retrievalStartTime;
 			packetStore.retrievalEndTime = retrievalEndTime;
 		} else if (not timeWindowContainsPackets) {
-			// Requirement 6.15.3.5.2d(4): reject a time window that lies entirely in the past without stored packets
 			ErrorHandler::reportError(request,
 			                          ErrorHandler::ExecutionStartErrorType::ByTimeRangeRetrievalTimeWindowInThePast);
 		}
@@ -410,7 +402,6 @@ void StorageAndRetrievalService::deletePacketStoreContent(Message& request) {
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
 
 	if (numOfPacketStores == 0) {
-		// Requirement 6.15.3.7.1h: the instruction for all packet stores deletes the content of each one
 		for (const auto& packetStore: packetStores) {
 			deleteContentUntil(packetStore.first, timeLimit);
 		}
@@ -491,7 +482,6 @@ void StorageAndRetrievalService::changeOpenRetrievalStartTimeTag(Message& reques
 
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
 	if (numOfPacketStores == 0) {
-		// Requirement 6.15.3.4.2j: only the packet stores whose open retrieval is suspended get the new tag
 		for (auto& packetStore: packetStores) {
 			if (packetStore.second.openRetrievalStatus == PacketStore::InProgress) {
 				continue;
@@ -521,9 +511,6 @@ void StorageAndRetrievalService::changeOpenRetrievalStartTimeTag(Message& reques
 void StorageAndRetrievalService::resumeOpenRetrieval(PacketStore& packetStore) {
 	packetStore.openRetrievalStatus = PacketStore::InProgress;
 
-	// Packets are stored chronologically, so releasing every packet from the open retrieval start time tag
-	// onwards only requires skipping the packets that are older than the tag, and the packets at the tag that the
-	// open retrieval has released.
 	const Time::DefaultCUC StartTimeTag = packetStore.openRetrievalStartTimeTag;
 	auto releasedAtStartTimeTag = packetStore.packetsReleasedAtOpenRetrievalStartTimeTag;
 	for (auto& storedPacket: packetStore.storedTelemetryPackets) {
@@ -545,10 +532,6 @@ void StorageAndRetrievalService::resumeOpenRetrievalOfPacketStores(Message& requ
 
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
 	if (numOfPacketStores == 0) {
-		// Instruction to resume the open retrieval of all packet stores: once the packets stored before the start
-		// of the request execution have been released, the open retrieval status returns to "suspended", as per
-		// requirement 6.15.3.4.3h(3). Retrievals don't run concurrently (6.15.3.1i), and packet stores with an enabled
-		// by-time-range retrieval are skipped.
 		for (auto& packetStore: packetStores) {
 			if (packetStore.second.byTimeRangeRetrievalStatusEnabled) {
 				continue;
@@ -571,8 +554,6 @@ void StorageAndRetrievalService::resumeOpenRetrievalOfPacketStores(Message& requ
 			                          ErrorHandler::ExecutionStartErrorType::SetPacketStoreWithByTimeRangeRetrieval);
 			continue;
 		}
-		// Per-store instructions leave the open retrieval status "in progress" (requirement 6.15.3.4.3g), so
-		// packets stored from now on are released as they arrive, until the open retrieval is suspended.
 		resumeOpenRetrieval(packetStore->second);
 	}
 }
@@ -759,7 +740,7 @@ void StorageAndRetrievalService::resizePacketStores(Message& request) {
 	const NumOfPacketStores numOfPacketStores = request.readUint16();
 	for (NumOfPacketStores i = 0; i < numOfPacketStores; i++) {
 		auto packetStoreId = readPacketStoreId(request);
-		const PacketStoreSize packetStoreSize = request.read<PacketStoreSize>(); // In bytes
+		const PacketStoreSize packetStoreSize = request.read<PacketStoreSize>();
 		if (packetStores.find(packetStoreId) == packetStores.end()) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
 			continue;
