@@ -279,6 +279,24 @@ public:
 	void readString(uint8_t* string, uint16_t size);
 
 	/**
+	 * Reads the next \p Size bytes from the message and returns them as a fixed-size string.
+	 *
+	 * If fewer than \p Size bytes of the received data are left, it reports a MessageTooShort error, returns an empty
+	 * string and leaves the read position unchanged.
+	 */
+	template <size_t Size>
+	String<Size> readFixedString() {
+		if (not ASSERT_REQUEST((readPosition + Size) <= dataSize, ErrorHandler::MessageTooShort)) {
+			return String<Size>("");
+		}
+
+		const String<Size> FixedString(data.begin() + readPosition, Size);
+
+		readPosition += Size;
+		return FixedString;
+	}
+
+	/**
 	 * Reads the next \p size bytes from the message, and stores them into the allocated \p string
 	 *
 	 * NOTE: We assume that \p string is already allocated, and its size is at least
