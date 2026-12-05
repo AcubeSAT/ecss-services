@@ -173,8 +173,6 @@ public:
 	 * declared for every application process
 	 * @todo (#245) check if we need to define the spare field for the telemetry and telecommand
 	 * secondary headers
-	 *
-	 * For a TM, it also sets the message type counter, the packet sequence count and the time tag.
 	 */
 	void finalize();
 

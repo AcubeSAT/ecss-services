@@ -178,10 +178,9 @@ TEST_CASE("TM Message parsing into a string", "[MessageParser]") {
 }
 
 TEST_CASE("TM time field holds the time tag of the report", "[MessageParser]") {
-	constexpr ServiceTypeNum ReportServiceType = 17;
-	constexpr MessageTypeNum ReportMessageType = 2;
 	constexpr auto CompositionDelay = std::chrono::seconds(10);
-	Message message(ReportServiceType, ReportMessageType, Message::TM, ApplicationId);
+	Message message(TestService::ServiceType, TestService::MessageType::AreYouAliveTestReport, Message::TM,
+	                ApplicationId);
 	message.finalize();
 	const Time::DefaultCUC GenerationTime = TimeGetter::getCurrentTimeDefaultCUC();
 	CHECK(message.timeTag == GenerationTime);

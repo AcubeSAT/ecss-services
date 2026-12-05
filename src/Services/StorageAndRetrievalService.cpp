@@ -388,7 +388,8 @@ void StorageAndRetrievalService::startByTimeRangeRetrieval(Message& request) {
 		endExpiredByTimeRangeRetrieval(packetStore, TimeGetter::getCurrentTimeDefaultCUC());
 		// Requirement 6.15.3.5.2d(4): reject a time window that lies entirely in the past without stored packets
 		if (not packetStore.byTimeRangeRetrievalStatusEnabled and not timeWindowContainsPackets) {
-			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::ByTimeRangeRetrievalTimeWindowInThePast);
+			ErrorHandler::reportError(request,
+			                          ErrorHandler::ExecutionStartErrorType::ByTimeRangeRetrievalTimeWindowInThePast);
 		}
 	}
 }
@@ -539,7 +540,8 @@ void StorageAndRetrievalService::resumeOpenRetrievalOfPacketStores(Message& requ
 	if (numOfPacketStores == 0) {
 		// Instruction to resume the open retrieval of all packet stores: once the packets stored before the start
 		// of the request execution have been released, the open retrieval status returns to "suspended", as per
-		// requirement 6.15.3.4.3h(3). Packet stores with an enabled by-time-range retrieval are skipped (6.15.3.4.3d(2)).
+		// requirement 6.15.3.4.3h(3). Retrievals don't run concurrently (6.15.3.1i), and packet stores with an enabled
+		// by-time-range retrieval are skipped.
 		for (auto& packetStore: packetStores) {
 			if (packetStore.second.byTimeRangeRetrievalStatusEnabled) {
 				continue;
