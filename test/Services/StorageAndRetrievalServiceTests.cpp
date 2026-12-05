@@ -647,6 +647,21 @@ TEST_CASE("Disabling the storage of packet stores") {
 	}
 }
 
+TEST_CASE("Executing on packet stores through an invalid delegate") {
+	constexpr NumOfPacketStores AllPacketStores = 0;
+	Message request(StorageAndRetrievalService::ServiceType,
+	                StorageAndRetrievalService::MessageType::EnableStorageInPacketStores, Message::TC, ApplicationId);
+	request.appendUint16(AllPacketStores);
+
+	storageAndRetrieval.executeOnPacketStores(request, etl::delegate<void(PacketStore&)>());
+
+	CHECK(request.readPosition == 0);
+	CHECK(ServiceTests::count() == 0);
+
+	ServiceTests::reset();
+	Services.reset();
+}
+
 TEST_CASE("Changing the open retrieval start-time-tag") {
 	SECTION("Successful change of the start-time-tag") {
 		initializePacketStores();
