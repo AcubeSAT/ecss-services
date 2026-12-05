@@ -100,7 +100,7 @@ This function performs the following:
 1. Calls @ref Service::platformSpecificHandleMessage(), a platform-specific callback, for any misc functionality
 (e.g. logging).
 2. Stores the packet in the interested packet stores (if **ST[15] - on-board storage** is enabled), time-stamped with
-the storage time from `TimeGetter::getCurrentTimeDefaultCUC()`
+the time tag that `Message::finalize()` sets
 3. Calls @ref Service::releaseMessage(), a platform-specific callback, if the real-time forwarding configuration of
 **ST[14] - real-time forwarding control** contains the message type (or unconditionally, when ST[14] is not enabled)
 
@@ -120,9 +120,7 @@ void Service::platformSpecificHandleMessage(Message& message) {
 ```
 
 A second function that needs to be implemented is @ref Service::releaseMessage, which is specific to ST[14] - Real 
-Time Forwarding Service and to ST[15] On-Board Storage & Retrieval Service. This function defines what happens when a 
-TM is 
-allowed to be forwarded to GS in real time.
+Time Forwarding Service. This function defines what happens when a TM is allowed to be forwarded to GS in real time.
 
 ```cpp
 void Service::releaseMessage(Message& message) {
@@ -292,6 +290,15 @@ void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures(
 	auto& stats = packetStores.emplace(statsId).first->second;
 	stats.storageEnabled = true;
 	stats.virtualChannel = VirtualChannelLimits.min;
+}
+```
+
+The platform also defines @ref StorageAndRetrievalService::releaseRetrievedPacket, which sends a packet that a
+retrieval takes from a packet store on the virtual channel of that packet store.
+
+```cpp
+void StorageAndRetrievalService::releaseRetrievedPacket(Message& packet, VirtualChannel virtualChannel) {
+	MCU_Antenna_Transmit(virtualChannel, packet.data, packet.dataSize);
 }
 ```
 

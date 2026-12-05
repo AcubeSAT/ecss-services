@@ -1,5 +1,4 @@
 #include "Service.hpp"
-#include "Helpers/TimeGetter.hpp"
 #include "ServicePool.hpp"
 
 void Service::handleMessage(Message& message) {
@@ -8,7 +7,7 @@ void Service::handleMessage(Message& message) {
 	platformSpecificHandleMessage(message);
 
 #ifdef SERVICE_STORAGEANDRETRIEVAL
-	Services.storageAndRetrieval.storeTelemetry(message, TimeGetter::getCurrentTimeDefaultCUC());
+	Services.storageAndRetrieval.storeTelemetry(message, message.timeTag);
 #endif
 
 #ifdef SERVICE_REALTIMEFORWARDINGCONTROL
