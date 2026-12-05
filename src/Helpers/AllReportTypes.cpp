@@ -154,7 +154,7 @@ namespace AllReportTypes {
 		return maxReportTypes;
 	}
 
-	static_assert(std::size(ReportingServices) <= ECSSMaxServiceTypeDefinitions, "Adding all report types of an application adds every service in MessagesOfService without a limit check");
+	static_assert(std::size(ReportingServices) <= ECSSMaxServiceTypeDefinitions, "Every reporting service has to fit in the service type definitions of an application process");
 	static_assert(findMaxReportTypesPerService() <= ECSSMaxReportTypeDefinitions, "A service has more report types than a report type definition can hold");
 
 	constexpr etl::span<const ServiceReportTypes> MessagesOfService(ReportingServices);

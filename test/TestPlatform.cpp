@@ -259,6 +259,10 @@ void StorageAndRetrievalService::releaseRetrievedPacket(Message& packet, Virtual
 
 void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {}
 
+void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures() {
+	applicationProcessConfiguration.addAllReportsOfApplication(ApplicationId);
+}
+
 void Service::releaseMessage(Message& message) {
 	ServiceTests::queue(message);
 }
