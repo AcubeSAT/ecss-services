@@ -16,7 +16,10 @@ void ApplicationProcessConfiguration::addAllReportsOfService(ApplicationProcessI
 		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
 		return;
 	}
-	definitions[AppServiceKey{applicationID, serviceType}].assign(KnownReportTypes.begin(), KnownReportTypes.end());
+	const auto Definition = findOrAddDefinition(applicationID, serviceType);
+	if (Definition) {
+		Definition->get().assign(KnownReportTypes.begin(), KnownReportTypes.end());
+	}
 }
 
 void ApplicationProcessConfiguration::checkAndAddReport(const Message& request, ApplicationProcessId applicationID,
@@ -26,18 +29,31 @@ void ApplicationProcessConfiguration::checkAndAddReport(const Message& request, 
 		ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::ElementNotInArray);
 		return;
 	}
-	if (countReportsOfService(applicationID, serviceType) >= KnownReportTypes.size()) {
+	const auto Definition = findOrAddDefinition(applicationID, serviceType);
+	if (not Definition) {
+		return;
+	}
+	auto& reportTypes = Definition->get();
+	if (reportTypes.size() >= KnownReportTypes.size()) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::MaxReportTypesReached);
 		return;
 	}
-	addReport(applicationID, serviceType, messageType);
+	if (etl::find(reportTypes.begin(), reportTypes.end(), messageType) == reportTypes.end()) {
+		reportTypes.push_back(messageType);
+	}
 }
 
-void ApplicationProcessConfiguration::addReport(ApplicationProcessId applicationID, ServiceTypeNum serviceType,
-    MessageTypeNum messageType) {
-	if (not isReportTypeAdded(applicationID, serviceType, messageType)) {
-		definitions[AppServiceKey{applicationID, serviceType}].push_back(messageType);
+etl::optional<etl::reference_wrapper<ApplicationProcessConfiguration::ReportTypeDefinitions>>
+ApplicationProcessConfiguration::findOrAddDefinition(ApplicationProcessId applicationID, ServiceTypeNum serviceType) {
+	const AppServiceKey Key{applicationID, serviceType};
+	const auto Definition = definitions.find(Key);
+	if (Definition != definitions.end()) {
+		return etl::ref(Definition->second);
 	}
+	if (not ASSERT_INTERNAL(not definitions.full(), ErrorHandler::InternalErrorType::MapFull)) {
+		return {};
+	}
+	return etl::ref(definitions.emplace(Key).first->second);
 }
 
 uint8_t ApplicationProcessConfiguration::countServicesOfApplication(ApplicationProcessId applicationID) const {
@@ -64,15 +80,10 @@ bool ApplicationProcessConfiguration::checkApplicationOfAppProcessConfigValid(Me
 	return true;
 }
 
-bool ApplicationProcessConfiguration::checkServiceCanBeAdded(Message& request, ApplicationProcessId applicationID,
-    uint8_t numOfMessages, ServiceTypeNum serviceType) const {
+bool ApplicationProcessConfiguration::checkServiceCanBeAdded(Message& request, uint8_t numOfMessages,
+    ServiceTypeNum serviceType) const {
 	if (AllReportTypes::findReportTypes(serviceType).empty()) {
 		rejectReportTypes(request, numOfMessages, ErrorHandler::ExecutionStartErrorType::NonExistentServiceTypeDefinition);
-		return false;
-	}
-	if ((not isServiceAdded(applicationID, serviceType)) and
-	    (countServicesOfApplication(applicationID) >= ECSSMaxServiceTypeDefinitions)) {
-		rejectReportTypes(request, numOfMessages, ErrorHandler::ExecutionStartErrorType::MaxServiceTypesReached);
 		return false;
 	}
 

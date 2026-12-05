@@ -3,6 +3,8 @@
 #include "ECSS_Definitions.hpp"
 #include "ErrorHandler.hpp"
 #include "etl/flat_map.h"
+#include "etl/functional.h"
+#include "etl/optional.h"
 #include "etl/span.h"
 #include "etl/utility.h"
 #include "etl/vector.h"
@@ -58,7 +60,8 @@ public:
 	/**
 	 * Replaces the definition of the specified service type with all of its report types, as specified in ECSS
 	 * 6.14.3.4.1l and 6.15.4.4.1n. Reports an ElementNotInArray internal error if the service type is unknown to
-	 * AllReportTypes. Callers check the service type first.
+	 * AllReportTypes, and a MapFull internal error if the configuration has no room for a new definition. Callers check
+	 * the service type first.
 	 */
 	void addAllReportsOfService(ApplicationProcessId applicationID, ServiceTypeNum serviceType);
 
@@ -66,8 +69,8 @@ public:
 	 * Adds the specified message type to the specified application process and service type definition, if it is not
 	 * already there. Reports a MaxReportTypesReached error and adds nothing if the definition is full. A message type
 	 * that already exists in a definition that is not full is not an error, as specified in ECSS 6.14.3.4.1k and
-	 * 6.15.4.4.1m. Reports an ElementNotInArray internal error if the service type is unknown to AllReportTypes.
-	 * Callers check the service type first.
+	 * 6.15.4.4.1m. Reports an ElementNotInArray internal error if the service type is unknown to AllReportTypes, and a
+	 * MapFull internal error if the configuration has no room for a new definition. Callers check the service type first.
 	 */
 	void checkAndAddReport(const Message& request, ApplicationProcessId applicationID, ServiceTypeNum serviceType,
 	    MessageTypeNum messageType);
@@ -86,8 +89,7 @@ public:
 	 * Performs the necessary error checking/logging for an application process ID of an 'add report types' request.
 	 * Also, skips the necessary bytes from the request message, in case of an invalid request.
 	 * If the application process is not controlled, it reports a NotControlledApplication error for each of its
-	 * instructions. Reaching the maximum number of service types does not invalidate the application.
-	 * ECSS 6.14.3.4.1f and 6.15.4.4.1h reject only the instructions that imply a new service type definition.
+	 * instructions.
 	 *
 	 * @return True: if the application is valid and passes all the necessary error checking.
 	 */
@@ -97,14 +99,12 @@ public:
 	/**
 	 * Performs the necessary error checking/logging for a specific service type of an 'add report types' request.
 	 * Also, skips the necessary bytes from the request message, in case of an invalid request.
-	 * Reports a NonExistentServiceTypeDefinition error if the service type is unknown to AllReportTypes, or a
-	 * MaxServiceTypesReached error if no new service type definition can be added. Each instruction of the service
-	 * type gets its own error.
+	 * Reports a NonExistentServiceTypeDefinition error if the service type is unknown to AllReportTypes, with one error
+	 * for each instruction of the service type.
 	 *
 	 * @return True: if the service type is valid and passes all the necessary error checking.
 	 */
-	bool checkServiceCanBeAdded(Message& request, ApplicationProcessId applicationID, uint8_t numOfMessages,
-	    ServiceTypeNum serviceType) const;
+	bool checkServiceCanBeAdded(Message& request, uint8_t numOfMessages, ServiceTypeNum serviceType) const;
 
 	/**
 	 * Checks whether the requested application process is present in the application process configuration.
@@ -172,10 +172,11 @@ public:
 
 private:
 	/**
-	 * Adds the specified report type to the application process configuration, if it is not already there. Only called
-	 * by checkAndAddReport, after the necessary error checking has been performed.
+	 * @return The report type definitions of the specified service type, after adding an empty one if there is none,
+	 * or nothing, with a MapFull internal error, if the configuration has no room for a new one.
 	 */
-	void addReport(ApplicationProcessId applicationID, ServiceTypeNum serviceType, MessageTypeNum messageType);
+	etl::optional<etl::reference_wrapper<ReportTypeDefinitions>> findOrAddDefinition(ApplicationProcessId applicationID,
+	    ServiceTypeNum serviceType);
 
 	/**
 	 * Skips the report type definitions of a single service type block inside an 'add/delete report types' request,

@@ -27,7 +27,7 @@ void RealTimeForwardingControlService::addReportTypesToAppProcessConfiguration(M
 			const ServiceTypeNum serviceType = request.read<ServiceTypeNum>();
 			uint8_t const numOfMessages = request.readUint8();
 
-			if (not applicationProcessConfiguration.checkServiceCanBeAdded(request, applicationID, numOfMessages, serviceType)) {
+			if (not applicationProcessConfiguration.checkServiceCanBeAdded(request, numOfMessages, serviceType)) {
 				continue;
 			}
 
