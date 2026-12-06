@@ -9,11 +9,12 @@
 #include "etl/functional.h"
 #include "etl/optional.h"
 #include "etl/span.h"
-#include "etl/utility.h"
 #include "etl/vector.h"
 
 /**
  * Maximum number of check-status transitions stored per PMON definition.
+ * It is also the maximum number of transitions required for issuing a check transition report (6.12.3.7c of
+ * ECSS-E-ST-70-41C).
  * Defined here so firmware platforms do not need a matching ECSS_Definitions entry.
  */
 inline constexpr uint8_t CheckTransitionListSize = 5;
@@ -49,15 +50,44 @@ public:
 	};
 
 	/**
-	 * A checking status transition, from the previously established status (first) to the newly
-	 * established one (second).
+	 * A checking status transition, as recorded in the check transition list (6.12.3.6.3d of ECSS-E-ST-70-41C).
 	 */
-	using PMONTransition = etl::pair<CheckingStatus, CheckingStatus>;
+	struct PMONTransition {
+		/**
+		 * The previously established checking status.
+		 */
+		CheckingStatus previousStatus;
+
+		/**
+		 * The newly established checking status.
+		 */
+		CheckingStatus currentStatus;
+
+		/**
+		 * The sampling time of the first check that gave the new checking status (note 3 to 6.12.3.12f of ECSS-E-ST-70-41C).
+		 */
+		Time::DefaultCUC time;
+
+		/**
+		 * The value of the monitored parameter in the check that established the new checking status (note 1 to
+		 * 6.12.3.12f of ECSS-E-ST-70-41C).
+		 */
+		double value;
+	};
 
 	/**
 	 * The event definition ID that means no event report to generate (Figures 8-115 to 8-117 of ECSS-E-ST-70-41C).
 	 */
 	static constexpr EventDefinitionId NoEventDefinitionId = 0;
+
+	/**
+	 * Returns true for the checking statuses whose transitions the out-of-limits report includes (6.12.3.12c to
+	 * 6.12.3.12e of ECSS-E-ST-70-41C).
+	 */
+	static bool isOutOfLimits(CheckingStatus status) {
+		return status == UnexpectedValue || status == BelowLowLimit || status == AboveHighLimit ||
+		       status == BelowLowThreshold || status == AboveHighThreshold;
+	}
 
 	/**
 	 * Returns the number of consecutive checks with the same result that need to be conducted in order to set a new Parameter Monitoring Status.
@@ -135,6 +165,12 @@ public:
 		return checkTransitions;
 	}
 	/**
+	* Removes the recorded check transitions (6.12.3.7b.3 of ECSS-E-ST-70-41C).
+	*/
+	void clearCheckTransitions() {
+		checkTransitions.clear();
+	}
+	/**
 	* Gets the Id of the monitored parameter
 	*/
 	ParameterId getMonitoredParameterId() const {
@@ -192,8 +228,9 @@ protected:
 	 * If the transition is connected with an event definition, it also raises the corresponding event, connecting it to ST05 & ST19.
 	 * @attention to be called in the performCheck() function of the derived classes.
 	 * @param newCheckingStatus The current checking status.
+	 * @param value The value of the monitored parameter that the check used.
 	 */
-	void updateAfterCheck(CheckingStatus newCheckingStatus);
+	void updateAfterCheck(CheckingStatus newCheckingStatus, double value);
 
 	ParameterId monitoredParameterId;
 
@@ -234,6 +271,11 @@ protected:
 	CheckingStatus nextCheckingStatus = Unchecked;
 
 private:
+	/**
+	 * The sampling time of the first of the consecutive checks that the repetition counter counts.
+	 */
+	Time::DefaultCUC firstSampleTime;
+
 	/**
 	 * Returns the auxiliary data of the event raised for a check transition, in the form
 	 * "ID <monitored parameter ID> from <previous checking status> to <new checking status>".
@@ -288,11 +330,12 @@ public:
 	void performCheck() override {
 		auto currentValueAsUint64 = monitoredParameter.get().getValueAsUint64();
 		uint64_t maskedValue = currentValueAsUint64 & getMask();
+		const double currentValue = monitoredParameter.get().getValueAsDouble();
 
 		if (maskedValue == getExpectedValue()) {
-			updateAfterCheck(ExpectedValue);
+			updateAfterCheck(ExpectedValue, currentValue);
 		} else {
-			updateAfterCheck(UnexpectedValue);
+			updateAfterCheck(UnexpectedValue, currentValue);
 		}
 	}
 
@@ -321,6 +364,17 @@ public:
 			return unexpectedValueEvent;
 		}
 		return etl::nullopt;
+	}
+
+	/**
+	 * Returns the expected value for a transition to or from UnexpectedValue, and 0 for any other transition (note 2 to
+	 * 6.12.3.12f of ECSS-E-ST-70-41C).
+	 */
+	PMONExpectedValue getLimitCrossed(const PMONTransition& transition) const {
+		if (transition.currentStatus == UnexpectedValue || transition.previousStatus == UnexpectedValue) {
+			return expectedValue;
+		}
+		return 0;
 	}
 
 private:
@@ -408,6 +462,22 @@ public:
 	}
 
 	/**
+	 * Returns the limit that a transition crosses: the limit of its new checking status if that is out of limits, or
+	 * else the limit of its previous one. Returns 0 if neither checking status is out of limits (note 2 to 6.12.3.12f
+	 * of ECSS-E-ST-70-41C).
+	 */
+	PMONLimit getLimitCrossed(const PMONTransition& transition) const {
+		const CheckingStatus status = isOutOfLimits(transition.currentStatus) ? transition.currentStatus : transition.previousStatus;
+		if (status == BelowLowLimit) {
+			return lowLimit;
+		}
+		if (status == AboveHighLimit) {
+			return highLimit;
+		}
+		return 0;
+	}
+
+	/**
 	 * @brief Performs the check for the PMONLimitCheck class.
 	 *
 	 * This function first retrieves the current value of the monitored parameter.
@@ -420,13 +490,13 @@ public:
 	void performCheck() override {
 		auto currentValue = monitoredParameter.get().getValueAsDouble();
 		if ((getLowLimit() <= currentValue) && (currentValue <= getHighLimit())) {
-			updateAfterCheck(WithinLimits);
+			updateAfterCheck(WithinLimits, currentValue);
 		} else if (currentValue < getLowLimit()) {
-			updateAfterCheck(BelowLowLimit);
+			updateAfterCheck(BelowLowLimit, currentValue);
 		} else if (currentValue > getHighLimit()) {
-			updateAfterCheck(AboveHighLimit);
+			updateAfterCheck(AboveHighLimit, currentValue);
 		} else {
-			updateAfterCheck(Invalid);
+			updateAfterCheck(Invalid, currentValue);
 		}
 	}
 
@@ -566,6 +636,22 @@ public:
 	}
 
 	/**
+	 * Returns the delta threshold that a transition crosses: the threshold of its new checking status if that is out of
+	 * the thresholds, or else the threshold of its previous one. Returns 0 if neither checking status is out of the
+	 * thresholds (note 2 to 6.12.3.12f of ECSS-E-ST-70-41C).
+	 */
+	DeltaThreshold getLimitCrossed(const PMONTransition& transition) const {
+		const CheckingStatus status = isOutOfLimits(transition.currentStatus) ? transition.currentStatus : transition.previousStatus;
+		if (status == BelowLowThreshold) {
+			return lowDeltaThreshold;
+		}
+		if (status == AboveHighThreshold) {
+			return highDeltaThreshold;
+		}
+		return 0;
+	}
+
+	/**
 	 * @brief Performs the check for the PMONDeltaCheck class.
 	 *
 	 * This function first retrieves the current value of the monitored parameter and the current timestamp.
@@ -604,7 +690,7 @@ public:
 
 		updatePreviousValueAndTimestamp(currentValue, currentTimestamp);
 
-		updateAfterCheck(newCheckingStatus);
+		updateAfterCheck(newCheckingStatus, currentValue);
 	}
 
 private:
