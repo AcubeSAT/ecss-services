@@ -2067,6 +2067,49 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		ServiceTests::reset();
 		Services.reset();
 	}
+
+	SECTION("An event-action that disables the function stops the checks that follow it") {
+		constexpr NumberOfEventActionDefinitions numberOfEventActions = 1;
+		initialiseParameterMonitoringDefinitions();
+		auto* expectedValueCheck =
+		    dynamic_cast<PMONExpectedValueCheck*>(&onBoardMonitoringService.getPMONDefinition(ExpectedValueCheckId).get());
+		auto* limitCheck = dynamic_cast<PMONLimitCheck*>(&onBoardMonitoringService.getPMONDefinition(LimitCheckId).get());
+		REQUIRE(expectedValueCheck != nullptr);
+		REQUIRE(limitCheck != nullptr);
+		auto* expectedValueParameter = dynamic_cast<Parameter<uint16_t>*>(&expectedValueCheck->monitoredParameter.get());
+		REQUIRE(expectedValueParameter != nullptr);
+		expectedValueCheck->setMonitoringEnabled(true);
+		expectedValueCheck->setRepetitionNumber(SingleCheckRepetitionNumber);
+		expectedValueCheck->setMask(std::numeric_limits<PMONBitMask>::max());
+		expectedValueParameter->setValue(static_cast<uint16_t>(expectedValueCheck->getExpectedValue() + 1));
+		limitCheck->setMonitoringEnabled(true);
+		limitCheck->setRepetitionNumber(SingleCheckRepetitionNumber);
+
+		const Message disableFunction(OnBoardMonitoringService::ServiceType,
+		                              OnBoardMonitoringService::DisableParameterMonitoringFunctions, Message::TC, ApplicationId);
+		Message addEventAction(EventActionService::ServiceType, EventActionService::AddEventAction, Message::TC, ApplicationId);
+		addEventAction.append<NumberOfEventActionDefinitions>(numberOfEventActions);
+		addEventAction.append<ApplicationProcessId>(ApplicationId);
+		addEventAction.append<EventDefinitionId>(expectedValueCheck->getUnexpectedValueEvent());
+		addEventAction.appendMessage(disableFunction, ECSSTCRequestStringSize);
+		MessageParser::execute(addEventAction);
+		Message enableEventAction(EventActionService::ServiceType, EventActionService::EnableEventAction, Message::TC, ApplicationId);
+		enableEventAction.append<NumberOfEventActionDefinitions>(numberOfEventActions);
+		enableEventAction.append<ApplicationProcessId>(ApplicationId);
+		enableEventAction.append<EventDefinitionId>(expectedValueCheck->getUnexpectedValueEvent());
+		MessageParser::execute(enableEventAction);
+		REQUIRE(ServiceTests::hasNoErrors());
+		REQUIRE(onBoardMonitoringService.getParameterMonitoringFunctionStatus());
+
+		onBoardMonitoringService.checkAll();
+
+		CHECK(expectedValueCheck->getCheckingStatus() == PMON::UnexpectedValue);
+		CHECK_FALSE(onBoardMonitoringService.getParameterMonitoringFunctionStatus());
+		CHECK(limitCheck->getCheckingStatus() == PMON::Unchecked);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
 }
 
 TEST_CASE("Report Status of each Parameter Monitoring Definition", "[service][st12]") {
