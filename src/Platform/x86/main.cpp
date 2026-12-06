@@ -207,14 +207,15 @@ int main() {
 	// ST[19] test
 
 	EventActionService& eventActionService = Services.eventAction;
+	const String<CCSDSMaxMessageSize> Action = MessageParser::compose(
+	    Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId));
 
 	Message eventActionDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction,
 	                              Message::TC, 1);
 	eventActionDefinition.append<NumberOfEventActionDefinitions>(1);
 	eventActionDefinition.append<ApplicationProcessId>(2);
 	eventActionDefinition.append<EventDefinitionId>(1);
-	String<64> TCdata = "0123456789123456789123456789123456789123456789123456789123456789";
-	eventActionDefinition.appendString(TCdata);
+	eventActionDefinition.appendString(Action);
 	eventActionService.addEventActionDefinitions(eventActionDefinition);
 
 	Message eventActionDefinition2(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction,
@@ -222,8 +223,7 @@ int main() {
 	eventActionDefinition2.append<NumberOfEventActionDefinitions>(1);
 	eventActionDefinition2.append<ApplicationProcessId>(4);
 	eventActionDefinition2.append<EventDefinitionId>(2);
-	TCdata = "hi2";
-	eventActionDefinition2.appendString(TCdata);
+	eventActionDefinition2.appendString(Action);
 	eventActionService.addEventActionDefinitions(eventActionDefinition2);
 
 	Message eventActionDefinition7(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction,
@@ -231,8 +231,7 @@ int main() {
 	eventActionDefinition7.append<NumberOfEventActionDefinitions>(1);
 	eventActionDefinition7.append<ApplicationProcessId>(4);
 	eventActionDefinition7.append<EventDefinitionId>(4);
-	TCdata = "hi2";
-	eventActionDefinition7.appendString(TCdata);
+	eventActionDefinition7.appendString(Action);
 	eventActionService.addEventActionDefinitions(eventActionDefinition7);
 
 	std::cout << "Status should be 000:";
