@@ -176,23 +176,13 @@ namespace Filesystem {
 	};
 
 	/**
-	 * Possible errors returned by the filesystem during a file read operation
+	 * Possible errors returned by the filesystem when it reads or writes the data of a file
 	 */
-	enum class FileReadError : uint8_t {
-		FileNotFound = 0,
-		InvalidOffset = 1,
-		ReadError = 2,
-		UnknownError = 255
-	};
-
-	/**
-	 * Possible errors returned by the filesystem during a file write operation
-	 */
-	enum class FileWriteError : uint8_t {
-		FileNotFound = 0,
+	enum class FileAccessError : uint8_t {
+		FileDoesNotExist = 0,
 		FileIsLocked = 1,
 		InvalidOffset = 2,
-		WriteError = 3,
+		AccessFailed = 3,
 		UnknownError = 255
 	};
 
@@ -307,10 +297,10 @@ namespace Filesystem {
 	 * @param path A String representing the path on the filesystem
 	 * @param offset the starting byte to read from
 	 * @param buffer Receives the data. Its size is the number of bytes to read.
-	 * @return Nothing on success, or the FileReadError that occurred. If the file holds fewer than @p offset bytes plus
-	 * the size of @p buffer, it returns FileReadError::InvalidOffset and reads nothing.
+	 * @return Nothing on success, or the FileAccessError that occurred. If the file holds fewer than @p offset bytes
+	 * plus the size of @p buffer, it returns FileAccessError::InvalidOffset and reads nothing.
 	 */
-	etl::expected<void, FileReadError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
+	etl::expected<void, FileAccessError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
 
 	/**
 	 * Writes a contiguous chunk of data to an existing file using platform specific filesystem functions. The file
@@ -318,9 +308,9 @@ namespace Filesystem {
 	 * @param path A String representing the path on the filesystem
 	 * @param offset the starting byte to write to. It must be at most the current size of the file.
 	 * @param data The data to write
-	 * @return Nothing on success, or the FileWriteError that occurred. A locked file returns FileWriteError::FileIsLocked.
+	 * @return Nothing on success, or the FileAccessError that occurred. A locked file returns FileAccessError::FileIsLocked.
 	 */
-	etl::expected<void, FileWriteError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
+	etl::expected<void, FileAccessError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
 
 	/**
 	 * Starts a file copy operation, which copies or moves a file as the operation's type says. The platform reports

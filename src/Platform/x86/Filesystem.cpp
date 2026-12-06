@@ -212,62 +212,62 @@ namespace Filesystem {
 		}
 	}
 
-	etl::expected<void, FileReadError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer) {
+	etl::expected<void, FileAccessError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer) {
 		const auto attributes = getFileAttributes(path);
 		if (not attributes.has_value()) {
-			return etl::unexpected(FileReadError::FileNotFound);
+			return etl::unexpected(FileAccessError::FileDoesNotExist);
 		}
 
 		if ((fs::status(path.data()).permissions() & fs::perms::owner_read) == fs::perms::none) {
-			return etl::unexpected(FileReadError::ReadError);
+			return etl::unexpected(FileAccessError::AccessFailed);
 		}
 
 		if (static_cast<uint64_t>(offset) + buffer.size() > attributes.value().sizeInBytes) {
-			return etl::unexpected(FileReadError::InvalidOffset);
+			return etl::unexpected(FileAccessError::InvalidOffset);
 		}
 
 		std::ifstream file(path.data(), std::ios::binary);
 		if (not file) {
-			return etl::unexpected(FileReadError::ReadError);
+			return etl::unexpected(FileAccessError::AccessFailed);
 		}
 
 		file.seekg(offset);
 		file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 		if (not file) {
-			return etl::unexpected(FileReadError::ReadError);
+			return etl::unexpected(FileAccessError::AccessFailed);
 		}
 
 		return {};
 	}
 
-	etl::expected<void, FileWriteError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data) {
+	etl::expected<void, FileAccessError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data) {
 		const auto attributes = getFileAttributes(path);
 		if (not attributes.has_value()) {
-			return etl::unexpected(FileWriteError::FileNotFound);
+			return etl::unexpected(FileAccessError::FileDoesNotExist);
 		}
 
 		if (attributes.value().isLocked) {
-			return etl::unexpected(FileWriteError::FileIsLocked);
+			return etl::unexpected(FileAccessError::FileIsLocked);
 		}
 
 		if ((fs::status(path.data()).permissions() & fs::perms::owner_read) == fs::perms::none) {
-			return etl::unexpected(FileWriteError::WriteError);
+			return etl::unexpected(FileAccessError::AccessFailed);
 		}
 
 		if (offset > attributes.value().sizeInBytes) {
-			return etl::unexpected(FileWriteError::InvalidOffset);
+			return etl::unexpected(FileAccessError::InvalidOffset);
 		}
 
 		std::fstream file(path.data(), std::ios::binary | std::ios::in | std::ios::out);
 		if (not file) {
-			return etl::unexpected(FileWriteError::WriteError);
+			return etl::unexpected(FileAccessError::AccessFailed);
 		}
 
 		file.seekp(offset);
 		file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
 		file.flush();
 		if (not file) {
-			return etl::unexpected(FileWriteError::WriteError);
+			return etl::unexpected(FileAccessError::AccessFailed);
 		}
 
 		return {};
