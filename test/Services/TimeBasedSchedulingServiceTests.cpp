@@ -405,12 +405,7 @@ TEST_CASE("TC[11,4] Activity insertion with a request that fails to parse", "[se
 	const Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	String<CCSDSMaxMessageSize> unparsableRequest = MessageParser::compose(request);
 	unparsableRequest[CCSDSPrimaryHeaderSize] = UnsupportedPUSVersion;
-	if constexpr (ECSSCRCIncluded) {
-		unparsableRequest.resize(unparsableRequest.size() - CRCHelper::CRCField);
-		const uint16_t CRC = CRCHelper::calculateCRC(reinterpret_cast<const uint8_t*>(unparsableRequest.data()), unparsableRequest.size());
-		unparsableRequest.push_back(static_cast<char>(CRC >> std::numeric_limits<uint8_t>::digits));
-		unparsableRequest.push_back(static_cast<char>(CRC));
-	}
+	ServiceTests::updateCRC(unparsableRequest);
 
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
 	receivedMessage.appendUint16(2);
