@@ -505,6 +505,12 @@ void OnBoardMonitoringService::reportCheckTransitionsBeforeChange(const PMON& pm
 	}
 }
 
+void OnBoardMonitoringService::reportCheckTransitionsIfFull() {
+	if (countCheckTransitions() >= CheckTransitionListSize) {
+		reportCheckTransitions();
+	}
+}
+
 void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const Message& message) {
 	if (not message.assertTC(ServiceType, ReportStatusOfParameterMonitoringDefinition)) {
 		return;
@@ -525,9 +531,6 @@ void OnBoardMonitoringService::checkAll() {
 		auto& pmon = entry.second.get();
 		if (parameterMonitoringFunctionStatus and pmon.isMonitoringEnabled()) {
 			pmon.performCheck();
-			if (countCheckTransitions() >= CheckTransitionListSize) {
-				reportCheckTransitions();
-			}
 		}
 	}
 

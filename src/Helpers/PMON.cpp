@@ -42,6 +42,10 @@ void PMON::updateAfterCheck(const CheckingStatus newCheckingStatus, const double
 		Services.eventReport.raiseEvent(eventID, transitionEventData(monitoredParameterId, transition));
 	}
 	#endif
+
+	#ifdef SERVICE_ONBOARDMONITORING
+	Services.onBoardMonitoringService.reportCheckTransitionsIfFull();
+	#endif
 }
 
 String<ECSSEventDataAuxiliaryMaxSize> PMON::transitionEventData(ParameterId parameterId, const PMONTransition& transition) {

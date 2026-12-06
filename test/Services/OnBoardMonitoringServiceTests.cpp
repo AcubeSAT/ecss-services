@@ -2294,7 +2294,8 @@ TEST_CASE("Check Transition Report", "[service][st12]") {
 		Services.reset();
 	}
 
-	SECTION("Checks never fill the check transition list") {
+	SECTION("Checks never fill the check transition list, whatever runs them") {
+		const bool checkThroughCheckAll = GENERATE(true, false);
 		auto& limitCheck = initialiseSingleLimitCheck();
 		const auto withinLimits = static_cast<uint32_t>(limitCheck.getLowLimit());
 		const auto aboveHighLimit = static_cast<uint32_t>(limitCheck.getHighLimit()) + 1;
@@ -2304,7 +2305,11 @@ TEST_CASE("Check Transition Report", "[service][st12]") {
 		for (size_t transition = 0; transition < numberOfTransitions; transition++) {
 			const bool isAboveHighLimit = transition % 2 == 0;
 			setMonitoredValue(limitCheck, isAboveHighLimit ? aboveHighLimit : withinLimits);
-			onBoardMonitoringService.checkAll();
+			if (checkThroughCheckAll) {
+				onBoardMonitoringService.checkAll();
+			} else {
+				limitCheck.performCheck();
+			}
 			CHECK(limitCheck.getCheckingStatus() == (isAboveHighLimit ? PMON::AboveHighLimit : PMON::WithinLimits));
 		}
 
@@ -2315,6 +2320,33 @@ TEST_CASE("Check Transition Report", "[service][st12]") {
 			CHECK(report.messageType == OnBoardMonitoringService::CheckTransitionReport);
 			CHECK(report.readUint16() == CheckTransitionListSize);
 		}
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Adding a check that holds CheckTransitionListSize transitions reports them") {
+		Fixtures::reset();
+		auto& limitCheck = Fixtures::getInstance().monitoringDefinition2;
+		limitCheck.setRepetitionNumber(SingleCheckRepetitionNumber);
+		limitCheck.setBelowLowLimitEvent(PMON::NoEventDefinitionId);
+		limitCheck.setAboveHighLimitEvent(PMON::NoEventDefinitionId);
+		const auto withinLimits = static_cast<uint32_t>(limitCheck.getLowLimit());
+		const auto aboveHighLimit = static_cast<uint32_t>(limitCheck.getHighLimit()) + 1;
+		for (size_t transition = 0; transition < CheckTransitionListSize; transition++) {
+			setMonitoredValue(limitCheck, transition % 2 == 0 ? aboveHighLimit : withinLimits);
+			limitCheck.performCheck();
+		}
+		REQUIRE(limitCheck.getCheckTransitions().size() == CheckTransitionListSize);
+
+		onBoardMonitoringService.addPMONLimitCheck(LimitCheckId, limitCheck);
+
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::count() == 1);
+		Message& report = ServiceTests::get(0);
+		CHECK(report.messageType == OnBoardMonitoringService::CheckTransitionReport);
+		CHECK(report.readUint16() == CheckTransitionListSize);
+		CHECK(onBoardMonitoringService.getPMONDefinition(LimitCheckId).get().getCheckTransitions().empty());
 
 		ServiceTests::reset();
 		Services.reset();

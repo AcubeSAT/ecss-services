@@ -66,7 +66,8 @@ private:
 	}
 
 	/**
-	 * Copies the check into a slot that no definition refers to, and adds it to the parameter monitoring list.
+	 * Copies the check into a slot that no definition refers to, and adds it to the parameter monitoring list. A check
+	 * that holds check transitions brings them along.
 	 */
 	template <typename Check>
 	void addPMON(PMONDefinitionId PMONId, etl::ivector<Check>& checks, const Check& check) {
@@ -87,6 +88,7 @@ private:
 			*slot = check;
 		}
 		parameterMonitoringList.insert({PMONId, etl::ref<PMON>(*slot)});
+		reportCheckTransitionsIfFull();
 	}
 
 	/**
@@ -252,11 +254,17 @@ public:
 	 * This function iterates through all PMON objects in the parameter monitoring list
 	 * and calls the performCheck method for each enabled PMON.
 	 *
-	 * It generates a TM[12,12] check transition report once the definitions hold CheckTransitionListSize check
-	 * transitions, or maximumTransitionReportingDelay monitoring intervals after the first of them (6.12.3.7d of
-	 * ECSS-E-ST-70-41C). The delay also counts while the parameter monitoring function is disabled.
+	 * It generates a TM[12,12] check transition report maximumTransitionReportingDelay monitoring intervals after the
+	 * first check transition (6.12.3.7d.2 of ECSS-E-ST-70-41C). The delay also counts while the parameter monitoring
+	 * function is disabled.
 	 */
 	void checkAll();
+
+	/**
+	 * Generates a TM[12,12] check transition report once the definitions hold CheckTransitionListSize check
+	 * transitions (6.12.3.7d.1 of ECSS-E-ST-70-41C). PMON::updateAfterCheck calls it after each transition it records.
+	 */
+	void reportCheckTransitionsIfFull();
 
 	/**
 	 * Enables the PMON definitions which correspond to the ids in TC[12,1].
