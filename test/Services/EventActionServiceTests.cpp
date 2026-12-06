@@ -123,9 +123,10 @@ TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 		REQUIRE(eventActionService.eventActionDefinitionMap.count(DefinitionID) == SingleDefinition);
 		CHECK(eventActionService.eventActionDefinitionMap.find(DefinitionID)->second.applicationID == SecondApplicationID);
 
-		addDefinitions.appendUint8(SingleDefinition);
-		appendEventAction(addDefinitions, ReplacingApplicationID, DefinitionID, ReplacingAction);
-		MessageParser::execute(addDefinitions);
+		Message replaceDefinition(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, ApplicationId);
+		replaceDefinition.appendUint8(SingleDefinition);
+		appendEventAction(replaceDefinition, ReplacingApplicationID, DefinitionID, ReplacingAction);
+		MessageParser::execute(replaceDefinition);
 
 		auto element = eventActionService.eventActionDefinitionMap.find(DefinitionID);
 		REQUIRE(element != eventActionService.eventActionDefinitionMap.end());

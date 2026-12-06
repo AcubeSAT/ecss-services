@@ -78,10 +78,10 @@ public:
 	 *
 	 * The request of each instruction is a full TC packet (ECSS 8.19.2.1).
 	 *
-	 * The checks performed on the request of each instruction (ECSS 6.19.8.1d) are:
+	 * The checks performed on the request of each instruction (ECSS 6.19.8.1d) are, in this order:
+	 * - the request is at most @ref ECSSTCRequestStringSize bytes long,
 	 * - the request is a TC packet that @ref MessageParser::parseNested accepts,
-	 * - the request is addressed to @ref ApplicationId,
-	 * - the request is at most @ref ECSSTCRequestStringSize bytes long.
+	 * - the request is addressed to @ref ApplicationId.
 	 * An instruction for an enabled event-action definition is rejected before its request is checked.
 	 * @throws ExecutionStartError For each instruction that it rejects (ECSS 6.19.8.1f): @ref
 	 * ErrorHandler::EventActionEnabledError, @ref ErrorHandler::EventActionRequestTooLarge, @ref
