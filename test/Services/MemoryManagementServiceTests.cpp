@@ -379,6 +379,17 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		CHECK(readObject() == InitialObjectContents);
 	}
 
+	SECTION("Reject a request that ends before N") {
+		Message request(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TC,
+		                ApplicationId);
+		request.appendOctetString(Path(MemoryObjectPath));
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
+	}
+
 	SECTION("Reject a request with fewer instructions than N") {
 		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, TwoInstructions);
 		appendLoadInstruction(request, StartOfObject, LoadedData);
@@ -629,6 +640,17 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		CHECK(ServiceTests::thrownError(ErrorHandler::NoInstructionsInRequest));
 		REQUIRE(ServiceTests::hasOneMessage());
 		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+	}
+
+	SECTION("Reject a request that ends before N") {
+		Message request(MemoryManagementService::ServiceType, MemoryManagementService::DumpObjectMemoryData, Message::TC,
+		                ApplicationId);
+		request.appendOctetString(Path(MemoryObjectPath));
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
 	}
 
 	SECTION("Reject a request with fewer instructions than N") {

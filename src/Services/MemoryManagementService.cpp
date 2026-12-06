@@ -181,6 +181,10 @@ void MemoryManagementService::StructuredDataMemoryManagementSubService::loadObje
 	}
 
 	const Path fullPath = request.readOctetString<FullPathSize>();
+	if (not ErrorHandler::assertRequest(request.readPosition + sizeof(InstructionType) <= request.dataSize, request,
+	                                    ErrorHandler::MessageTooShort)) {
+		return;
+	}
 	auto numberOfInstructions = request.read<InstructionType>();
 	if (numberOfInstructions == 0U) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NoInstructionsInRequest);
@@ -261,6 +265,10 @@ void MemoryManagementService::StructuredDataMemoryManagementSubService::checkObj
 void MemoryManagementService::StructuredDataMemoryManagementSubService::reportObjectMemoryData(Message& request,
                                                                                                MessageType reportType) const {
 	const Path fullPath = request.readOctetString<FullPathSize>();
+	if (not ErrorHandler::assertRequest(request.readPosition + sizeof(InstructionType) <= request.dataSize, request,
+	                                    ErrorHandler::MessageTooShort)) {
+		return;
+	}
 	auto numberOfInstructions = request.read<InstructionType>();
 	if (numberOfInstructions == 0U) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NoInstructionsInRequest);
