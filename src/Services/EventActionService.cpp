@@ -20,7 +20,7 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 		const ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
 		EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
 		const uint8_t* const request = message.data.data() + message.readPosition;
-		const auto requestSize = static_cast<uint16_t>(MessageParser::packetSize(request));
+		const auto requestSize = static_cast<uint16_t>(MessageParser::readPacketSize(request));
 		message.skipBytes(requestSize);
 
 		const auto existingDefinition = eventActionDefinitionMap.find(eventDefinitionID);
@@ -49,7 +49,7 @@ bool EventActionService::instructionsFit(const Message& message, uint8_t numberO
 		if ((requestPosition + CCSDSPrimaryHeaderSize) > message.dataSize) {
 			return false;
 		}
-		instructionPosition = requestPosition + MessageParser::packetSize(message.data.data() + requestPosition);
+		instructionPosition = requestPosition + MessageParser::readPacketSize(message.data.data() + requestPosition);
 	}
 	return instructionPosition <= message.dataSize;
 }
@@ -59,8 +59,7 @@ bool EventActionService::isValidRequest(const uint8_t* request, uint16_t request
 		return false;
 	}
 	const Message parsedRequest = MessageParser::parseNested(request, requestSize);
-	return (parsedRequest.packetType == Message::TC) && (parsedRequest.applicationId == ApplicationId) &&
-	       MessageParser::canExecute(parsedRequest);
+	return (parsedRequest.packetType == Message::TC) && (parsedRequest.applicationId == ApplicationId);
 }
 
 void EventActionService::deleteEventActionDefinitions(Message& message) {

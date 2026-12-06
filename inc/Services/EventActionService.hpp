@@ -83,8 +83,7 @@ public:
 	 * The checks performed on the request of each instruction, as ECSS 6.19.8.1d requires, are:
 	 * - the request is a TC packet that @ref MessageParser::parseNested accepts,
 	 * - the request is addressed to @ref ApplicationId,
-	 * - the request is at most @ref ECSSTCRequestStringSize bytes long,
-	 * - @ref MessageParser::canExecute accepts the service type and message type of the request.
+	 * - the request is at most @ref ECSSTCRequestStringSize bytes long.
 	 * If the request fails any of these checks, the instruction gets a @ref ErrorHandler::InstructionExecutionStartError,
 	 * as ECSS 6.19.8.1f requires, and the request gets no report of its own. A request whose primary header or CRC fails
 	 * is also logged as an internal error. An instruction that refers to an enabled event-action definition is rejected

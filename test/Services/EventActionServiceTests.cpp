@@ -160,11 +160,11 @@ TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 		ServiceTests::reset();
 	}
 
-	SECTION("Add an event action definition that is already enabled with a request that cannot be executed") {
+	SECTION("Add an event action definition that is already enabled with a request for another application process") {
 		constexpr EventDefinitionId enabledEventDefinitionID = 3;
-		constexpr ServiceTypeNum unknownServiceType = std::numeric_limits<ServiceTypeNum>::max();
+		constexpr ApplicationProcessId OtherApplicationId = ApplicationId + 1;
 		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-		const Message unexecutableAction(unknownServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		const Message unexecutableAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, OtherApplicationId);
 		addEventAction(enabledEventDefinitionID, action);
 		enableEventAction(enabledEventDefinitionID);
 		addEventAction(enabledEventDefinitionID, unexecutableAction);
@@ -242,7 +242,6 @@ TEST_CASE("Add event-action definitions with a request that cannot be executed T
 	constexpr EventDefinitionId rejectedEventDefinitionID = 1;
 	constexpr EventDefinitionId eventDefinitionID = 2;
 	constexpr ApplicationProcessId otherApplicationId = ApplicationId + 1;
-	constexpr ServiceTypeNum unknownServiceType = std::numeric_limits<ServiceTypeNum>::max();
 	constexpr uint8_t numberOfEventActionDefinitions = 2;
 	const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	const Message existingAction(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId);
@@ -251,14 +250,6 @@ TEST_CASE("Add event-action definitions with a request that cannot be executed T
 
 	SECTION("Addressed to another application process") {
 		unexecutableAction = Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, otherApplicationId);
-	}
-
-	SECTION("Unknown service type") {
-		unexecutableAction = Message(unknownServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	}
-
-	SECTION("Report message type of a known service") {
-		unexecutableAction = Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTestReport, Message::TC, ApplicationId);
 	}
 
 	SECTION("Telemetry packet") {
@@ -315,6 +306,20 @@ TEST_CASE("Add event-action definitions with a request that fails to parse TC[19
 	CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
 	CHECK(eventActionService.eventActionDefinitionMap.size() == SingleDefinition);
 	CHECK(eventActionService.eventActionDefinitionMap.count(eventDefinitionID) == SingleDefinition);
+}
+
+TEST_CASE("Add an event-action definition whose request is of a type this build doesn't execute TC[19,1]", "[service][st19]") {
+	Services.reset();
+	constexpr EventDefinitionId DefinitionID = 1;
+	const Message ReportTypeAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTestReport, Message::TC, ApplicationId);
+	addEventAction(DefinitionID, ReportTypeAction);
+
+	CHECK(ServiceTests::hasNoErrors());
+	REQUIRE(eventActionService.eventActionDefinitionMap.count(DefinitionID) == SingleDefinition);
+
+	enableEventAction(DefinitionID);
+	eventActionService.executeAction(DefinitionID);
+	CHECK(ServiceTests::thrownError(ErrorHandler::OtherMessageType));
 }
 
 TEST_CASE("Add event-action definitions with a request larger than a definition can hold TC[19,1]", "[service][st19]") {
