@@ -156,11 +156,11 @@ Message MessageParser::parsePacket(const uint8_t* data, uint32_t length, bool re
 		payloadLength -= CRCHelper::CRCField;
 	}
 
-	const auto secondaryHeader = (packetType == Message::TC) ? parseECSSTCHeader(data + CCSDSPrimaryHeaderSize, payloadLength, message)
+	const auto SecondaryHeader = (packetType == Message::TC) ? parseECSSTCHeader(data + CCSDSPrimaryHeaderSize, payloadLength, message)
 	                                                         : parseECSSTMHeader(data + CCSDSPrimaryHeaderSize, payloadLength, message);
-	if (not secondaryHeader.has_value()) {
+	if (not SecondaryHeader.has_value()) {
 		if (reportFailedAcceptance) {
-			ErrorHandler::reportError(message, secondaryHeader.error());
+			ErrorHandler::reportError(message, SecondaryHeader.error());
 		}
 		return {};
 	}
@@ -201,9 +201,9 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 Message MessageParser::parseECSSTC(const uint8_t* data) {
 	Message message;
 	message.packetType = Message::TC;
-	const auto secondaryHeader = parseECSSTCHeader(data, ECSSTCRequestStringSize, message);
-	if (not secondaryHeader.has_value()) {
-		ErrorHandler::reportError(message, secondaryHeader.error());
+	const auto SecondaryHeader = parseECSSTCHeader(data, ECSSTCRequestStringSize, message);
+	if (not SecondaryHeader.has_value()) {
+		ErrorHandler::reportError(message, SecondaryHeader.error());
 		return {};
 	}
 	return message;

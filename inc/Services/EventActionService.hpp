@@ -1,11 +1,12 @@
 #ifndef ECSS_SERVICES_EVENTACTIONSERVICE_HPP
 #define ECSS_SERVICES_EVENTACTIONSERVICE_HPP
 
-#include "Helpers/CRCHelper.hpp"
+#include "ErrorHandler.hpp"
 #include "Service.hpp"
 #include "Services/EventReportService.hpp"
 #include "etl/String.hpp"
 #include "etl/multimap.h"
+#include "etl/optional.h"
 
 /**
  * Implementation of ST[19] event-action Service
@@ -26,16 +27,20 @@ private:
 	bool eventActionFunctionStatus = false;
 
 	/**
-	 * Checks whether @p numberOfInstructions TC[19,1] instructions, starting at the read position of @p message, end
-	 * within its data, taking the size of each request from the packet data length field of its primary header
+	 * Checks that the TC[19,1] instructions from the read position of @p message end within its data. The size of
+	 * each request is read from the packet data length field of its primary header.
+	 *
+	 * @return True if all @p numberOfInstructions instructions fit
 	 */
-	static bool instructionsFit(const Message& message, uint8_t numberOfInstructions);
+	static bool canReadInstructions(const Message& message, uint8_t numberOfInstructions);
+
+	/**
+	 * Returns the error of the first check that the request of a TC[19,1] instruction fails, if any (ECSS 6.19.8.1d).
+	 */
+	static etl::optional<ErrorHandler::ExecutionStartErrorType> findRequestError(const uint8_t* request, uint16_t requestSize);
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 19;
-
-	static_assert(ECSSTCRequestStringSize >= (CCSDSPrimaryHeaderSize + ECSSSecondaryTCHeaderSize + (ECSSCRCIncluded ? CRCHelper::CRCField : 0U)),
-	              "An event-action definition cannot hold a TC packet");
 
 	enum MessageType : uint8_t {
 		AddEventAction = 1,
@@ -53,7 +58,7 @@ public:
 		ApplicationProcessId applicationID = 0;
 		inline static constexpr ApplicationProcessId MaxDefinitionID = 65535;
 		EventDefinitionId eventDefinitionID = MaxDefinitionID;
-		String<ECSSTCRequestStringSize> request = ""; ///< The request to release, as a TC packet
+		String<ECSSTCRequestStringSize> request = ""; ///< The TC packet to release
 		bool enabled = false;
 
 		EventActionDefinition(ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const uint8_t* request, uint16_t requestSize);
@@ -71,19 +76,19 @@ public:
 	/**
 	 * TC[19,1] add event-action definitions
 	 *
-	 * Each instruction contains the system identifier of the event definition and the request to release as a full TC
-	 * packet, as ECSS 8.19.2.1 specifies.
+	 * The request of each instruction is a full TC packet (ECSS 8.19.2.1).
 	 *
-	 * The checks performed on the request of each instruction, as ECSS 6.19.8.1d requires, are:
+	 * The checks performed on the request of each instruction (ECSS 6.19.8.1d) are:
 	 * - the request is a TC packet that @ref MessageParser::parseNested accepts,
 	 * - the request is addressed to @ref ApplicationId,
 	 * - the request is at most @ref ECSSTCRequestStringSize bytes long.
-	 * If the request fails one of these checks, the instruction gets @ref ErrorHandler::InvalidEventActionRequest,
-	 * @ref ErrorHandler::EventActionRequestForOtherApplicationProcess or @ref ErrorHandler::EventActionRequestTooLarge,
-	 * as ECSS 6.19.8.1f requires, and the request gets no report of its own. A request whose primary header or CRC fails
-	 * is also logged as an internal error. An instruction that refers to an enabled event-action definition is rejected
-	 * with an @ref ErrorHandler::EventActionEnabledError before its request is checked. If the instructions run past the
-	 * end of the TC[19,1], a single @ref ErrorHandler::MessageTooShort is issued and no event-action definition is added.
+	 * An instruction for an enabled event-action definition is rejected before its request is checked.
+	 * @throws ExecutionStartError For each instruction that it rejects (ECSS 6.19.8.1f): @ref
+	 * ErrorHandler::EventActionEnabledError, @ref ErrorHandler::EventActionRequestTooLarge, @ref
+	 * ErrorHandler::InvalidEventActionRequest, @ref ErrorHandler::EventActionRequestForOtherApplicationProcess or @ref
+	 * ErrorHandler::EventActionDefinitionsMapIsFull.
+	 * @throws AcceptanceError If the instructions run past the end of the TC[19,1], a single @ref
+	 * ErrorHandler::MessageTooShort is issued and no event-action definition is added.
 	 */
 	void addEventActionDefinitions(Message& message);
 

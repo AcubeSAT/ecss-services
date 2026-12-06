@@ -64,11 +64,9 @@ public:
 	static Message parse(const uint8_t* data, uint32_t length);
 
 	/**
-	 * Parse a packet that another request carries, such as the request of an event-action definition, as @ref parse
-	 * does, but without reporting a failed acceptance
+	 * Parse a packet that another request carries, without reporting a failed acceptance
 	 *
-	 * No application process has received such a packet, so the request that carries it reports the failure. Internal
-	 * errors, such as a wrong CRC, are logged as by @ref parse.
+	 * The request that carries the packet reports the failure. Internal errors are logged as in @ref parse.
 	 *
 	 * @param data The packet (not null-terminated)
 	 * @param length The size of the packet

@@ -13,32 +13,23 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 		return;
 	}
 	NumberOfEventActionDefinitions numberOfEventActionDefinitions = message.read<NumberOfEventActionDefinitions>();
-	if (not ErrorHandler::assertRequest(instructionsFit(message, numberOfEventActionDefinitions), message, ErrorHandler::MessageTooShort)) {
+	if (not ErrorHandler::assertRequest(canReadInstructions(message, numberOfEventActionDefinitions), message, ErrorHandler::MessageTooShort)) {
 		return;
 	}
 	while (numberOfEventActionDefinitions-- != 0) {
 		const ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
 		EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
-		const uint8_t* const request = message.data.data() + message.readPosition;
-		const auto requestSize = static_cast<uint16_t>(MessageParser::readPacketSize(request));
-		message.skipBytes(requestSize);
+		const uint8_t* const RequestData = message.data.data() + message.readPosition;
+		const auto RequestSize = static_cast<uint16_t>(MessageParser::readPacketSize(RequestData));
+		message.skipBytes(RequestSize);
 
 		const auto existingDefinition = eventActionDefinitionMap.find(eventDefinitionID);
 		if ((existingDefinition != eventActionDefinitionMap.end()) && existingDefinition->second.enabled) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionEnabledError);
 			continue;
 		}
-		if (requestSize > ECSSTCRequestStringSize) {
-			ErrorHandler::reportError(message, ErrorHandler::EventActionRequestTooLarge);
-			continue;
-		}
-		const Message ParsedRequest = MessageParser::parseNested(request, requestSize);
-		if (ParsedRequest.packetType != Message::TC) {
-			ErrorHandler::reportError(message, ErrorHandler::InvalidEventActionRequest);
-			continue;
-		}
-		if (ParsedRequest.applicationId != ApplicationId) {
-			ErrorHandler::reportError(message, ErrorHandler::EventActionRequestForOtherApplicationProcess);
+		if (const auto RequestError = findRequestError(RequestData, RequestSize)) {
+			ErrorHandler::reportError(message, *RequestError);
 			continue;
 		}
 		if (existingDefinition != eventActionDefinitionMap.end()) {
@@ -47,20 +38,34 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionDefinitionsMapIsFull);
 			continue;
 		}
-		eventActionDefinitionMap.insert({eventDefinitionID, EventActionDefinition(applicationID, eventDefinitionID, request, requestSize)});
+		eventActionDefinitionMap.insert({eventDefinitionID, EventActionDefinition(applicationID, eventDefinitionID, RequestData, RequestSize)});
 	}
 }
 
-bool EventActionService::instructionsFit(const Message& message, uint8_t numberOfInstructions) {
+bool EventActionService::canReadInstructions(const Message& message, uint8_t numberOfInstructions) {
 	uint32_t instructionPosition = message.readPosition;
 	for (uint8_t instruction = 0; instruction < numberOfInstructions; instruction++) {
-		const uint32_t requestPosition = instructionPosition + sizeof(ApplicationProcessId) + sizeof(EventDefinitionId);
-		if ((requestPosition + CCSDSPrimaryHeaderSize) > message.dataSize) {
+		const uint32_t RequestPosition = instructionPosition + sizeof(ApplicationProcessId) + sizeof(EventDefinitionId);
+		if ((RequestPosition + CCSDSPrimaryHeaderSize) > message.dataSize) {
 			return false;
 		}
-		instructionPosition = requestPosition + MessageParser::readPacketSize(message.data.data() + requestPosition);
+		instructionPosition = RequestPosition + MessageParser::readPacketSize(message.data.data() + RequestPosition);
 	}
 	return instructionPosition <= message.dataSize;
+}
+
+etl::optional<ErrorHandler::ExecutionStartErrorType> EventActionService::findRequestError(const uint8_t* request, uint16_t requestSize) {
+	if (requestSize > ECSSTCRequestStringSize) {
+		return ErrorHandler::EventActionRequestTooLarge;
+	}
+	const Message ParsedRequest = MessageParser::parseNested(request, requestSize);
+	if (ParsedRequest.packetType != Message::TC) {
+		return ErrorHandler::InvalidEventActionRequest;
+	}
+	if (ParsedRequest.applicationId != ApplicationId) {
+		return ErrorHandler::EventActionRequestForOtherApplicationProcess;
+	}
+	return etl::nullopt;
 }
 
 void EventActionService::deleteEventActionDefinitions(Message& message) {
