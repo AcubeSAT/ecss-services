@@ -569,6 +569,13 @@ TEST_CASE("TC[11,4] Activity insertion with more instructions than its data hold
 		constexpr uint16_t NumberOfInstructions = std::numeric_limits<uint16_t>::max();
 		receivedMessage.appendUint16(NumberOfInstructions);
 		appendInstruction(receivedMessage, ReleaseTime, Request);
+		MessageParser::execute(receivedMessage);
+
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+		const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+		REQUIRE(ScheduledActivities.size() == SingleActivity);
+		CHECK(ScheduledActivities.at(0)->request == Request);
 	}
 
 	SECTION("The request of the last instruction runs past the end of the data") {
@@ -580,15 +587,14 @@ TEST_CASE("TC[11,4] Activity insertion with more instructions than its data hold
 		appendInstruction(receivedMessage, ReleaseTime, Request);
 		receivedMessage.appendDefaultCUCTimeStamp(ReleaseTime);
 		receivedMessage.appendString(truncatedRequest);
+		MessageParser::execute(receivedMessage);
+
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+		const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
+		REQUIRE(ScheduledActivities.size() == SingleActivity);
+		CHECK(ScheduledActivities.at(0)->request == Request);
 	}
-
-	MessageParser::execute(receivedMessage);
-	CHECK(ServiceTests::countErrors() == SingleError);
-	CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
-
-	const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
-	REQUIRE(ScheduledActivities.size() == SingleActivity);
-	CHECK(ScheduledActivities.at(0)->request == Request);
 }
 
 TEST_CASE("TC[11,15] Time shift all scheduled activities", "[service][st11]") {
