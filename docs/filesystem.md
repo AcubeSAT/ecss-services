@@ -27,8 +27,8 @@ These functions handle basic file creation and deletion. They should:
 #### Read and Write Files
 
 ```cpp
-etl::expected<void, FileReadError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
-etl::expected<void, FileWriteError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
+etl::expected<void, FileAccessError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
+etl::expected<void, FileAccessError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
 ```
 
 These functions handle file content operations. They should:
@@ -39,7 +39,7 @@ These functions handle file content operations. They should:
 
 Before it calls them, the Memory Management service checks with `getFileAttributes()` that the file exists, that the
 area starts inside the file, and that a file to write is not locked. It calls them on the task that executes the
-TC[6,1] or TC[6,3] request. Each call moves at most one message of data.
+TC[6,1], TC[6,3] or TC[6,7] request. Each call moves at most one message of data.
 
 #### Find Files
 
@@ -51,6 +51,17 @@ This function finds the files directly in a repository whose names match a searc
 - Leave sub-directories out of the search
 - Set `foundFiles.isTruncated` when more files match than `foundFiles.paths` can hold
 - Return `etl::nullopt` on success
+
+#### Copy and Move Files
+
+```cpp
+void startFileCopyOperation(FileCopyOperationId operationId);
+bool copyOperationInvolvesLocalPath(const Path& source, const Path& destination);
+```
+
+These functions handle the file copy operations of TC[23,14] and TC[23,15]. They should:
+- Copy or move the file of the operation, and report its progress and its end to the File Management service
+- Tell whether a copy involves a local path. A copy between two remote repositories is rejected.
 
 ### Directory Operations
 
@@ -73,7 +84,7 @@ These functions manage directories. They should:
 
 ```cpp
 etl::optional<NodeType> getNodeType(const Path& path);
-etl::result<Attributes, FileAttributeError> getFileAttributes(const Path& path);
+etl::expected<Attributes, FileAttributeError> getFileAttributes(const Path& path);
 ```
 
 These functions provide metadata about filesystem nodes. They should:
@@ -116,8 +127,8 @@ For a reference implementation, see the x86 platform implementation in
 The filesystem interface uses several error enums:
 - `FileCreationError` for file creation issues
 - `FileDeletionError` for file deletion issues
-- `FileReadError` for read operation failures
-- `FileWriteError` for write operation failures
+- `FileAccessError` for read and write failures
+- `FileCopyError` for file copy failures
 - `FileSearchError` for file search failures
 - `FilePermissionModificationError` for lock/unlock failures
 - `DirectoryCreationError` for directory creation issues
