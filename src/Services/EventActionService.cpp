@@ -28,8 +28,17 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionEnabledError);
 			continue;
 		}
-		if (not isValidRequest(request, requestSize)) {
-			ErrorHandler::reportError(message, ErrorHandler::InstructionExecutionStartError);
+		if (requestSize > ECSSTCRequestStringSize) {
+			ErrorHandler::reportError(message, ErrorHandler::EventActionRequestTooLarge);
+			continue;
+		}
+		const Message ParsedRequest = MessageParser::parseNested(request, requestSize);
+		if (ParsedRequest.packetType != Message::TC) {
+			ErrorHandler::reportError(message, ErrorHandler::InvalidEventActionRequest);
+			continue;
+		}
+		if (ParsedRequest.applicationId != ApplicationId) {
+			ErrorHandler::reportError(message, ErrorHandler::EventActionRequestForOtherApplicationProcess);
 			continue;
 		}
 		if (existingDefinition != eventActionDefinitionMap.end()) {
@@ -52,14 +61,6 @@ bool EventActionService::instructionsFit(const Message& message, uint8_t numberO
 		instructionPosition = requestPosition + MessageParser::readPacketSize(message.data.data() + requestPosition);
 	}
 	return instructionPosition <= message.dataSize;
-}
-
-bool EventActionService::isValidRequest(const uint8_t* request, uint16_t requestSize) {
-	if (requestSize > ECSSTCRequestStringSize) {
-		return false;
-	}
-	const Message parsedRequest = MessageParser::parseNested(request, requestSize);
-	return (parsedRequest.packetType == Message::TC) && (parsedRequest.applicationId == ApplicationId);
 }
 
 void EventActionService::deleteEventActionDefinitions(Message& message) {

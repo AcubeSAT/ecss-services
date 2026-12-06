@@ -31,12 +31,6 @@ private:
 	 */
 	static bool instructionsFit(const Message& message, uint8_t numberOfInstructions);
 
-	/**
-	 * Checks whether the request of a TC[19,1] instruction, as a TC packet, can be held by an event-action definition
-	 * and executed when it is released
-	 */
-	static bool isValidRequest(const uint8_t* request, uint16_t requestSize);
-
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 19;
 
@@ -84,7 +78,8 @@ public:
 	 * - the request is a TC packet that @ref MessageParser::parseNested accepts,
 	 * - the request is addressed to @ref ApplicationId,
 	 * - the request is at most @ref ECSSTCRequestStringSize bytes long.
-	 * If the request fails any of these checks, the instruction gets a @ref ErrorHandler::InstructionExecutionStartError,
+	 * If the request fails one of these checks, the instruction gets @ref ErrorHandler::InvalidEventActionRequest,
+	 * @ref ErrorHandler::EventActionRequestForOtherApplicationProcess or @ref ErrorHandler::EventActionRequestTooLarge,
 	 * as ECSS 6.19.8.1f requires, and the request gets no report of its own. A request whose primary header or CRC fails
 	 * is also logged as an internal error. An instruction that refers to an enabled event-action definition is rejected
 	 * with an @ref ErrorHandler::EventActionEnabledError before its request is checked. If the instructions run past the

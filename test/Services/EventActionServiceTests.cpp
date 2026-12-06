@@ -12,6 +12,7 @@ EventActionService& eventActionService = Services.eventAction;
 static constexpr ApplicationProcessId EventApplicationID = 0;
 static constexpr uint8_t SingleDefinition = 1;
 static constexpr uint64_t SingleError = 1;
+static constexpr ApplicationProcessId OtherApplicationId = ApplicationId + 1;
 
 /**
  * Appends a TC[19,1] instruction, with the bytes of @p request as its request.
@@ -162,12 +163,11 @@ TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 
 	SECTION("Add an event action definition that is already enabled with a request for another application process") {
 		constexpr EventDefinitionId enabledEventDefinitionID = 3;
-		constexpr ApplicationProcessId OtherApplicationId = ApplicationId + 1;
 		const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-		const Message unexecutableAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, OtherApplicationId);
+		const Message OtherApplicationAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, OtherApplicationId);
 		addEventAction(enabledEventDefinitionID, action);
 		enableEventAction(enabledEventDefinitionID);
-		addEventAction(enabledEventDefinitionID, unexecutableAction);
+		addEventAction(enabledEventDefinitionID, OtherApplicationAction);
 
 		CHECK(ServiceTests::countErrors() == SingleError);
 		CHECK(ServiceTests::thrownError(ErrorHandler::EventActionEnabledError));
@@ -237,33 +237,24 @@ TEST_CASE("Add event-action definitions with more instructions than their data h
 	CHECK(eventActionService.eventActionDefinitionMap.empty());
 }
 
-TEST_CASE("Add event-action definitions with a request that cannot be executed TC[19,1]", "[service][st19]") {
+TEST_CASE("Add event-action definitions with a request for another application process TC[19,1]", "[service][st19]") {
 	Services.reset();
 	constexpr EventDefinitionId rejectedEventDefinitionID = 1;
 	constexpr EventDefinitionId eventDefinitionID = 2;
-	constexpr ApplicationProcessId otherApplicationId = ApplicationId + 1;
 	constexpr uint8_t numberOfEventActionDefinitions = 2;
 	const Message action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	const Message existingAction(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId);
+	const Message OtherApplicationAction(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, OtherApplicationId);
 	addEventAction(rejectedEventDefinitionID, existingAction);
-	Message unexecutableAction;
-
-	SECTION("Addressed to another application process") {
-		unexecutableAction = Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, otherApplicationId);
-	}
-
-	SECTION("Telemetry packet") {
-		unexecutableAction = Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TM, ApplicationId);
-	}
 
 	Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
 	addDefinitions.appendUint8(numberOfEventActionDefinitions);
-	appendEventAction(addDefinitions, EventApplicationID, rejectedEventDefinitionID, unexecutableAction);
+	appendEventAction(addDefinitions, EventApplicationID, rejectedEventDefinitionID, OtherApplicationAction);
 	appendEventAction(addDefinitions, EventApplicationID, eventDefinitionID, action);
 	MessageParser::execute(addDefinitions);
 
 	CHECK(ServiceTests::countErrors() == SingleError);
-	CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+	CHECK(ServiceTests::thrownError(ErrorHandler::EventActionRequestForOtherApplicationProcess));
 	CHECK(eventActionService.eventActionDefinitionMap.size() == numberOfEventActionDefinitions);
 	REQUIRE(eventActionService.eventActionDefinitionMap.count(rejectedEventDefinitionID) == SingleDefinition);
 	CHECK(eventActionService.eventActionDefinitionMap.find(rejectedEventDefinitionID)->second.request == MessageParser::compose(existingAction));
@@ -271,7 +262,7 @@ TEST_CASE("Add event-action definitions with a request that cannot be executed T
 	CHECK(eventActionService.eventActionDefinitionMap.find(eventDefinitionID)->second.request == MessageParser::compose(action));
 }
 
-TEST_CASE("Add event-action definitions with a request that fails to parse TC[19,1]", "[service][st19]") {
+TEST_CASE("Add event-action definitions with a request that cannot be parsed as a TC packet TC[19,1]", "[service][st19]") {
 	Services.reset();
 	constexpr EventDefinitionId rejectedEventDefinitionID = 1;
 	constexpr EventDefinitionId eventDefinitionID = 2;
@@ -282,6 +273,10 @@ TEST_CASE("Add event-action definitions with a request that fails to parse TC[19
 
 	SECTION("The PUS version of the request is not 2") {
 		unparsableRequest[CCSDSPrimaryHeaderSize] = unsupportedPUSVersion;
+	}
+
+	SECTION("The request is a telemetry packet") {
+		unparsableRequest = MessageParser::compose(Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TM, ApplicationId));
 	}
 
 	SECTION("The request is a telemetry packet whose PUS version is not 2") {
@@ -303,7 +298,7 @@ TEST_CASE("Add event-action definitions with a request that fails to parse TC[19
 	MessageParser::execute(addDefinitions);
 
 	CHECK(ServiceTests::countErrors() == SingleError);
-	CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+	CHECK(ServiceTests::thrownError(ErrorHandler::InvalidEventActionRequest));
 	CHECK(eventActionService.eventActionDefinitionMap.size() == SingleDefinition);
 	CHECK(eventActionService.eventActionDefinitionMap.count(eventDefinitionID) == SingleDefinition);
 }
@@ -345,7 +340,7 @@ TEST_CASE("Add event-action definitions with a request larger than a definition 
 		addEventAction(eventDefinitionID, action);
 
 		CHECK(ServiceTests::countErrors() == SingleError);
-		CHECK(ServiceTests::thrownError(ErrorHandler::InstructionExecutionStartError));
+		CHECK(ServiceTests::thrownError(ErrorHandler::EventActionRequestTooLarge));
 		CHECK(eventActionService.eventActionDefinitionMap.empty());
 	}
 }
