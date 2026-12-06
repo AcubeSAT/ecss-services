@@ -1,9 +1,13 @@
 #include "ECSS_Configuration.hpp"
 #ifdef SERVICE_EVENTACTION
 
+#include "Helpers/CRCHelper.hpp"
 #include "Message.hpp"
 #include "MessageParser.hpp"
 #include "Services/EventActionService.hpp"
+
+static_assert(ECSSTCRequestStringSize >= (CCSDSPrimaryHeaderSize + ECSSSecondaryTCHeaderSize + CRCHelper::CRCField),
+              "An event-action definition cannot hold a TC packet");
 
 EventActionService::EventActionDefinition::EventActionDefinition(ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const uint8_t* request, uint16_t requestSize)
     : applicationID(applicationID), eventDefinitionID(eventDefinitionID), request(request, requestSize) {}

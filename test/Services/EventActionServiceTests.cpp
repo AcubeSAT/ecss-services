@@ -342,7 +342,7 @@ TEST_CASE("Add event-action definitions with a request that cannot be parsed as 
 			constexpr char FlippedBit = 1;
 			constexpr uint64_t ErrorCount = 2;
 			String<CCSDSMaxMessageSize> unparsableRequest = MessageParser::compose(Action);
-			unparsableRequest.back() = static_cast<char>(unparsableRequest.back() ^ FlippedBit);
+			unparsableRequest.back() ^= FlippedBit;
 			appendEventAction(addDefinitions, EventApplicationID, RejectedEventDefinitionID, unparsableRequest);
 			appendEventAction(addDefinitions, EventApplicationID, DefinitionID, Action);
 			MessageParser::execute(addDefinitions);
