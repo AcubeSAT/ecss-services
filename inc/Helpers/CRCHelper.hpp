@@ -2,6 +2,7 @@
 #define ECSS_SERVICES_CRCHELPER_HPP
 
 #include <cstdint>
+#include <etl/crc16_ccitt.h>
 #include "Helpers/TypeDefinitions.hpp"
 
 class CRCHelper {
@@ -28,6 +29,11 @@ public:
 	 * The number of bytes in the CRC field
 	 */
 	static constexpr CRCSize CRCField = 2U;
+
+	/**
+	 * The CRC16 engine that calculateCRC() uses. Its add() continues a checksum over data that comes in parts.
+	 */
+	using Engine = etl::crc16_ccitt;
 	
 	/**
 	 * Actual CRC calculation function.

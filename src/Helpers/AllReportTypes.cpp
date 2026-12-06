@@ -49,6 +49,7 @@ namespace AllReportTypes {
 
 	[[maybe_unused]] constexpr MessageTypeNum ST06Reports[] = {
 	    MemoryManagementService::MessageType::CheckRawMemoryDataReport,
+	    MemoryManagementService::MessageType::CheckedObjectMemoryDataReport,
 	    MemoryManagementService::MessageType::DumpedObjectMemoryDataReport,
 	    MemoryManagementService::MessageType::DumpRawMemoryDataReport};
 

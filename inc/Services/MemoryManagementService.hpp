@@ -32,6 +32,8 @@ public:
 		DumpedObjectMemoryDataReport = 4,
 		DumpRawMemoryData = 5,
 		DumpRawMemoryDataReport = 6,
+		CheckObjectMemoryData = 7,
+		CheckedObjectMemoryDataReport = 8,
 		CheckRawMemoryData = 9,
 		CheckRawMemoryDataReport = 10,
 	};
@@ -87,11 +89,13 @@ public:
 	 * identifier (6.6.4.3b, 6.6.4.3d).
 	 * @note We assume that only one memory is managed by the current subservice. That means that we don't read the first byte(s) in any of the TC/TMs to get the memory ID.
 	 * @note The subservice has write access to the memory (6.6.4.2c). A locked file is write protected.
-	 * @note There is no checksumming (6.6.4.1a). The memory access alignment is 1 byte. A request can contain several
-	 * instructions (8.6.1b).
+	 * @note Loads and dumps carry no checksum (6.6.4.1a). The memory access alignment is 1 byte. A request can contain
+	 * several instructions (8.6.1b).
+	 * @note The subservice can check object memory data (6.6.4.6a). The checksums of TM[6,8] are the CRC16 that
+	 * CRCHelper calculates.
 	 * @note A file has no maximum size. A load can start at any offset up to the end of the file, and the file grows
 	 * when the data goes past its end.
-	 * @note A request without instructions is rejected (6.6.4.4b, 6.6.4.5b).
+	 * @note A request without instructions is rejected (6.6.4.4b, 6.6.4.5b, 6.6.4.6b).
 	 */
 	class StructuredDataMemoryManagementSubService {
 		MemoryManagementService& mainService;
@@ -123,10 +127,22 @@ public:
 		 */
 		void dumpObjectMemoryData(Message& request) const;
 
+		/**
+		 * TC[6,7] check object memory data
+		 *
+		 * @details Calculates the checksum of the area of each instruction and sends all of them in one TM[6,8]
+		 * report. An instruction whose area goes past the end of the file is rejected and left out of the report
+		 * (6.6.4.6f-j). The request is rejected if the file does not exist (6.6.4.6c) or if the report does not fit
+		 * in one message. A failed read stops the request with a failed completion of execution, and no report is
+		 * sent.
+		 * @param request The TC[6,7] request message
+		 */
+		void checkObjectMemoryData(Message& request) const;
+
 	private:
 		/**
-		 * The size of the offset and the data length that start each instruction of TC[6,1] and TC[6,3] and each
-		 * notification of TM[6,4] (8.6.2.1, 8.6.2.3, 8.6.2.4)
+		 * The size of the offset and the data length that start each instruction of TC[6,1], TC[6,3] and TC[6,7] and
+		 * each notification of TM[6,4] and TM[6,8] (8.6.2.1, 8.6.2.3, 8.6.2.4, 8.6.2.7, 8.6.2.8)
 		 */
 		static constexpr uint16_t InstructionHeaderSize = sizeof(FileOffset) + sizeof(MemoryDataLength);
 
@@ -142,19 +158,28 @@ public:
 		static bool checkLoadInstructions(Message& request, InstructionType numberOfInstructions, size_t objectSize);
 
 		/**
-		 * Counts the instructions of a TC[6,3] request whose area lies inside the file. The failed starts of execution
-		 * of the other instructions are reported only for a request that isn't rejected (6.6.4.5c, 6.6.4.5g).
-		 * @param request The TC[6,3] request, with its read position at the first instruction
+		 * Executes a TC[6,3] or TC[6,7] request, after its message type is checked. It sends one report with a
+		 * notification for each area that lies inside the file (6.6.4.5, 6.6.4.6).
+		 * @param request The TC[6,3] or TC[6,7] request message
+		 * @param reportType DumpedObjectMemoryDataReport or CheckedObjectMemoryDataReport
+		 */
+		void reportObjectMemoryData(Message& request, MessageType reportType) const;
+
+		/**
+		 * Counts the instructions of a TC[6,3] or TC[6,7] request whose area lies inside the file. The failed starts of
+		 * execution of the other instructions are reported only for a request that isn't rejected (6.6.4.5c,
+		 * 6.6.4.5g, 6.6.4.6g).
+		 * @param request The request, with its read position at the first instruction
 		 * @param numberOfInstructions The number of instructions in the request
 		 * @param fullPath The base of the request
 		 * @param objectSize The size of the file
-		 * @return The number of valid instructions, or nothing if the TM[6,4] report does not fit in one message
-		 * (6.6.4.5c4) or the request is too short
+		 * @param reportType The type of the report that answers the request
+		 * @return The number of valid instructions, or nothing if the report does not fit in one message (6.6.4.5c4)
+		 * or the request is too short
 		 */
-		static etl::optional<InstructionType> countValidDumpInstructions(Message& request,
-		                                                                 InstructionType numberOfInstructions,
-		                                                                 const Filesystem::Path& fullPath,
-		                                                                 size_t objectSize);
+		static etl::optional<InstructionType> countValidInstructions(Message& request, InstructionType numberOfInstructions,
+		                                                             const Filesystem::Path& fullPath, size_t objectSize,
+		                                                             MessageType reportType);
 
 		/**
 		 * Checks whether the area of @p length bytes that starts at @p offset lies inside a file of @p objectSize bytes
@@ -171,6 +196,17 @@ public:
 		 */
 		static bool appendDumpedStructuredData(Message& report, const Filesystem::Path& fullPath, FileOffset offset,
 		                                       MemoryDataLength readLength);
+
+		/**
+		 * Calculates the checksum of an area of a file and appends its offset, length and checksum to a TM[6,8] report
+		 * @param report The TM[6,8] report, which already contains the base and N (8.6.2.8)
+		 * @param fullPath The path of the file
+		 * @param offset The offset of the area
+		 * @param length The length of the area
+		 * @return False if the file could not be read
+		 */
+		static bool appendCheckedStructuredData(Message& report, const Filesystem::Path& fullPath, FileOffset offset,
+		                                        MemoryDataLength length);
 	};
 
 	/**

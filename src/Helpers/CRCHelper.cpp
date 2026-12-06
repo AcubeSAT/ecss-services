@@ -1,8 +1,7 @@
 #include "Helpers/CRCHelper.hpp"
-#include <etl/crc16_ccitt.h>
 
 uint16_t CRCHelper::calculateCRC(const uint8_t* message, uint32_t length) {
-	etl::crc16_ccitt CRCEngine;
+	Engine CRCEngine;
 
     CRCEngine.add(message, message + length);
 	
