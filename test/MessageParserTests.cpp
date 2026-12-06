@@ -258,6 +258,31 @@ TEST_CASE("TM spacecraft time reference status round trip", "[MessageParser]") {
 	CHECK_FALSE(message == messageWithDifferentStatus);
 }
 
+TEST_CASE("TC acknowledgement flags round trip", "[MessageParser]") {
+	constexpr ApplicationProcessUserId SourceId = 5;
+	constexpr SequenceCount PacketSequenceCount = 22;
+	constexpr uint8_t AllAcknowledgementFlags = 0x0FU;
+	constexpr uint8_t OtherAcknowledgementFlags = 0x01U;
+	constexpr uint8_t PUSVersionAndAllAcknowledgementFlags = 0x2FU;
+	Message message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, SourceId);
+	message.packetSequenceCount = PacketSequenceCount;
+	message.acknowledgementFlags = AllAcknowledgementFlags;
+
+	String<CCSDSMaxMessageSize> createdPacket = MessageParser::compose(message);
+	CHECK(static_cast<uint8_t>(createdPacket[CCSDSPrimaryHeaderSize]) == PUSVersionAndAllAcknowledgementFlags);
+
+	Message parsedMessage = MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket.data()), createdPacket.size());
+	CHECK(parsedMessage.acknowledgementFlags == AllAcknowledgementFlags);
+
+	String<CCSDSMaxMessageSize> recomposedPacket = MessageParser::compose(parsedMessage);
+	CHECK(recomposedPacket.size() == createdPacket.size());
+	CHECK(memcmp(recomposedPacket.data(), createdPacket.data(), createdPacket.size()) == 0);
+
+	Message messageWithOtherFlags = parsedMessage;
+	messageWithOtherFlags.acknowledgementFlags = OtherAcknowledgementFlags;
+	CHECK_FALSE(parsedMessage == messageWithOtherFlags);
+}
+
 TEST_CASE("TC packet too short returns empty message", "[MessageParser]") {
     uint8_t packet[] = {0x18, 0x07, 0xe0};
     Message message = MessageParser::parse(packet, sizeof(packet));
@@ -404,4 +429,20 @@ TEST_CASE("TM message initialization and consistency explicit constructor", "[Me
 	CHECK(parsedMessage.destinationId == 42);
 	CHECK(parsedMessage.dataSize == message.dataSize);
 	CHECK(memcmp(parsedMessage.data.begin(), message.data.begin(), message.dataSize) == 0);
+}
+
+TEST_CASE("Packet size from the primary header", "[MessageParser]") {
+	SECTION("Composed packet") {
+		const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		const String<CCSDSMaxMessageSize> Packet = MessageParser::compose(Request);
+
+		CHECK(MessageParser::readPacketSize(reinterpret_cast<const uint8_t*>(Packet.data())) == Packet.size());
+	}
+
+	SECTION("Largest packet data length") {
+		constexpr uint32_t LargestPacketDataFieldSize = std::numeric_limits<uint16_t>::max() + 1;
+		const std::vector<uint8_t> Packet = createPacket(Message::TC, LargestPacketDataFieldSize);
+
+		CHECK(MessageParser::readPacketSize(Packet.data()) == Packet.size());
+	}
 }

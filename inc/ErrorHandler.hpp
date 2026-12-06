@@ -509,6 +509,28 @@ public:
 		 * New start time tag is in the future - during the change open retrieval starting time tag TC[15,14]
 		 */
 		NewStartTimeTagIsInTheFuture = 83,
+		/**
+		 * Attempt to insert an activity into a time-based schedule that holds the maximum number of activities (ST[11])
+		 */
+		TimeBasedScheduleIsFull = 86,
+		/**
+		 * Attempt to insert an activity whose release time is earlier than the current time plus the time margin
+		 * (ST[11])
+		 */
+		ReleaseTimeTooEarly = 87,
+		/**
+		 * Attempt to insert an activity whose request is larger than TimeBasedSchedulingService::MaxRequestSize (ST[11])
+		 */
+		ScheduledRequestTooLarge = 88,
+		/**
+		 * Attempt to insert an activity whose request cannot be parsed as a TC packet (ST[11])
+		 */
+		InvalidScheduledRequest = 89,
+		/**
+		 * Attempt to insert an activity with a TC[11,4] or a request that is addressed to another application process
+		 * (ST[11])
+		 */
+		ActivityForOtherApplicationProcess = 90,
 	};
 
 	/**

@@ -6,6 +6,7 @@
 #include "MessageParser.hpp"
 #include "Service.hpp"
 #include "etl/list.h"
+#include "etl/optional.h"
 #include "etl/reference_flat_multiset.h"
 
 // Include platform specific files
@@ -83,13 +84,18 @@ private:
 	 */
 	struct ScheduledActivity {
 		Message request;                         ///< Hold the received command request
-		RequestID requestID;                     ///< Request ID, characteristic of the definition
+		RequestID requestID;                     ///< The source ID, application process ID and sequence count of the request
 		Time::DefaultCUC requestReleaseTime{0}; ///< Keep the command release time
 
 		bool operator<(const ScheduledActivity& rightSide) const {
 			return requestReleaseTime < rightSide.requestReleaseTime;
 		}
 	};
+
+	/**
+	 * The size of the release time that Message::appendDefaultCUCTimeStamp() writes in a TC[11,4] instruction
+	 */
+	inline static constexpr uint16_t ReleaseTimeSize = sizeof(uint32_t);
 
 	/**
 	 * @brief Hold the scheduled activities
@@ -115,8 +121,25 @@ private:
      */
 	void notifyNewActivityAddition();
 
+	/**
+	 * Finds the size of the request of the TC[11,4] instruction at the read position of @p request, from the packet
+	 * data length field of the request's primary header.
+	 * It reports an @ref ErrorHandler::MessageTooShort error if the instruction runs past the end of @p request.
+	 *
+	 * @return The size of the request, if @p request contains the whole instruction
+	 */
+	static etl::optional<uint16_t> findRequestSize(const Message& request);
+
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 11;
+
+	/**
+	 * The size of the largest TC packet that an activity can hold as its request. A TM[11,10] can report a full
+	 * schedule of requests of this size.
+	 */
+	inline static constexpr uint16_t MaxRequestSize = 98;
+	static_assert(ECSSMaxNumberOfTimeSchedActivities <= ((ECSSMaxMessageSize - sizeof(uint16_t)) / (ReleaseTimeSize + MaxRequestSize)),
+	              "A TM[11,10] cannot report a full schedule of requests of MaxRequestSize");
 
 	enum MessageType : uint8_t {
 		EnableTimeBasedScheduleExecutionFunction = 1,
@@ -140,8 +163,13 @@ public:
 	TimeBasedSchedulingService();
 
 	/**
-	 * Removes the next activity from the schedule and executes its request.
-	 * @return the requestReleaseTime of next activity to be executed after this time
+	 * Removes from the schedule every activity whose release time is not later than currentTime and executes its
+	 * request. The activities are released in the order of their release times.
+	 *
+	 * If the time-based schedule execution function is disabled, the activities are removed without executing their
+	 * requests or generating any report (ECSS 6.11.4.6). The function is disabled when the service starts and after a
+	 * TC[11,2] or TC[11,3]. A TC[11,1] enables it.
+	 * @return the requestReleaseTime of the next activity, or Time::DefaultCUC::max() if the schedule is empty
 	 */
 	Time::DefaultCUC executeScheduledActivity(const Time::DefaultCUC& currentTime);
 
@@ -177,16 +205,21 @@ public:
 	 * by ascending order of their release time. This done to avoid confusion during the
 	 * execution of the schedule and also to make things easier whenever a release time sorted
 	 * report is requested by he corresponding service.
+	 *
+	 * Each instruction contains a release time and the request as a full TC packet (ECSS 8.11.2.4). The activity is
+	 * identified by the source ID, application process ID and sequence count of its request (ECSS 6.11.4.2b).
+	 *
+	 * The checks performed on the request of each instruction (ECSS 6.11.4.5f) are:
+	 * - the request is a TC packet that @ref MessageParser::parse accepts,
+	 * - the request is addressed to @ref ApplicationId,
+	 * - the request is at most @ref MaxRequestSize bytes long.
 	 * @param request Provide the received message as a parameter
 	 * @todo (#230) Definition of the time format is required
-	 * @throws ExecutionStartError If there is request to be inserted and the maximum
-	 * number of activities in the current schedule has been reached, then an @ref
-	 * ErrorHandler::ExecutionStartErrorType is being issued.  Also if the release time of the
-	 * request is less than a set time margin, defined in @ref ECSS_TIME_MARGIN_FOR_ACTIVATION,
-	 * from the current time a @ref ErrorHandler::ExecutionStartErrorType is also issued. If the
-	 * request fails to parse, a @ref ErrorHandler::ExecutionStartErrorType is also issued. If the
-	 * TC[11,4] has an application process ID other than @ref ApplicationId, a @ref
-	 * ErrorHandler::ExecutionStartErrorType is issued for each of its instructions.
+	 * @throws ExecutionStartError For each instruction that it rejects: @ref ErrorHandler::ActivityForOtherApplicationProcess,
+	 * @ref ErrorHandler::TimeBasedScheduleIsFull, @ref ErrorHandler::ReleaseTimeTooEarly,
+	 * @ref ErrorHandler::ScheduledRequestTooLarge or @ref ErrorHandler::InvalidScheduledRequest.
+	 * @throws AcceptanceError If an instruction runs past the end of the TC[11,4], a single @ref
+	 * ErrorHandler::MessageTooShort is issued and the rest of the TC[11,4] is not read.
 	 */
 	void insertActivities(Message& request);
 
@@ -217,7 +250,8 @@ public:
 	 * @brief TM[11,10] time-based schedule detail report
 	 *
 	 * @details Send a detailed report about the status of the activities listed
-	 * on the provided list. Generates a TM[11,10] response.
+	 * on the provided list. Generates a TM[11,10] response. Each activity is reported with its release time and its
+	 * request as a full TC packet.
 	 * @param listOfActivities Provide the list of activities that need to be reported on
 	 */
 	void timeBasedScheduleDetailReport(const ScheduledActivityReferences& listOfActivities);
