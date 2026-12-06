@@ -1,5 +1,6 @@
 #include "ECSS_Configuration.hpp"
 #ifdef SERVICE_ONBOARDMONITORING
+#include <numeric>
 #include "Message.hpp"
 #include "ServicePool.hpp"
 #include "Services/OnBoardMonitoringService.hpp"
@@ -197,17 +198,14 @@ void OnBoardMonitoringService::deleteParameterMonitoringDefinitions(Message& mes
 	for (uint16_t i = 0; i < numberOfIds; i++) {
 		PMONDefinitionId currentPMONId = message.read<PMONDefinitionId>();
 
-		if (parameterMonitoringList.find(currentPMONId) == parameterMonitoringList.end()) {
+		const auto definition = parameterMonitoringList.find(currentPMONId);
+		if (definition == parameterMonitoringList.end() or definition->second.get().isMonitoringEnabled()) {
 			ErrorHandler::reportError(message, ErrorHandler::InvalidRequestToDeleteParameterMonitoringDefinition);
 			continue;
 		}
 
-		if (getPMONDefinition(currentPMONId).get().isMonitoringEnabled()) {
-			ErrorHandler::reportError(message, ErrorHandler::InvalidRequestToDeleteParameterMonitoringDefinition);
-			continue;
-		}
-
-		parameterMonitoringList.erase(currentPMONId);
+		reportCheckTransitionsBeforeChange(definition->second.get());
+		parameterMonitoringList.erase(definition);
 	}
 }
 
@@ -259,6 +257,7 @@ void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& mes
 					continue;
 				}
 
+				reportCheckTransitionsBeforeChange(definition->get());
 				auto& limitCheck = static_cast<PMONLimitCheck&>(definition->get());
 				limitCheck.setLowLimit(lowLimit);
 				limitCheck.setBelowLowLimitEvent(belowLowLimitEventId);
@@ -277,6 +276,7 @@ void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& mes
 					continue;
 				}
 
+				reportCheckTransitionsBeforeChange(definition->get());
 				auto& expectedValueCheck = static_cast<PMONExpectedValueCheck&>(definition->get());
 				expectedValueCheck.setMask(mask);
 				expectedValueCheck.setExpectedValue(expectedValue);
@@ -301,6 +301,7 @@ void OnBoardMonitoringService::modifyParameterMonitoringDefinitions(Message& mes
 					continue;
 				}
 
+				reportCheckTransitionsBeforeChange(definition->get());
 				auto& deltaCheck = static_cast<PMONDeltaCheck&>(definition->get());
 				deltaCheck.setNumberOfConsecutiveDeltaChecks(numberOfConsecutiveDeltaChecks);
 				deltaCheck.setLowDeltaThreshold(lowDeltaThreshold);
@@ -419,9 +420,95 @@ void OnBoardMonitoringService::reportOutOfLimits(const Message& message) {
 	if (not message.assertTC(ServiceType, ReportOutOfLimits)) {
 		return;
 	}
-	// TODO(#334): Generate the TM[12,11] out-of-limits report, whose contents are defined by requirement
-	// 6.12.3.12 of ECSS-E-ST-70-41C, from the transitions recorded in the check transition list of each
-	// parameter monitoring definition.
+	Message outOfLimitsReport(ServiceType, MessageType::OutOfLimitsReport, Message::TM, ApplicationId);
+	outOfLimitsReport.appendUint16(countOutOfLimitsTransitions());
+	for (const auto& definition: parameterMonitoringList) {
+		const PMON& pmon = definition.second.get();
+		for (const auto& transition: pmon.getCheckTransitions()) {
+			if (PMON::isOutOfLimits(transition.currentStatus)) {
+				appendCheckTransitionNotification(outOfLimitsReport, definition.first, pmon, transition);
+			}
+		}
+	}
+	handleMessage(outOfLimitsReport);
+}
+
+uint16_t OnBoardMonitoringService::countCheckTransitions() const {
+	return std::accumulate(parameterMonitoringList.begin(), parameterMonitoringList.end(), uint16_t{0},
+	                       [](uint16_t count, const auto& definition) {
+		                       return static_cast<uint16_t>(count + definition.second.get().getCheckTransitions().size());
+	                       });
+}
+
+uint16_t OnBoardMonitoringService::countOutOfLimitsTransitions() const {
+	return std::accumulate(parameterMonitoringList.begin(), parameterMonitoringList.end(), uint16_t{0},
+	                       [](uint16_t count, const auto& definition) {
+		                       const auto transitions = definition.second.get().getCheckTransitions();
+		                       const auto outOfLimitsTransitions = std::count_if(transitions.begin(), transitions.end(), [](const auto& transition) {
+			                       return PMON::isOutOfLimits(transition.currentStatus);
+		                       });
+		                       return static_cast<uint16_t>(count + outOfLimitsTransitions);
+	                       });
+}
+
+void OnBoardMonitoringService::appendCheckTransitionNotification(Message& report, PMONDefinitionId PMONId, const PMON& pmon,
+                                                                 const PMON::PMONTransition& transition) {
+	report.append<PMONDefinitionId>(PMONId);
+	report.append<ParameterId>(pmon.getMonitoredParameterId());
+	report.append<PMON::CheckType>(pmon.getCheckType());
+	switch (pmon.getCheckType()) {
+		case PMON::CheckType::ExpectedValue: {
+			const auto& expectedValueCheck = static_cast<const PMONExpectedValueCheck&>(pmon);
+			report.append<PMONBitMask>(expectedValueCheck.getMask());
+			report.appendDouble(transition.value);
+			report.append<PMONExpectedValue>(expectedValueCheck.getLimitCrossed(transition));
+			break;
+		}
+		case PMON::CheckType::Limit: {
+			const auto& limitCheck = static_cast<const PMONLimitCheck&>(pmon);
+			report.appendDouble(transition.value);
+			report.append<PMONLimit>(limitCheck.getLimitCrossed(transition));
+			break;
+		}
+		case PMON::CheckType::Delta: {
+			const auto& deltaCheck = static_cast<const PMONDeltaCheck&>(pmon);
+			report.appendDouble(transition.value);
+			report.append<DeltaThreshold>(deltaCheck.getLimitCrossed(transition));
+			break;
+		}
+		default:
+			ErrorHandler::reportInternalError(ErrorHandler::UnknownCheckType);
+			break;
+	}
+	report.append<PMON::CheckingStatus>(transition.previousStatus);
+	report.append<PMON::CheckingStatus>(transition.currentStatus);
+	report.append<Time::DefaultCUC>(transition.time);
+}
+
+void OnBoardMonitoringService::reportCheckTransitions() {
+	Message checkTransitionReport(ServiceType, MessageType::CheckTransitionReport, Message::TM, ApplicationId);
+	checkTransitionReport.appendUint16(countCheckTransitions());
+	for (const auto& definition: parameterMonitoringList) {
+		PMON& pmon = definition.second.get();
+		for (const auto& transition: pmon.getCheckTransitions()) {
+			appendCheckTransitionNotification(checkTransitionReport, definition.first, pmon, transition);
+		}
+		pmon.clearCheckTransitions();
+	}
+	intervalsSinceFirstTransition = 0;
+	handleMessage(checkTransitionReport);
+}
+
+void OnBoardMonitoringService::reportCheckTransitionsBeforeChange(const PMON& pmon) {
+	if (not pmon.getCheckTransitions().empty()) {
+		reportCheckTransitions();
+	}
+}
+
+void OnBoardMonitoringService::reportCheckTransitionsIfFull() {
+	if (countCheckTransitions() >= CheckTransitionListSize) {
+		reportCheckTransitions();
+	}
 }
 
 void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const Message& message) {
@@ -439,17 +526,23 @@ void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const
 	handleMessage(pmonStatusReport);
 }
 
-void OnBoardMonitoringService::checkAll() const {
-	// As per 6.12.3.6.3a of ECSS-E-ST-70-41C, the parameter monitoring process only runs
-	// while the parameter monitoring function is enabled.
-	if (not parameterMonitoringFunctionStatus) {
-		return;
-	}
+void OnBoardMonitoringService::checkAll() {
 	for (const auto& entry: parameterMonitoringList) {
+		if (not parameterMonitoringFunctionStatus) {
+			break;
+		}
 		auto& pmon = entry.second.get();
 		if (pmon.isMonitoringEnabled()) {
 			pmon.performCheck();
 		}
+	}
+
+	if (countCheckTransitions() == 0) {
+		intervalsSinceFirstTransition = 0;
+	} else if (intervalsSinceFirstTransition >= maximumTransitionReportingDelay) {
+		reportCheckTransitions();
+	} else {
+		intervalsSinceFirstTransition++;
 	}
 }
 
