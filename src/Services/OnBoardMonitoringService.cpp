@@ -476,6 +476,9 @@ void OnBoardMonitoringService::appendCheckTransitionNotification(Message& report
 			report.append<DeltaThreshold>(deltaCheck.getLimitCrossed(transition));
 			break;
 		}
+		default:
+			ErrorHandler::reportInternalError(ErrorHandler::UnknownCheckType);
+			break;
 	}
 	report.append<PMON::CheckingStatus>(transition.previousStatus);
 	report.append<PMON::CheckingStatus>(transition.currentStatus);
