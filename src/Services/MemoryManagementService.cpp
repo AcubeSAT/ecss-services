@@ -121,7 +121,7 @@ void MemoryManagementService::RawDataMemoryManagement::dumpRawData(Message& requ
 		report.append<CRCSize>(CRCHelper::calculateCRC(readData.data(), readLength));
 	}
 
-	mainService.storeMessage(report);
+	mainService.handleMessage(report);
 	request.resetRead();
 }
 
@@ -171,7 +171,7 @@ void MemoryManagementService::RawDataMemoryManagement::checkRawData(Message& req
 		report.append<CRCSize>(CRCHelper::calculateCRC(readData.data(), readLength));
 	}
 
-	mainService.storeMessage(report);
+	mainService.handleMessage(report);
 	request.resetRead();
 }
 
@@ -289,7 +289,7 @@ void MemoryManagementService::StructuredDataMemoryManagementSubService::dumpObje
 		}
 	}
 
-	mainService.storeMessage(report);
+	mainService.handleMessage(report);
 }
 
 etl::optional<InstructionType> MemoryManagementService::StructuredDataMemoryManagementSubService::countValidDumpInstructions(

@@ -2,6 +2,7 @@
 #include <ErrorHandler.hpp>
 #include <MessageParser.hpp>
 #include <cstring>
+#include "Helpers/TimeGetter.hpp"
 #include "ServicePool.hpp"
 #include "macros.hpp"
 
@@ -66,6 +67,7 @@ void Message::finalize() {
 	if (packetType == PacketType::TM) {
 		messageTypeCounter = Services.getAndUpdateMessageTypeCounter(serviceType, messageType);
 		packetSequenceCount = Services.getAndUpdatePacketSequenceCounter();
+		timeTag = TimeGetter::getCurrentTimeDefaultCUC();
 	}
 }
 

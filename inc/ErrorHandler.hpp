@@ -391,11 +391,6 @@ public:
 		 */
 		MaxReportTypesReached = 49,
 		/**
-		 * Attempt to add a new service type, when the max number of service types allowed per application process
-		 * definition in the Application Process configuration is already reached (ST[14])
-		 */
-		MaxServiceTypesReached = 50,
-		/**
 		 * Attempt to add a report/event definition/housekeeping report type, when the specified application process
 		 * ID is not controlled by the Service (ST[14])
 		 */
@@ -426,8 +421,8 @@ public:
 		 */
 		NonExistentApplicationProcess = 58,
 		/**
-         * Size of file is bigger than allowed
-         */
+		 * Size of file is bigger than allowed
+		 */
 		SizeOfFileIsOutOfBounds = 59,
 		/**
 		 * Object path is invalid
@@ -435,7 +430,7 @@ public:
 		ObjectPathIsInvalid = 60,
 		/**
 		 * A wildcard was found where it shouldn't be present
-	 	 */
+		 */
 		UnexpectedWildcard = 61,
 		/**
 		 * A file type that was expected to be a directory is a file instead
@@ -473,6 +468,39 @@ public:
 		 */
 		ObjectsDoNotFitInReport = 69,
 		/**
+		 * The file copy operation ID requested is already in use by another process
+		 */
+		FileCopyOperationIdAlreadyInUse = 70,
+		/**
+		 * A file copy operation was requested on a repository
+		 */
+		FileCopyOperationRequestedOnDirectory = 71,
+		/**
+		 * A file copy operation was requested to copy a file from a remote repository to a remote repository
+		 */
+		FileCopyOperationRequestedFromRemoteToRemoteRepository = 72,
+		/**
+		 * A file copy operation was requested on a file that is locked
+		 */
+		FileCopyOperationRequestedOnLockedFile = 73,
+		/**
+		 * The maximum allowed copy operations are already active
+		 */
+		MaximumNumberOfFileCopyOperationsReached = 74,
+		/**
+		 * File copy operation ID does not exist
+		 */
+		FileCopyOperationIdNotFound = 75,
+		/**
+		 * The requested reporting interval is invalid
+		 */
+		InvalidReportingInterval = 76,
+		/**
+		 * An abort of all file copy operations involving a repository path was requested while no file copy operations
+		 * are on-going
+		 */
+		NoActiveFileCopyOperationsFound = 77,
+		/**
 		 * The base of a request is not the path of an existing file (ST[06])
 		 */
 		MemoryObjectDoesNotExist = 78,
@@ -488,6 +516,15 @@ public:
 		 * A request that needs one or more instructions contains none (ST[06])
 		 */
 		NoInstructionsInRequest = 81,
+		/**
+		 * By-time-range retrieval time window lies entirely in the past and the packet store contains no packet
+		 * with a time stamp inside it (ECSS-E-ST-70-41C 6.15.3.5.2d)
+		 */
+		ByTimeRangeRetrievalTimeWindowInThePast = 82,
+		/**
+		 * New start time tag is in the future - during the change open retrieval starting time tag TC[15,14]
+		 */
+		NewStartTimeTagIsInTheFuture = 83,
 	};
 
 	/**
@@ -556,6 +593,34 @@ public:
 		 * A rename directory command was requested on a directory that contains a locked file
 		 */
 		AttemptedRenameOnDirectoryThatContainsLockedFile = 12,
+		/**
+		 * A copy file operation was requested on a file that already exists in the destination
+		 */
+		DestinationFileAlreadyExists = 13,
+		/**
+		 * A copy file operation failed because the filesystem failed to write to the file
+		 */
+		FileSystemWriteFailure = 14,
+		/**
+		 * A copy file operation failed because the filesystem failed to read from the file
+		 */
+		FileSystemReadFailure = 15,
+		/**
+		 * A copy file operation failed because of communication failure between remote filesystems
+		 */
+		FileSystemCommunicationFailure = 16,
+		/**
+		 * A copy file operation failed because of insufficient space in the target filesystem
+		 */
+		FileSystemInsufficientSpace = 17,
+		/**
+		 * A file copy operation was aborted by TC[23,18] or TC[23,21]
+		 */
+		FileCopyOperationAborted = 18,
+		/**
+		 * A move file operation can't delete its source file, for example because the file is locked
+		 */
+		FailedToDeleteMovedFile = 19,
 		/**
 		 * Writing the data of an instruction to the memory object failed (ST[06])
 		 */

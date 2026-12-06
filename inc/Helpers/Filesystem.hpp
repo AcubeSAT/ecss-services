@@ -4,7 +4,7 @@
 #include "Helpers/TypeDefinitions.hpp"
 #include "etl/String.hpp"
 #include "etl/expected.h"
-#include "etl/result.h"
+#include "etl/optional.h"
 #include "etl/span.h"
 #include "etl/vector.h"
 
@@ -147,6 +147,19 @@ namespace Filesystem {
 	};
 
 	/**
+	 * Possible errors returned by the filesystem during copy operations
+	 */
+	enum class FileCopyError : uint8_t {
+		DestinationFileAlreadyExists = 0,
+		ReadFailure = 1,
+		WriteFailure = 2,
+		CommunicationFailure = 3,
+		InsufficientSpace = 4,
+		FailedToDeleteMovedFile = 5,
+		UnknownError = 255
+	};
+
+	/**
 	 * The current file lock status
 	 */
 	enum class FileLockStatus : uint8_t {
@@ -242,11 +255,11 @@ namespace Filesystem {
 	etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
 
 	/**
-	 * Gets the file metadata
-	 * @param path A String representing the path on the filesystem
-	 * @return Either an Attributes struct if there were no errors, either a FileAttributeError.
+	 * Retrieves metadata for a file at the given filesystem path.
+	 * @param path Path object representing the location of the file.
+	 * @return etl::expected containing an Attributes struct on success, or a FileAttributeError describing the failure.
 	 */
-	etl::result<Attributes, FileAttributeError> getFileAttributes(const Path& path);
+	etl::expected<Attributes, FileAttributeError> getFileAttributes(const Path& path);
 
 	/**
 	 * Gets the type of node in the filesystem
@@ -263,6 +276,18 @@ namespace Filesystem {
 	inline etl::optional<NodeType> getNodeType(const ObjectPath& objectPath) {
 		const Path path = objectPath.data();
 		return getNodeType(path);
+	}
+
+	/**
+	 * Checks whether a path lies within a repository path, matching whole directory names. The repository path has
+	 * no leading or trailing slashes. The root path is empty and covers every path.
+	 * @param path A String representing a path on the filesystem
+	 * @param repositoryPath A String representing the repository path
+	 * @return true if the path lies within the repository path, false otherwise.
+	 */
+	inline bool isInRepository(const etl::istring& path, const etl::istring& repositoryPath) {
+		const size_t end = repositoryPath.size();
+		return repositoryPath.empty() || (path.size() > end && path.compare(0, end, repositoryPath) == 0 && path[end] == '/');
 	}
 
 	/**
@@ -298,6 +323,19 @@ namespace Filesystem {
 	etl::expected<void, FileWriteError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
 
 	/**
+	 * Starts a file copy operation, which copies or moves a file as the operation's type says. The platform reports
+	 * the progress with FileManagementService::updateOperationProgress() and the end with
+	 * FileManagementService::notifyOperationSuccess() or FileManagementService::notifyOperationFailure(). It reads the
+	 * paths and the type with FileManagementService::findFileCopyOperation(), pauses the operation while it is on hold,
+	 * and stops when updateOperationProgress() returns false, because TC[23,18] or TC[23,21] aborted the operation.
+	 * The service doesn't lock its operations and frees an aborted operation's identifier at once. A platform that
+	 * transfers files in another task serialises these calls with the TC task, and stops an aborted transfer before
+	 * the TC task handles another TC[23,14] or TC[23,15].
+	 * @param operationId The file copy operation ID.
+	 */
+	void startFileCopyOperation(FileCopyOperationId operationId);
+
+	/**
 	 * Gets the current file lock status
 	 * @param path A String representing the path on the filesystem
 	 * @return The FileLockStatus value
@@ -306,8 +344,17 @@ namespace Filesystem {
 
 	/**
 	 * Get the Unallocated Memory
-	 * @return The unallocated memory in bytes 
+	 * @return The unallocated memory in bytes
 	 */
 	uint32_t getUnallocatedMemory();
+
+	/**
+	 * Checks if a file copy operation is allowed between the source full path and the destination full path.
+	 * If both the source and the destination paths belong to a remote repository returns false, else true.
+	 * @param source The source path passed in as a String.
+	 * @param destination The destination path passed in as a String.
+	 * @return true if the copy file operation is allowed, false otherwise.
+	 */
+	bool copyOperationInvolvesLocalPath(const Path& source, const Path& destination);
 
 } // namespace Filesystem

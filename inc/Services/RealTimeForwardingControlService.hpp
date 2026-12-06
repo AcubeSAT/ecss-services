@@ -31,6 +31,7 @@ public:
 	RealTimeForwardingControlService() {
 		serviceType = ServiceType;
 		controlledApplications.push_back(ApplicationId);
+		initializeRealTimeForwardingServiceStructures();
 	}
 
 	/**
@@ -74,4 +75,11 @@ public:
 	 * @param message Contains the necessary parameters to call the suitable subservice.
 	 */
 	void execute(Message& message);
+
+private:
+	/**
+	 * Initializes the applicationProcessConfiguration map and the controlledApplications vector with the initial
+	 * values needed at system startup. Implemented by each platform.
+	 */
+	void initializeRealTimeForwardingServiceStructures();
 };

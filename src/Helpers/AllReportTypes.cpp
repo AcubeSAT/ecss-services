@@ -3,6 +3,7 @@
 #include "ECSS_Configuration.hpp"
 #include "ECSS_Definitions.hpp"
 #include "Helpers/AllReportTypes.hpp"
+#include "Services/DummyService.hpp"
 #include "Services/EventActionService.hpp"
 #include "Services/EventReportService.hpp"
 #include "Services/FileManagementService.hpp"
@@ -92,6 +93,9 @@ namespace AllReportTypes {
 	    FileManagementService::MessageType::SummaryDirectoryReport,
 	    FileManagementService::MessageType::FileCopyStatusReport};
 
+	[[maybe_unused]] constexpr MessageTypeNum ST128Reports[] = {
+	    DummyService::MessageType::LogString};
+
 	constexpr ServiceReportTypes ReportingServices[] = {
 #ifdef SERVICE_REQUESTVERIFICATION
 	    {RequestVerificationService::ServiceType, ST01Reports},
@@ -135,6 +139,9 @@ namespace AllReportTypes {
 #ifdef SERVICE_FILE_MANAGEMENT
 	    {FileManagementService::ServiceType, ST23Reports},
 #endif
+#ifdef SERVICE_DUMMY
+	    {DummyService::ServiceType, ST128Reports},
+#endif
 	};
 
 	/**
@@ -148,7 +155,7 @@ namespace AllReportTypes {
 		return maxReportTypes;
 	}
 
-	static_assert(std::size(ReportingServices) <= ECSSMaxServiceTypeDefinitions, "Adding all report types of an application adds every service in MessagesOfService without a limit check");
+	static_assert(std::size(ReportingServices) <= ECSSMaxServiceTypeDefinitions, "Every reporting service has to fit in the service type definitions of an application process");
 	static_assert(findMaxReportTypesPerService() <= ECSSMaxReportTypeDefinitions, "A service has more report types than a report type definition can hold");
 
 	constexpr etl::span<const ServiceReportTypes> MessagesOfService(ReportingServices);

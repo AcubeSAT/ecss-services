@@ -35,8 +35,8 @@ namespace ForwardingAndPacketHelper {
 
 	static inline ApplicationProcessId applications[] = {ApplicationId};
 	static inline ServiceTypeNum services[] = {HousekeepingService::ServiceType, EventReportService::ServiceType};
-	static inline ServiceTypeNum allServices[] = {1, 3, 4, 5, 6, 11, 12, 13, 14, 15, 17, 19, 20, 23};
-	static inline ServiceTypeNum redundantServices[] = {1, 3, 4, 5, 6, 11, 12, 13, 14, 15, 17, 19, 20, 23, 1, 3};
+	static inline ServiceTypeNum allServices[] = {1, 3, 4, 5, 6, 11, 12, 13, 14, 15, 17, 19, 20, 23, 128};
+	static inline ServiceTypeNum redundantServices[] = {1, 3, 4, 5, 6, 11, 12, 13, 14, 15, 17, 19, 20, 23, 128, 1, 3};
 	static_assert(std::size(allServices) == ECSSMaxServiceTypeDefinitions,
 	              "The tests fill an application process up to its service type limit with allServices");
 	static inline MessageTypeNum messages1[] = {HousekeepingService::MessageType::HousekeepingPeriodicPropertiesReport,
