@@ -200,8 +200,9 @@ inline constexpr uint16_t ECSSPacketStoreIdSize = 15;
 inline constexpr uint8_t ECSSMaxHousekeepingStructures = 10;
 
 /**
- * The max number of controlled application processes
+ * The max number of controlled application processes, including the one that hosts the service
  * @see RealTimeForwardingControlService
+ * @see PacketSelectionSubservice
  */
 inline constexpr uint8_t ECSSMaxControlledApplicationProcesses = 5;
 
@@ -209,7 +210,9 @@ inline constexpr uint8_t ECSSMaxControlledApplicationProcesses = 5;
  * The max number of report type blocking definitions per service type definition in the application process
  * configuration
  * @see RealTimeForwardingControlService
- * todo: (#27) must change when a service with more report types is implemented.
+ *
+ * @note Must be at least the number of report types of every report-generating service enabled in this build, as
+ * AllReportTypes checks at compile time.
  */
 inline constexpr uint8_t ECSSMaxReportTypeDefinitions = 20;
 
@@ -217,9 +220,12 @@ inline constexpr uint8_t ECSSMaxReportTypeDefinitions = 20;
  * The max number of service type definitions per application process type definition in the application process
  * configuration
  * @see RealTimeForwardingControlService
- * todo: (#27) must change when all 15 services are implemented.
+ * @see PacketSelectionSubservice
+ *
+ * @note Must be at least the number of report-generating services enabled in this build, as AllReportTypes checks at
+ * compile time.
  */
-inline constexpr uint8_t ECSSMaxServiceTypeDefinitions = 10;
+inline constexpr uint8_t ECSSMaxServiceTypeDefinitions = 15;
 
 /**
  * The number of possible combinations between application processes and service types, i.e. the number of all
@@ -264,6 +270,11 @@ inline constexpr uint16_t ApplicationId = 1;
  */
 inline constexpr uint32_t MaxValidMemoryIds = 8;
 
+/**
+ * Maximum number of filesystems that can be registered with the FileSystemRegistry, which holds the file systems that
+ * ECSS 6.23.5.1a asks to declare. x86 registers one on-board and one remote file system.
+ */
+inline constexpr uint8_t ECSSMaxRegisteredFileSystems = 2;
 
 /** @} */
 #endif // ECSS_SERVICES_ECSS_DEFINITIONS_H

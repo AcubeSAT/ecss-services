@@ -55,21 +55,38 @@ void TimeBasedSchedulingService::insertActivities(Message& request) {
 	uint16_t iterationCount = request.readUint16();
 	while (iterationCount-- != 0) {
 		// todo (#229): Get the group ID first, if groups are used
-		const uint16_t requestSize = instructionRequestSize(request);
-		if (requestSize == 0) {
+		const auto RequestSize = findRequestSize(request);
+		if (not RequestSize) {
 			break;
 		}
+		const Time::DefaultCUC currentTime(TimeGetter::getCurrentTimeDefaultCUC());
 		const Time::DefaultCUC releaseTime(request.readDefaultCUCTimeStamp());
-		const uint8_t* const requestData = request.data.data() + request.readPosition;
-		request.skipBytes(requestSize);
+		const uint8_t* const RequestData = request.data.data() + request.readPosition;
+		request.skipBytes(*RequestSize);
 
-		if (not canInsertActivity(request, releaseTime, requestSize)) {
-			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
+		if (request.applicationId != ApplicationId) {
+			ErrorHandler::reportError(request, ErrorHandler::ActivityForOtherApplicationProcess);
 			continue;
 		}
-		ScheduledActivity newActivity{MessageParser::parse(requestData, requestSize), {}, releaseTime};
-		if (not isExecutable(newActivity.request)) {
-			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
+		if (scheduledActivities.full()) {
+			ErrorHandler::reportError(request, ErrorHandler::TimeBasedScheduleIsFull);
+			continue;
+		}
+		if (releaseTime < (currentTime + ECSSTimeMarginForActivation)) {
+			ErrorHandler::reportError(request, ErrorHandler::ReleaseTimeTooEarly);
+			continue;
+		}
+		if (*RequestSize > MaxRequestSize) {
+			ErrorHandler::reportError(request, ErrorHandler::ScheduledRequestTooLarge);
+			continue;
+		}
+		ScheduledActivity newActivity{MessageParser::parse(RequestData, *RequestSize), {}, releaseTime};
+		if (newActivity.request.packetType != Message::TC) {
+			ErrorHandler::reportError(request, ErrorHandler::InvalidScheduledRequest);
+			continue;
+		}
+		if (newActivity.request.applicationId != ApplicationId) {
+			ErrorHandler::reportError(request, ErrorHandler::ActivityForOtherApplicationProcess);
 			continue;
 		}
 
@@ -83,27 +100,16 @@ void TimeBasedSchedulingService::insertActivities(Message& request) {
 	notifyNewActivityAddition();
 }
 
-uint16_t TimeBasedSchedulingService::instructionRequestSize(const Message& request) {
-	const uint32_t requestPosition = request.readPosition + ReleaseTimeSize;
-	if (not ErrorHandler::assertRequest((requestPosition + CCSDSPrimaryHeaderSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
-		return 0;
+etl::optional<uint16_t> TimeBasedSchedulingService::findRequestSize(const Message& request) {
+	const uint32_t RequestPosition = request.readPosition + ReleaseTimeSize;
+	if (not ErrorHandler::assertRequest((RequestPosition + CCSDSPrimaryHeaderSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
+		return {};
 	}
-	const uint32_t requestSize = MessageParser::packetSize(request.data.data() + requestPosition);
-	if (not ErrorHandler::assertRequest((requestPosition + requestSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
-		return 0;
+	const uint32_t RequestSize = MessageParser::readPacketSize(request.data.data() + RequestPosition);
+	if (not ErrorHandler::assertRequest((RequestPosition + RequestSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
+		return {};
 	}
-	return static_cast<uint16_t>(requestSize);
-}
-
-bool TimeBasedSchedulingService::canInsertActivity(const Message& request, const Time::DefaultCUC& releaseTime, uint16_t requestSize) const {
-	const Time::DefaultCUC currentTime(TimeGetter::getCurrentTimeDefaultCUC());
-	return (request.applicationId == ApplicationId) && (not scheduledActivities.full()) &&
-	       (releaseTime >= (currentTime + ECSSTimeMarginForActivation)) && (requestSize <= MaxRequestSize);
-}
-
-bool TimeBasedSchedulingService::isExecutable(const Message& scheduledRequest) {
-	return (scheduledRequest.packetType == Message::TC) && (scheduledRequest.applicationId == ApplicationId) &&
-	       MessageParser::canExecute(scheduledRequest);
+	return static_cast<uint16_t>(RequestSize);
 }
 
 void TimeBasedSchedulingService::timeShiftAllActivities(Message& request) {
@@ -209,7 +215,7 @@ void TimeBasedSchedulingService::timeBasedScheduleDetailReport(const ScheduledAc
 		report.appendDefaultCUCTimeStamp(activity.requestReleaseTime); // todo (#267): Replace with the time parser
 		report.appendString(MessageParser::compose(activity.request));
 	}
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void TimeBasedSchedulingService::detailReportActivitiesByID(Message& request) {
@@ -292,7 +298,7 @@ void TimeBasedSchedulingService::timeBasedScheduleSummaryReport(const ScheduledA
 		report.append<ApplicationProcessId>(match.requestID.applicationID);
 		report.append<SequenceCount>(match.requestID.sequenceCount);
 	}
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void TimeBasedSchedulingService::execute(Message& message) {

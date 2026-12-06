@@ -12,7 +12,7 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::AddEventAction)) {
 		return;
 	}
-	uint8_t numberOfEventActionDefinitions = message.readUint8();
+	NumberOfEventActionDefinitions numberOfEventActionDefinitions = message.read<NumberOfEventActionDefinitions>();
 	if (not ErrorHandler::assertRequest(instructionsFit(message, numberOfEventActionDefinitions), message, ErrorHandler::MessageTooShort)) {
 		return;
 	}
@@ -67,7 +67,7 @@ void EventActionService::deleteEventActionDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::DeleteEventAction)) {
 		return;
 	}
-	uint8_t numberOfEventActionDefinitions = message.readUint8();
+	NumberOfEventActionDefinitions numberOfEventActionDefinitions = message.read<NumberOfEventActionDefinitions>();
 	while (numberOfEventActionDefinitions-- != 0) {
 		ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
 		EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
@@ -106,7 +106,7 @@ void EventActionService::enableEventActionDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::EnableEventAction)) {
 		return;
 	}
-	uint8_t numberOfEventActionDefinitions = message.readUint8();
+	NumberOfEventActionDefinitions numberOfEventActionDefinitions = message.read<NumberOfEventActionDefinitions>();
 	if (numberOfEventActionDefinitions != 0U) {
 		while (numberOfEventActionDefinitions-- != 0) {
 			ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
@@ -140,7 +140,7 @@ void EventActionService::disableEventActionDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::DisableEventAction)) {
 		return;
 	}
-	uint8_t numberOfEventActionDefinitions = message.readUint8();
+	NumberOfEventActionDefinitions numberOfEventActionDefinitions = message.read<NumberOfEventActionDefinitions>();
 	if (numberOfEventActionDefinitions != 0U) {
 		while (numberOfEventActionDefinitions-- != 0) {
 			ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
@@ -186,7 +186,7 @@ void EventActionService::eventActionStatusReport() {
 		report.append<EventDefinitionId>(element.second.eventDefinitionID);
 		report.appendBoolean(element.second.enabled);
 	}
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void EventActionService::enableEventActionFunction(const Message& message) {

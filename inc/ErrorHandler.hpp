@@ -144,6 +144,10 @@ public:
 		 * Attempt to insert an element whose key is already in a map
 		 */
 		DuplicateMapKey = 25,
+		/**
+		 * PMON Check transition cannot be stored because the internal buffer is full
+		 */
+		PMONCheckTransitionsFull = 26,
 	};
 
 	/**
@@ -382,20 +386,10 @@ public:
 		 */
 		ReportParameterNotInTheParameterMonitoringList = 47,
 		/**
-		 * Attempt to add a new report type, when the addition of all report types is already enabled in the
-		 * Application Process configuration (ST[14])
-		 */
-		AllServiceTypesAlreadyAllowed = 48,
-		/**
 		 * Attempt to add a new report type, when the max number of reports types allowed per service type
 		 * definition in the Application Process configuration is already reached (ST[14])
 		 */
 		MaxReportTypesReached = 49,
-		/**
-		 * Attempt to add a new service type, when the max number of service types allowed per application process
-		 * definition in the Application Process configuration is already reached (ST[14])
-		 */
-		MaxServiceTypesReached = 50,
 		/**
 		 * Attempt to add a report/event definition/housekeeping report type, when the specified application process
 		 * ID is not controlled by the Service (ST[14])
@@ -414,11 +408,6 @@ public:
 		 */
 		ParameterWriteOnly = 54,
 		/**
-		 * Attempt to add a new report type, when the addition of all report types is already enabled in the
-		 * Application Process configuration (ST[14])
-		 */
-		AllReportTypesAlreadyAllowed = 55,
-		/**
 		 * Attempt to access a non-existing report type definition, from the application process configuration (ST[14])
 		 */
 		NonExistentReportTypeDefinition = 56,
@@ -432,8 +421,8 @@ public:
 		 */
 		NonExistentApplicationProcess = 58,
 		/**
-         * Size of file is bigger than allowed
-         */
+		 * Size of file is bigger than allowed
+		 */
 		SizeOfFileIsOutOfBounds = 59,
 		/**
 		 * Object path is invalid
@@ -441,7 +430,7 @@ public:
 		ObjectPathIsInvalid = 60,
 		/**
 		 * A wildcard was found where it shouldn't be present
-	 	 */
+		 */
 		UnexpectedWildcard = 61,
 		/**
 		 * A file type that was expected to be a directory is a file instead
@@ -466,6 +455,82 @@ public:
 		 * (ST[11])
 		 */
 		TimeBasedScheduleReportIsFull = 66,
+		/**
+		 * Attempt to enable or disable the report generation of an unknown event definition (ST[05])
+		 */
+		UnknownEventDefinition = 67,
+		/**
+		 * Search file pattern is empty or contains illegal characters
+		 */
+		InvalidSearchPattern = 68,
+		/**
+		 * The files or directories that a request reports don't fit in one report (ST[23])
+		 */
+		ObjectsDoNotFitInReport = 69,
+		/**
+		 * The file copy operation ID requested is already in use by another process
+		 */
+		FileCopyOperationIdAlreadyInUse = 70,
+		/**
+		 * A file copy operation was requested on a repository
+		 */
+		FileCopyOperationRequestedOnDirectory = 71,
+		/**
+		 * A file copy operation was requested to copy a file from a remote repository to a remote repository
+		 */
+		FileCopyOperationRequestedFromRemoteToRemoteRepository = 72,
+		/**
+		 * A file copy operation was requested on a file that is locked
+		 */
+		FileCopyOperationRequestedOnLockedFile = 73,
+		/**
+		 * The maximum allowed copy operations are already active
+		 */
+		MaximumNumberOfFileCopyOperationsReached = 74,
+		/**
+		 * File copy operation ID does not exist
+		 */
+		FileCopyOperationIdNotFound = 75,
+		/**
+		 * The requested reporting interval is invalid
+		 */
+		InvalidReportingInterval = 76,
+		/**
+		 * An abort of all file copy operations involving a repository path was requested while no file copy operations
+		 * are on-going
+		 */
+		NoActiveFileCopyOperationsFound = 77,
+		/**
+		 * By-time-range retrieval time window lies entirely in the past and the packet store contains no packet
+		 * with a time stamp inside it (ECSS-E-ST-70-41C 6.15.3.5.2d)
+		 */
+		ByTimeRangeRetrievalTimeWindowInThePast = 82,
+		/**
+		 * New start time tag is in the future - during the change open retrieval starting time tag TC[15,14]
+		 */
+		NewStartTimeTagIsInTheFuture = 83,
+		/**
+		 * Attempt to insert an activity into a time-based schedule that holds the maximum number of activities (ST[11])
+		 */
+		TimeBasedScheduleIsFull = 86,
+		/**
+		 * Attempt to insert an activity whose release time is earlier than the current time plus the time margin
+		 * (ST[11])
+		 */
+		ReleaseTimeTooEarly = 87,
+		/**
+		 * Attempt to insert an activity whose request is larger than TimeBasedSchedulingService::MaxRequestSize (ST[11])
+		 */
+		ScheduledRequestTooLarge = 88,
+		/**
+		 * Attempt to insert an activity whose request cannot be parsed as a TC packet (ST[11])
+		 */
+		InvalidScheduledRequest = 89,
+		/**
+		 * Attempt to insert an activity with a TC[11,4] or a request that is addressed to another application process
+		 * (ST[11])
+		 */
+		ActivityForOtherApplicationProcess = 90,
 	};
 
 	/**
@@ -530,6 +595,38 @@ public:
 		 * A lock/unlock file command was requested on a directory
 		 */
 		AttemptedAccessModificationOnDirectory = 11,
+		/**
+		 * A rename directory command was requested on a directory that contains a locked file
+		 */
+		AttemptedRenameOnDirectoryThatContainsLockedFile = 12,
+		/**
+		 * A copy file operation was requested on a file that already exists in the destination
+		 */
+		DestinationFileAlreadyExists = 13,
+		/**
+		 * A copy file operation failed because the filesystem failed to write to the file
+		 */
+		FileSystemWriteFailure = 14,
+		/**
+		 * A copy file operation failed because the filesystem failed to read from the file
+		 */
+		FileSystemReadFailure = 15,
+		/**
+		 * A copy file operation failed because of communication failure between remote filesystems
+		 */
+		FileSystemCommunicationFailure = 16,
+		/**
+		 * A copy file operation failed because of insufficient space in the target filesystem
+		 */
+		FileSystemInsufficientSpace = 17,
+		/**
+		 * A file copy operation was aborted by TC[23,18] or TC[23,21]
+		 */
+		FileCopyOperationAborted = 18,
+		/**
+		 * A move file operation can't delete its source file, for example because the file is locked
+		 */
+		FailedToDeleteMovedFile = 19,
 	};
 
 	/**

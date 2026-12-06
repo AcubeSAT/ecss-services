@@ -5,6 +5,7 @@
 #include "Services/DummyService.hpp"
 #include "Services/EventActionService.hpp"
 #include "Services/EventReportService.hpp"
+#include "Services/FileManagementService.hpp"
 #include "Services/FunctionManagementService.hpp"
 #include "Services/HousekeepingService.hpp"
 #include "Services/LargePacketTransferService.hpp"
@@ -12,12 +13,11 @@
 #include "Services/OnBoardMonitoringService.hpp"
 #include "Services/ParameterService.hpp"
 #include "Services/ParameterStatisticsService.hpp"
-#include "Services/RequestVerificationService.hpp"
 #include "Services/RealTimeForwardingControlService.hpp"
+#include "Services/RequestVerificationService.hpp"
 #include "Services/StorageAndRetrievalService.hpp"
 #include "Services/TestService.hpp"
 #include "Services/TimeBasedSchedulingService.hpp"
-#include "Services/FileManagementService.hpp"
 
 /**
  * Defines a class that contains instances of all Services.

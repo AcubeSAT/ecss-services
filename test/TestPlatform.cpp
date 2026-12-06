@@ -11,6 +11,7 @@
 #include "Helpers/Parameter.hpp"
 #include "Helpers/TimeGetter.hpp"
 #include "Parameters/PlatformParameters.hpp"
+#include "Platform/x86/Helpers/TestFilesystem.hpp"
 #include "Services/FunctionManagementService.hpp"
 #include "Services/ParameterService.hpp"
 #include "Services/ParameterStatisticsService.hpp"
@@ -43,10 +44,7 @@ std::multimap<std::pair<ErrorHandler::ErrorSource, uint16_t>, bool> ServiceTests
 std::string ServiceTests::lastLog;
 bool ServiceTests::expectingErrors = false;
 
-void Service::storeMessage(Message& message) {
-	// Just add the message to the queue
-	ServiceTests::queue(message);
-}
+void Service::platformSpecificHandleMessage(Message&) {}
 
 template <typename ErrorType>
 void ErrorHandler::logError(const Message&, ErrorType errorType) {
@@ -87,6 +85,7 @@ struct ServiceTestsListener : Catch::EventListenerBase {
 	void testRunStarting(Catch::TestRunInfo const&) override {
 		current_path(std::filesystem::temp_directory_path());
 		ServiceTests::reset();
+		Filesystem::initializeFileSystems();
 	}
 
 	void sectionEnded(Catch::SectionStats const&) override {
@@ -214,7 +213,7 @@ etl::optional<Filesystem::NodeType> getNodeType(const Filesystem::Path& path) {
 	return Filesystem::getNodeType(path);
 }
 
-etl::result<Filesystem::Attributes, Filesystem::FileAttributeError> getFileAttributes(const Filesystem::Path& path) {
+etl::expected<Filesystem::Attributes, Filesystem::FileAttributeError> getFileAttributes(const Filesystem::Path& path) {
 	return Filesystem::getFileAttributes(path);
 }
 
@@ -251,6 +250,23 @@ void st08FunctionTest(String<ECSSFunctionMaxArgLength> a) {
 
 void FunctionManagementService::initializeFunctionMap() {
 	FunctionManagementService::include(String<ECSSFunctionNameLength>("st08FunctionTest"), &st08FunctionTest);
+}
+
+void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures() {
+}
+
+void StorageAndRetrievalService::releaseRetrievedPacket(Message& packet, VirtualChannel virtualChannel) {
+	ServiceTests::queue(packet, virtualChannel);
+}
+
+void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {}
+
+void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures() {
+	applicationProcessConfiguration.addAllReportsOfApplication(ApplicationId);
+}
+
+void Service::releaseMessage(Message& message) {
+	ServiceTests::queue(message);
 }
 
 CATCH_REGISTER_LISTENER(ServiceTestsListener)

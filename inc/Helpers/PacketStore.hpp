@@ -19,10 +19,19 @@ public:
 	 */
 	VirtualChannel virtualChannel = 0;
 	/**
+	 * Whether PacketStoreFull was reported since this packet store last had room for a packet
+	 */
+	bool discardReported = false;
+	/**
 	 * The time-tag that defines the starting point of the open retrieval process, meaning that we retrieve packets,
 	 * starting from the open-retrieval-start-time-tag until the latest packet.
 	 */
 	Time::DefaultCUC openRetrievalStartTimeTag{0};
+	/**
+	 * How many of the packets stored at the open retrieval start time tag the open retrieval has released. Several
+	 * packets can share a time stamp.
+	 */
+	uint32_t packetsReleasedAtOpenRetrievalStartTimeTag = 0;
 	/**
 	 * The start time of a by-time-range retrieval process, i.e. retrieval of packets between two specified time-tags.
 	 */
@@ -52,14 +61,14 @@ public:
 		                                         InProgress = true };
 
 	/**
-+	 * Whether the storage of TM packets is enabled for this packet store
+	 * Whether the storage of TM packets is enabled for this packet store
 	 */
-	bool storageStatus = false;
+	bool storageEnabled = false;
 
 	/**
 	 * Whether the by-time-range retrieval of packet stores is enabled for this packet-store.
 	 */
-	bool byTimeRangeRetrievalStatus = false;
+	bool byTimeRangeRetrievalStatusEnabled = false;
 	PacketStoreType packetStoreType = Circular;
 	PacketStoreOpenRetrievalStatus openRetrievalStatus = Suspended;
 

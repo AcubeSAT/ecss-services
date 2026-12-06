@@ -3,8 +3,8 @@
 #ifdef SERVICE_EVENTREPORT
 
 #include <Services/EventReportService.hpp>
-#include "Message.hpp"
 #include "ErrorHandler.hpp"
+#include "Message.hpp"
 #include "ServicePool.hpp"
 
 bool EventReportService::validateParameters(Event eventID) {
@@ -43,7 +43,7 @@ void EventReportService::informativeEventReport(Event eventID, const String<ECSS
 		Services.eventAction.executeAction(eventID);
 		#endif
 
-		storeMessage(report);
+		handleMessage(report);
 	}
 }
 
@@ -64,7 +64,7 @@ void EventReportService::lowSeverityAnomalyReport(Event eventID, const String<EC
 		Services.eventAction.executeAction(eventID);
 		#endif
 
-		storeMessage(report);
+		handleMessage(report);
 	}
 }
 
@@ -85,7 +85,7 @@ void EventReportService::mediumSeverityAnomalyReport(Event eventID, const String
 		Services.eventAction.executeAction(eventID);
 		#endif
 
-		storeMessage(report);
+		handleMessage(report);
 	}
 }
 
@@ -106,7 +106,7 @@ void EventReportService::highSeverityAnomalyReport(Event eventID, const String<E
 		Services.eventAction.executeAction(eventID);
 		#endif
 
-		storeMessage(report);
+		handleMessage(report);
 	}
 }
 
@@ -120,9 +120,14 @@ void EventReportService::enableReportGeneration(Message& message) {
 		return;
 	}
 	for (uint16_t i = 0; i < tcNumberOfEvents; i++) {
-		enabledEvents[message.read<EventDefinitionId>()] = true;
+		const auto eventID = message.read<EventDefinitionId>();
+		if (!isValid(eventID)) {
+			ErrorHandler::reportError(message, ErrorHandler::UnknownEventDefinition);
+			continue;
+		}
+		enabledEvents[eventID] = true;
 	}
-	disabledEventsCount = enabledEvents.size() - enabledEvents.count();
+	disabledEventsCount = countDisabledEvents();
 }
 
 void EventReportService::disableReportGeneration(Message& message) {
@@ -136,9 +141,14 @@ void EventReportService::disableReportGeneration(Message& message) {
 	}
 
 	for (uint16_t i = 0; i < tcNumberOfEvents; i++) {
-		enabledEvents[message.read<EventDefinitionId>()] = false;
+		const auto eventID = message.read<EventDefinitionId>();
+		if (!isValid(eventID)) {
+			ErrorHandler::reportError(message, ErrorHandler::UnknownEventDefinition);
+			continue;
+		}
+		enabledEvents[eventID] = false;
 	}
-	disabledEventsCount = enabledEvents.size() - enabledEvents.count();
+	disabledEventsCount = countDisabledEvents();
 }
 
 void EventReportService::requestListOfDisabledEvents(const Message& message) {
@@ -151,17 +161,40 @@ void EventReportService::requestListOfDisabledEvents(const Message& message) {
 void EventReportService::listOfDisabledEventsReport() {
 	Message report = createTM(EventReportService::MessageType::DisabledListEventReport);
 
-	uint16_t const numberOfDisabledEvents =
-		enabledEvents.size() - enabledEvents.count(); // NOLINT(cppcoreguidelines-init-variables)
-	report.appendHalfword(numberOfDisabledEvents);
-	for (size_t i = 0; i < enabledEvents.size(); i++) {
+	report.appendHalfword(countDisabledEvents());
+	for (size_t i = 1; i < enabledEvents.size(); i++) {
 		if (not enabledEvents[i]) {
 			report.append<EventDefinitionId>(i);
 		}
 	}
 
-	storeMessage(report);
+	handleMessage(report);
 }
+
+void EventReportService::raiseEvent(EventDefinitionId eventID, const String<ECSSEventDataAuxiliaryMaxSize>& data) {
+	const auto event = static_cast<Event>(eventID);
+	if (!validateParameters(event)) {
+		return;
+	}
+	const EventReportSeverity severity = EventDefinitionSeverities[eventID - 1];
+
+	switch (severity) {
+		case EventReportSeverity::Informative:
+			informativeEventReport(event, data);
+			break;
+		case EventReportSeverity::Low:
+			lowSeverityAnomalyReport(event, data);
+			break;
+		case EventReportSeverity::Medium:
+			mediumSeverityAnomalyReport(event, data);
+			break;
+		case EventReportSeverity::High: [[fallthrough]];
+		default:
+			highSeverityAnomalyReport(event, data);
+			break;
+	}
+}
+
 
 void EventReportService::execute(Message& message) {
 	switch (message.messageType) {

@@ -48,7 +48,8 @@ public:
 
 		if (applicationId != message.applicationId || sourceId != message.sourceId || destinationId != message.destinationId
 			|| messageTypeCounter != message.messageTypeCounter || packetSequenceCount != message.packetSequenceCount
-			|| timeReferenceStatus != message.timeReferenceStatus) {
+			|| timeReferenceStatus != message.timeReferenceStatus || acknowledgementFlags != message.acknowledgementFlags
+			|| timeTag != message.timeTag) {
 			return false;
 		}
 
@@ -125,11 +126,24 @@ public:
 	 */
 	uint8_t timeReferenceStatus = 0;
 
+	/**
+	 * The acknowledgement flags of a TC message, added in the TC secondary header (7.4.4.1b) / (7.4.4.1d)
+	 *
+	 * The actual size is 4 bits, but a full byte is used with a mask for simplicity.
+	 */
+	uint8_t acknowledgementFlags = 0;
+
 	//> 7.4.3.1b
 	uint16_t messageTypeCounter = 0;
 
 	//> 7.4.1, as defined in CCSDS 133.0-B-1
 	uint16_t packetSequenceCount = 0;
+
+	/**
+	 * The time tag of a TM, which its packet carries in the time field of the secondary header (5.4.2.1f, 7.4.3.1k).
+	 * finalize() sets it to the on-board time, after the values of the report are collected (5.4.2.1g).
+	 */
+	Time::DefaultCUC timeTag{};
 
 	// TODO (#205): Find out if we need more than 16 bits for this
 	uint16_t dataSize = 0;
@@ -270,6 +284,24 @@ public:
 	 * @todo (#246) Is uint16_t size too much or not enough? It has to be defined
 	 */
 	void readString(uint8_t* string, uint16_t size);
+
+	/**
+	 * Reads the next \p Size bytes from the message and returns them as a fixed-size string.
+	 *
+	 * If fewer than \p Size bytes of the received data are left, it reports a MessageTooShort error, returns an empty
+	 * string and leaves the read position unchanged.
+	 */
+	template <size_t Size>
+	String<Size> readFixedString() {
+		if (not ASSERT_REQUEST((readPosition + Size) <= dataSize, ErrorHandler::MessageTooShort)) {
+			return String<Size>("");
+		}
+
+		const String<Size> FixedString(data.begin() + readPosition, Size);
+
+		readPosition += Size;
+		return FixedString;
+	}
 
 	/**
 	 * Reads the next \p size bytes from the message, and stores them into the allocated \p string

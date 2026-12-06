@@ -1,7 +1,5 @@
 #include "MessageParser.hpp"
 #include <ServicePool.hpp>
-#include <algorithm>
-#include <initializer_list>
 #include "ErrorHandler.hpp"
 #include "Helpers/CRCHelper.hpp"
 #include "Services/RequestVerificationService.hpp"
@@ -97,154 +95,7 @@ void MessageParser::execute(Message& message) { //cppcheck-suppress[constParamet
 	}
 }
 
-static bool isOneOf(MessageTypeNum messageType, std::initializer_list<MessageTypeNum> messageTypes) {
-	return std::find(messageTypes.begin(), messageTypes.end(), messageType) != messageTypes.end();
-}
-
-bool MessageParser::canExecute(const Message& message) {
-	const MessageTypeNum messageType = message.messageType;
-	switch (message.serviceType) {
-
-#ifdef SERVICE_HOUSEKEEPING
-		case HousekeepingService::ServiceType:
-			return isOneOf(messageType, {HousekeepingService::CreateHousekeepingReportStructure,
-			                             HousekeepingService::DeleteHousekeepingReportStructure,
-			                             HousekeepingService::EnablePeriodicHousekeepingParametersReport,
-			                             HousekeepingService::DisablePeriodicHousekeepingParametersReport,
-			                             HousekeepingService::ReportHousekeepingStructures,
-			                             HousekeepingService::GenerateOneShotHousekeepingReport,
-			                             HousekeepingService::AppendParametersToHousekeepingStructure,
-			                             HousekeepingService::ModifyCollectionIntervalOfStructures,
-			                             HousekeepingService::ReportHousekeepingPeriodicProperties});
-#endif
-
-#ifdef SERVICE_PARAMETERSTATISTICS
-		case ParameterStatisticsService::ServiceType:
-			return isOneOf(messageType, {ParameterStatisticsService::ReportParameterStatistics,
-			                             ParameterStatisticsService::ResetParameterStatistics,
-			                             ParameterStatisticsService::EnablePeriodicParameterReporting,
-			                             ParameterStatisticsService::DisablePeriodicParameterReporting,
-			                             ParameterStatisticsService::AddOrUpdateParameterStatisticsDefinitions,
-			                             ParameterStatisticsService::DeleteParameterStatisticsDefinitions,
-			                             ParameterStatisticsService::ReportParameterStatisticsDefinitions});
-#endif
-
-#ifdef SERVICE_EVENTREPORT
-		case EventReportService::ServiceType:
-			return isOneOf(messageType, {EventReportService::EnableReportGenerationOfEvents,
-			                             EventReportService::DisableReportGenerationOfEvents,
-			                             EventReportService::ReportListOfDisabledEvents});
-#endif
-
-#ifdef SERVICE_MEMORY
-		case MemoryManagementService::ServiceType:
-			return isOneOf(messageType, {MemoryManagementService::LoadRawMemoryDataAreas,
-			                             MemoryManagementService::DumpRawMemoryData,
-			                             MemoryManagementService::CheckRawMemoryData});
-#endif
-
-#ifdef SERVICE_FUNCTION
-		case FunctionManagementService::ServiceType:
-			return isOneOf(messageType, {FunctionManagementService::PerformFunction});
-#endif
-
-#ifdef SERVICE_TIMESCHEDULING
-		case TimeBasedSchedulingService::ServiceType:
-			return isOneOf(messageType, {TimeBasedSchedulingService::EnableTimeBasedScheduleExecutionFunction,
-			                             TimeBasedSchedulingService::DisableTimeBasedScheduleExecutionFunction,
-			                             TimeBasedSchedulingService::ResetTimeBasedSchedule,
-			                             TimeBasedSchedulingService::InsertActivities,
-			                             TimeBasedSchedulingService::DeleteActivitiesById,
-			                             TimeBasedSchedulingService::TimeShiftActivitiesById,
-			                             TimeBasedSchedulingService::DetailReportActivitiesById,
-			                             TimeBasedSchedulingService::ActivitiesSummaryReportById,
-			                             TimeBasedSchedulingService::TimeShiftALlScheduledActivities,
-			                             TimeBasedSchedulingService::DetailReportAllScheduledActivities});
-#endif
-
-#ifdef SERVICE_STORAGEANDRETRIEVAL
-		case StorageAndRetrievalService::ServiceType:
-			return isOneOf(messageType, {StorageAndRetrievalService::EnableStorageInPacketStores,
-			                             StorageAndRetrievalService::DisableStorageInPacketStores,
-			                             StorageAndRetrievalService::StartByTimeRangeRetrieval,
-			                             StorageAndRetrievalService::DeletePacketStoreContent,
-			                             StorageAndRetrievalService::ReportContentSummaryOfPacketStores,
-			                             StorageAndRetrievalService::ChangeOpenRetrievalStartingTime,
-			                             StorageAndRetrievalService::ResumeOpenRetrievalOfPacketStores,
-			                             StorageAndRetrievalService::SuspendOpenRetrievalOfPacketStores,
-			                             StorageAndRetrievalService::AbortByTimeRangeRetrieval,
-			                             StorageAndRetrievalService::ReportStatusOfPacketStores,
-			                             StorageAndRetrievalService::CreatePacketStores,
-			                             StorageAndRetrievalService::DeletePacketStores,
-			                             StorageAndRetrievalService::ReportConfigurationOfPacketStores,
-			                             StorageAndRetrievalService::CopyPacketsInTimeWindow,
-			                             StorageAndRetrievalService::ResizePacketStores,
-			                             StorageAndRetrievalService::ChangeTypeToCircular,
-			                             StorageAndRetrievalService::ChangeTypeToBounded,
-			                             StorageAndRetrievalService::ChangeVirtualChannel});
-#endif
-
-#ifdef SERVICE_ONBOARDMONITORING
-		case OnBoardMonitoringService::ServiceType:
-			return isOneOf(messageType, {OnBoardMonitoringService::EnableParameterMonitoringDefinitions,
-			                             OnBoardMonitoringService::DisableParameterMonitoringDefinitions,
-			                             OnBoardMonitoringService::ChangeMaximumTransitionReportingDelay,
-			                             OnBoardMonitoringService::DeleteAllParameterMonitoringDefinitions,
-			                             OnBoardMonitoringService::AddParameterMonitoringDefinitions,
-			                             OnBoardMonitoringService::DeleteParameterMonitoringDefinitions,
-			                             OnBoardMonitoringService::ModifyParameterMonitoringDefinitions,
-			                             OnBoardMonitoringService::ReportParameterMonitoringDefinitions,
-			                             OnBoardMonitoringService::ReportOutOfLimits,
-			                             OnBoardMonitoringService::ReportStatusOfParameterMonitoringDefinition,
-			                             OnBoardMonitoringService::EnableParameterMonitoringFunctions,
-			                             OnBoardMonitoringService::DisableParameterMonitoringFunctions});
-#endif
-
-#ifdef SERVICE_TEST
-		case TestService::ServiceType:
-			return isOneOf(messageType, {TestService::AreYouAliveTest, TestService::OnBoardConnectionTest});
-#endif
-
-#ifdef SERVICE_EVENTACTION
-		case EventActionService::ServiceType:
-			return isOneOf(messageType, {EventActionService::AddEventAction,
-			                             EventActionService::DeleteEventAction,
-			                             EventActionService::DeleteAllEventAction,
-			                             EventActionService::EnableEventAction,
-			                             EventActionService::DisableEventAction,
-			                             EventActionService::ReportStatusOfEachEventAction,
-			                             EventActionService::EnableEventActionFunction,
-			                             EventActionService::DisableEventActionFunction});
-#endif
-
-#ifdef SERVICE_PARAMETER
-		case ParameterService::ServiceType:
-			return isOneOf(messageType, {ParameterService::ReportParameterValues, ParameterService::SetParameterValues});
-#endif
-
-#ifdef SERVICE_REALTIMEFORWARDINGCONTROL
-		case RealTimeForwardingControlService::ServiceType:
-			return isOneOf(messageType, {RealTimeForwardingControlService::AddReportTypesToAppProcessConfiguration,
-			                             RealTimeForwardingControlService::DeleteReportTypesFromAppProcessConfiguration,
-			                             RealTimeForwardingControlService::ReportAppProcessConfigurationContent});
-#endif
-
-#ifdef SERVICE_FILE_MANAGEMENT
-		case FileManagementService::ServiceType:
-			return isOneOf(messageType, {FileManagementService::CreateFile,
-			                             FileManagementService::DeleteFile,
-			                             FileManagementService::ReportAttributes,
-			                             FileManagementService::LockFile,
-			                             FileManagementService::UnlockFile,
-			                             FileManagementService::CreateDirectory,
-			                             FileManagementService::DeleteDirectory});
-#endif
-		default:
-			return false;
-	}
-}
-
-uint32_t MessageParser::packetSize(const uint8_t* data) {
+uint32_t MessageParser::readPacketSize(const uint8_t* data) {
 	return CCSDSPrimaryHeaderSize + ((static_cast<uint32_t>(data[4]) << 8U) | data[5]) + 1U;
 }
 
@@ -264,7 +115,7 @@ Message MessageParser::parsePacket(const uint8_t* data, uint32_t length, bool re
 
 	uint16_t const packetHeaderIdentification = (data[0] << 8) | data[1];
 	uint16_t const packetSequenceControl = (data[2] << 8) | data[3];
-	uint32_t const packetDataLength = packetSize(data) - CCSDSPrimaryHeaderSize;
+	uint32_t const PacketDataLength = readPacketSize(data) - CCSDSPrimaryHeaderSize;
 
 	// Individual fields of the CCSDS Space Packet primary header
 	uint8_t const versionNumber = data[0] >> 5;
@@ -285,16 +136,16 @@ Message MessageParser::parsePacket(const uint8_t* data, uint32_t length, bool re
 	if (not ASSERT_INTERNAL(sequenceFlags == 0x3U, ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
-	if (not ASSERT_INTERNAL(packetDataLength == (length - CCSDSPrimaryHeaderSize), ErrorHandler::UnacceptablePacket)) {
+	if (not ASSERT_INTERNAL(PacketDataLength == (length - CCSDSPrimaryHeaderSize), ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
 
 	Message message(0, 0, packetType, APID);
 	message.packetSequenceCount = packetSequenceCount;
 
-	uint16_t payloadLength = packetDataLength;
+	uint16_t payloadLength = PacketDataLength;
 	if constexpr (ECSSCRCIncluded) {
-		if (not ASSERT_INTERNAL(packetDataLength >= CRCHelper::CRCField, ErrorHandler::UnacceptablePacket)) {
+		if (not ASSERT_INTERNAL(PacketDataLength >= CRCHelper::CRCField, ErrorHandler::UnacceptablePacket)) {
 			return {};
 		}
 
@@ -324,6 +175,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 
 	// Individual fields of the TC header
 	uint8_t const pusVersion = data[0] >> 4;
+	uint8_t const AcknowledgementFlags = data[0] & 0x0FU;
 	ServiceTypeNum const serviceType = data[1];
 	MessageTypeNum const messageType = data[2];
 	ApplicationProcessUserId const sourceId = (data[3] << 8) + data[4];
@@ -339,6 +191,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	message.serviceType = serviceType;
 	message.messageType = messageType;
 	message.sourceId = sourceId;
+	message.acknowledgementFlags = AcknowledgementFlags;
 	std::copy(data + ECSSSecondaryTCHeaderSize, data + ECSSSecondaryTCHeaderSize + length, message.data.begin());
 	message.dataSize = length;
 
@@ -362,7 +215,7 @@ String<CCSDSMaxMessageSize> MessageParser::composeECSS(const Message& message, u
 
 	if (message.packetType == Message::TC) {
 		header[0] = ECSSPUSVersion << 4U; // Assign the pusVersion = 2
-		header[0] |= 0x00;                //ack flags
+		header[0] |= (message.acknowledgementFlags & 0x0FU);
 		header[1] = message.serviceType;
 		header[2] = message.messageType;
 		header[3] = message.sourceId >> 8U;
@@ -376,7 +229,7 @@ String<CCSDSMaxMessageSize> MessageParser::composeECSS(const Message& message, u
 		header[4] = static_cast<uint8_t>(message.messageTypeCounter & 0xffU);
 		header[5] = message.destinationId >> 8U;
 		header[6] = message.destinationId;
-		uint32_t ticks = TimeGetter::getCurrentTimeDefaultCUC().formatAsBytes();
+		uint32_t ticks = message.timeTag.formatAsBytes();
 		header[7] = (ticks >> 24) & 0xffU;
 		header[8] = (ticks >> 16) & 0xffU;
 		header[9] = (ticks >> 8) & 0xffU;
@@ -463,6 +316,8 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	MessageTypeNum const messageType = data[2];
 	uint16_t const messageTypeCounter = (data[3] << 8) | data[4];
 	ApplicationProcessUserId const destinationId = (data[5] << 8) | data[6];
+	uint32_t const timeTagTicks = (static_cast<uint32_t>(data[7]) << 24U) | (static_cast<uint32_t>(data[8]) << 16U) |
+	                              (static_cast<uint32_t>(data[9]) << 8U) | data[10];
 
 	if (pusVersion != 2U) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
@@ -477,6 +332,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	message.messageTypeCounter = messageTypeCounter;
 	message.timeReferenceStatus = timeReferenceStatus;
 	message.destinationId = destinationId;
+	message.timeTag = Time::DefaultCUC(std::chrono::duration<uint32_t, Time::DefaultCUC::Ratio>(timeTagTicks));
 	std::copy(data + ECSSSecondaryTMHeaderSize, data + ECSSSecondaryTMHeaderSize + length, message.data.begin());
 	message.dataSize = length;
 
