@@ -420,7 +420,8 @@ TEST_CASE("TC[11,4] Activity insertion with a request that fails to parse", "[se
 	receivedMessage.appendString(MessageParser::compose(request));
 
 	MessageParser::execute(receivedMessage);
-	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidScheduledRequest) == 1);
+	CHECK(ServiceTests::countErrors() == SingleError);
+	CHECK(ServiceTests::thrownError(ErrorHandler::InvalidScheduledRequest));
 
 	const auto scheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
 	REQUIRE(scheduledActivities.size() == 1);
