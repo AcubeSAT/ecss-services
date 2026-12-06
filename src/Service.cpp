@@ -1,3 +1,21 @@
 #include "Service.hpp"
+#include "ServicePool.hpp"
 
-// Nothing exists here yet
+void Service::handleMessage(Message& message) {
+	message.finalize();
+
+	platformSpecificHandleMessage(message);
+
+#ifdef SERVICE_STORAGEANDRETRIEVAL
+	Services.storageAndRetrieval.storeTelemetry(message, message.timeTag);
+#endif
+
+#ifdef SERVICE_REALTIMEFORWARDINGCONTROL
+	if (Services.realTimeForwarding.applicationProcessConfiguration.isReportTypeAdded(
+	        message.applicationId, message.serviceType, message.messageType)) {
+		releaseMessage(message);
+	}
+#else
+	releaseMessage(message);
+#endif
+}

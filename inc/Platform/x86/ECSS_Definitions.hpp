@@ -225,7 +225,7 @@ inline constexpr uint8_t ECSSMaxReportTypeDefinitions = 20;
  * @note Must be at least the number of report-generating services enabled in this build, as AllReportTypes checks at
  * compile time.
  */
-inline constexpr uint8_t ECSSMaxServiceTypeDefinitions = 14;
+inline constexpr uint8_t ECSSMaxServiceTypeDefinitions = 15;
 
 /**
  * The number of possible combinations between application processes and service types, i.e. the number of all
@@ -270,6 +270,11 @@ inline constexpr uint16_t ApplicationId = 1;
  */
 inline constexpr uint32_t MaxValidMemoryIds = 8;
 
+/**
+ * Maximum number of filesystems that can be registered with the FileSystemRegistry, which holds the file systems that
+ * ECSS 6.23.5.1a asks to declare. x86 registers one on-board and one remote file system.
+ */
+inline constexpr uint8_t ECSSMaxRegisteredFileSystems = 2;
 
 /** @} */
 #endif // ECSS_SERVICES_ECSS_DEFINITIONS_H

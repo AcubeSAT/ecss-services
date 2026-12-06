@@ -94,17 +94,36 @@ performance and size of your program.
 
 ### Message transmission
 
-Whenever PUS telemetry is generated, it needs to be transmitted or sent to a receiver. This is the responsibility of the
-@ref Service::storeMessage function.
+Whenever PUS telemetry is generated, it needs to be stored, transmitted or sent to a receiver. PUS functions will call @ref Service::handleMessage to do this every time a telemetry packet is generated.
 
-In this function, you can transmit the message via an antenna, send it through an interface for debugging, or both.
+This function performs the following:
+1. Calls @ref Service::platformSpecificHandleMessage(), a platform-specific callback, for any misc functionality
+(e.g. logging).
+2. Stores the packet in the interested packet stores (if **ST[15] - on-board storage** is enabled), time-stamped with
+the time tag that `Message::finalize()` sets
+3. Calls @ref Service::releaseMessage(), a platform-specific callback, if the real-time forwarding configuration of
+**ST[14] - real-time forwarding control** contains the message type (or unconditionally, when ST[14] is not enabled)
 
-An example definition can be as follows:
+In @ref Service::releaseMessage() function, you can transmit the message internally or send it through an interface for 
+debugging.
+
+In @ref Service::platformSpecificHandleMessage() function, you can handle anything that isn't fitting in the @ref 
+Service::releaseMessage() functionality. It runs for every TM, including the ones that ST[14] blocks. Only @ref
+Service::releaseMessage() transmits messages.
+
+Examples follow: 
 
 ```cpp
-void Service::storeMessage(Message& message) {
-	message.finalize();
+void Service::platformSpecificHandleMessage(Message& message) {
+    LOG_DEBUG << "New TM[" << static_cast<int>(message.serviceType) << "," << static_cast<int>(message.messageType) << "]";
+}
+```
 
+A second function that needs to be implemented is @ref Service::releaseMessage, which is specific to ST[14] - Real 
+Time Forwarding Service. This function defines what happens when a TM is allowed to be forwarded to GS in real time.
+
+```cpp
+void Service::releaseMessage(Message& message) {
 	MCU_Antenna_Transmit(message.data, message.dataSize);
 
 	LOG_DEBUG << "Just sent ST[" << static_cast<int>(message.serviceType) << "] message";
@@ -115,7 +134,7 @@ void Service::storeMessage(Message& message) {
 
 The @ref ErrorHandler::logError is responsible for logging errors for debugging purposes.
 
-@note Any generated errors are already transmitted to the ground segment via @ref Service::storeMessage. The @ref
+@note Any generated errors are already transmitted to the ground segment via @ref Service::handleMessage. The @ref
 ErrorHandler::logError function is used strictly for debugging purposes, and can be left empty if desired.
 
 An example definition can be as follows:
@@ -257,14 +276,66 @@ void FunctionManagementService::initializeFunctionMap() {
 }
 ```
 
+5. @ref StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures
+
+The StorageAndRetrievalService is responsible for storing generated telemetry in packet stores. Towards that goal, each
+platform needs to initialize their own packet store map - otherwise no telemetry will be stored. TC[15,x] requests carry
+the packet store ID as `ECSSPacketStoreIdSize` bytes padded with zeros. An ID without the padding matches no request.
+A `PacketStore` holds its packets. Create it in place in `packetStores`, not on the stack.
+
+```cpp
+void StorageAndRetrievalService::initializeStorageAndRetrievalServiceStructures() {
+	PacketStoreId statsId("stats");
+	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
+	auto& stats = packetStores.emplace(statsId).first->second;
+	stats.storageEnabled = true;
+	stats.virtualChannel = VirtualChannelLimits.min;
+}
+```
+
+The platform also defines @ref StorageAndRetrievalService::releaseRetrievedPacket, which sends a packet that a
+retrieval takes from a packet store on the virtual channel of that packet store.
+
+```cpp
+void StorageAndRetrievalService::releaseRetrievedPacket(Message& packet, VirtualChannel virtualChannel) {
+	MCU_Antenna_Transmit(virtualChannel, packet.data, packet.dataSize);
+}
+```
+
+6. @ref PacketSelectionSubservice::initializePacketSelectionSubServiceStructures
+
+The PacketSelectionSubservice is responsible for controlling the storage of generated telemetry in packet stores. 
+Towards that goal, each platform needs to initialize their own controlledApplications vector and configuration of what
+<ApplicationId, ServiceType, MessageType> is stored. As with packet stores, create the configuration in place.
+
+```cpp
+void PacketSelectionSubservice::initializePacketSelectionSubServiceStructures() {
+	PacketStoreId statsId("stats");
+	statsId.append(ECSSPacketStoreIdSize - statsId.length(), 0);
+	packetStoreAppProcessConfig.emplace(statsId).first->second.addAllReportsOfApplication(ApplicationId);
+}
+```
+
+7. @ref RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures
+
+The RealTimeForwardingControlService gates which telemetry is released in real time. Each platform needs to initialize
+the applicationProcessConfiguration with the message types that shall be forwarded by default, and the
+controlledApplications vector with the application processes it controls.
+
+```cpp
+void RealTimeForwardingControlService::initializeRealTimeForwardingServiceStructures() {
+	applicationProcessConfiguration.addAllReportsOfApplication(ApplicationId);
+}
+```
+
 ST[14] and ST[15] also keep a list of the application processes they control, in `controlledApplications`. They can only
 add report types for application processes in that list. The constructors add the application process that hosts the
 service (`ApplicationId`), which counts towards `ECSSMaxControlledApplicationProcesses`. A platform that controls other
-application processes has to add them during initialisation:
+application processes adds them in `initializePacketSelectionSubServiceStructures()` and
+`initializeRealTimeForwardingServiceStructures()`, so that they are added again after `Services.reset()`:
 
 ```cpp
-Services.realTimeForwarding.controlledApplications.push_back(otherApplicationId);
-Services.storageAndRetrieval.packetSelection.controlledApplications.push_back(otherApplicationId);
+controlledApplications.push_back(otherApplicationId);
 ```
 
 ## Receiving messages
@@ -278,7 +349,7 @@ MessageParser::parse(string, size);
 
 You can use the rest of the @ref MessageParser functions if you have a more specific use-case.
 
-5. @ref MemoryManagementService::initializeMemoryVector
+8. @ref MemoryManagementService::initializeMemoryVector
 
 `initializeMemoryVector` is a function member of the class MemoryManagementService and is invoked in the constructor of the class.
 It's purpose is to initialize the memory vector that will include all the instances of the different types of memories.

@@ -215,7 +215,7 @@ void TimeBasedSchedulingService::timeBasedScheduleDetailReport(const ScheduledAc
 		report.appendDefaultCUCTimeStamp(activity.requestReleaseTime); // todo (#267): Replace with the time parser
 		report.appendString(MessageParser::compose(activity.request));
 	}
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void TimeBasedSchedulingService::detailReportActivitiesByID(Message& request) {
@@ -298,7 +298,7 @@ void TimeBasedSchedulingService::timeBasedScheduleSummaryReport(const ScheduledA
 		report.append<ApplicationProcessId>(match.requestID.applicationID);
 		report.append<SequenceCount>(match.requestID.sequenceCount);
 	}
-	storeMessage(report);
+	handleMessage(report);
 }
 
 void TimeBasedSchedulingService::execute(Message& message) {
