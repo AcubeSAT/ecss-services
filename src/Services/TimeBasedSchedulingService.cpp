@@ -9,11 +9,12 @@ TimeBasedSchedulingService::TimeBasedSchedulingService() {
 }
 
 Time::DefaultCUC TimeBasedSchedulingService::executeScheduledActivity(const Time::DefaultCUC& currentTime) {
-
-	if ((!scheduledActivities.empty()) && currentTime >= scheduledActivities.front().requestReleaseTime) {
+	while ((!scheduledActivities.empty()) && currentTime >= scheduledActivities.front().requestReleaseTime) {
 		Message request = scheduledActivities.front().request;
 		scheduledActivities.pop_front();
-		MessageParser::execute(request);
+		if (executionFunctionStatus) {
+			MessageParser::execute(request);
+		}
 	}
 
 	if (!scheduledActivities.empty()) {
@@ -54,34 +55,61 @@ void TimeBasedSchedulingService::insertActivities(Message& request) {
 	uint16_t iterationCount = request.readUint16();
 	while (iterationCount-- != 0) {
 		// todo (#229): Get the group ID first, if groups are used
-		const Time::DefaultCUC currentTime(TimeGetter::getCurrentTimeDefaultCUC());
-
-		const Time::DefaultCUC releaseTime(request.readDefaultCUCTimeStamp());
-		if ((request.applicationId != ApplicationId) || (scheduledActivities.available() == 0) || (releaseTime < (currentTime + ECSSTimeMarginForActivation))) {
-			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
-			request.skipBytes(ECSSTCRequestStringSize);
-		} else {
-			etl::array<uint8_t, ECSSTCRequestStringSize> requestData = {0};
-			request.readString(requestData.data(), ECSSTCRequestStringSize);
-			const Message receivedTCPacket = MessageParser::parseECSSTC(requestData.data());
-			if (receivedTCPacket.packetType != Message::TC) {
-				ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
-				continue;
-			}
-			ScheduledActivity newActivity;
-
-			newActivity.request = receivedTCPacket;
-			newActivity.requestReleaseTime = releaseTime;
-
-			newActivity.requestID.sourceID = request.sourceId;
-			newActivity.requestID.applicationID = request.applicationId;
-			newActivity.requestID.sequenceCount = request.packetSequenceCount;
-
-			scheduledActivities.push_back(newActivity);
+		const auto RequestSize = findRequestSize(request);
+		if (not RequestSize) {
+			break;
 		}
+		const Time::DefaultCUC currentTime(TimeGetter::getCurrentTimeDefaultCUC());
+		const Time::DefaultCUC releaseTime(request.readDefaultCUCTimeStamp());
+		const uint8_t* const RequestData = request.data.data() + request.readPosition;
+		request.skipBytes(*RequestSize);
+
+		if (request.applicationId != ApplicationId) {
+			ErrorHandler::reportError(request, ErrorHandler::ActivityForOtherApplicationProcess);
+			continue;
+		}
+		if (scheduledActivities.full()) {
+			ErrorHandler::reportError(request, ErrorHandler::TimeBasedScheduleIsFull);
+			continue;
+		}
+		if (releaseTime < (currentTime + ECSSTimeMarginForActivation)) {
+			ErrorHandler::reportError(request, ErrorHandler::ReleaseTimeTooEarly);
+			continue;
+		}
+		if (*RequestSize > MaxRequestSize) {
+			ErrorHandler::reportError(request, ErrorHandler::ScheduledRequestTooLarge);
+			continue;
+		}
+		ScheduledActivity newActivity{MessageParser::parse(RequestData, *RequestSize), {}, releaseTime};
+		if (newActivity.request.packetType != Message::TC) {
+			ErrorHandler::reportError(request, ErrorHandler::InvalidScheduledRequest);
+			continue;
+		}
+		if (newActivity.request.applicationId != ApplicationId) {
+			ErrorHandler::reportError(request, ErrorHandler::ActivityForOtherApplicationProcess);
+			continue;
+		}
+
+		newActivity.requestID.sourceID = newActivity.request.sourceId;
+		newActivity.requestID.applicationID = newActivity.request.applicationId;
+		newActivity.requestID.sequenceCount = newActivity.request.packetSequenceCount;
+
+		scheduledActivities.push_back(newActivity);
 	}
 	scheduledActivities.sort();
 	notifyNewActivityAddition();
+}
+
+etl::optional<uint16_t> TimeBasedSchedulingService::findRequestSize(const Message& request) {
+	const uint32_t RequestPosition = request.readPosition + ReleaseTimeSize;
+	if (not ErrorHandler::assertRequest((RequestPosition + CCSDSPrimaryHeaderSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
+		return {};
+	}
+	const uint32_t RequestSize = MessageParser::readPacketSize(request.data.data() + RequestPosition);
+	if (not ErrorHandler::assertRequest((RequestPosition + RequestSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
+		return {};
+	}
+	return static_cast<uint16_t>(RequestSize);
 }
 
 void TimeBasedSchedulingService::timeShiftAllActivities(Message& request) {
@@ -185,7 +213,7 @@ void TimeBasedSchedulingService::timeBasedScheduleDetailReport(const ScheduledAc
 
 	for (const auto& activity: listOfActivities) {
 		report.appendDefaultCUCTimeStamp(activity.requestReleaseTime); // todo (#267): Replace with the time parser
-		report.appendString(MessageParser::composeECSS(activity.request));
+		report.appendString(MessageParser::compose(activity.request));
 	}
 	handleMessage(report);
 }

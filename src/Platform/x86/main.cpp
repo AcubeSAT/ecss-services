@@ -321,10 +321,10 @@ int main() {
 	receivedMsg.appendUint16(2); // Total number of requests
 
 	receivedMsg.append<Time::DefaultCUC>(CurrentTime + static_cast<std::chrono::seconds>(1556435U));
-	receivedMsg.appendString(MessageParser::composeECSS(testMessage1, ECSSTCRequestStringSize));
+	receivedMsg.appendString(MessageParser::compose(testMessage1));
 
 	receivedMsg.append<Time::DefaultCUC>(CurrentTime + static_cast<std::chrono::seconds>(1957232U));
-	receivedMsg.appendString(MessageParser::composeECSS(testMessage2));
+	receivedMsg.appendString(MessageParser::compose(testMessage2));
 	timeBasedSchedulingService.insertActivities(receivedMsg);
 
 	// Time shift activities
