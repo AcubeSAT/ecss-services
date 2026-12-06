@@ -34,7 +34,7 @@ void PacketSelectionSubservice::addReportTypesToAppProcessConfiguration(Message&
 			const ServiceTypeNum RequestedServiceType = request.read<ServiceTypeNum>();
 			const uint8_t NumOfMessages = request.readUint8();
 
-			if (not configuration.checkServiceCanBeAdded(request, RequestedApplicationID, NumOfMessages, RequestedServiceType)) {
+			if (not configuration.checkServiceCanBeAdded(request, NumOfMessages, RequestedServiceType)) {
 				continue;
 			}
 
@@ -116,5 +116,5 @@ void PacketSelectionSubservice::reportApplicationProcess(Message& request) {
 	Message report = createTM(StorageAndRetrievalService::MessageType::ApplicationProcessReport);
 	report.appendFixedString(RequestedPacketStoreID);
 	packetStoreAppProcessConfig[RequestedPacketStoreID].appendContentToReport(report);
-	storeMessage(report);
+	handleMessage(report);
 }

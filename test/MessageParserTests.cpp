@@ -143,6 +143,7 @@ TEST_CASE("TM Message parsing into a string", "[MessageParser]") {
 	message.appendString(sourceString);
 
 	Time::DefaultCUC time(TimeGetter::getCurrentTimeDefaultCUC());
+	message.timeTag = time;
 
 	CHECK(message.dataSize == sourceString.size());
 
@@ -174,6 +175,27 @@ TEST_CASE("TM Message parsing into a string", "[MessageParser]") {
 		CHECK(createdPacket.size() == sizeof(wantedPacket));
 		CHECK(memcmp(createdPacket.data(), wantedPacket, sizeof(wantedPacket)) == 0);
 	}
+}
+
+TEST_CASE("TM time field holds the time tag of the report", "[MessageParser]") {
+	constexpr auto CompositionDelay = std::chrono::seconds(10);
+	Message message(TestService::ServiceType, TestService::MessageType::AreYouAliveTestReport, Message::TM,
+	                ApplicationId);
+	message.finalize();
+	const Time::DefaultCUC GenerationTime = TimeGetter::getCurrentTimeDefaultCUC();
+	CHECK(message.timeTag == GenerationTime);
+
+	UTCTimestamp compositionTime = ServiceTests::getMockTime();
+	compositionTime += CompositionDelay;
+	ServiceTests::setMockTime(compositionTime);
+	String<CCSDSMaxMessageSize> createdPacket = MessageParser::compose(message);
+	const Message ParsedMessage =
+	    MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket.data()), createdPacket.size());
+
+	CHECK(ParsedMessage.timeTag == GenerationTime);
+	CHECK(ParsedMessage.timeTag != TimeGetter::getCurrentTimeDefaultCUC());
+
+	ServiceTests::reset();
 }
 
 TEST_CASE("TM compose and parse consistency", "[MessageParser]") {

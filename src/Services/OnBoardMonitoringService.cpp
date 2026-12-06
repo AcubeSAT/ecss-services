@@ -393,7 +393,7 @@ void OnBoardMonitoringService::reportParameterMonitoringDefinitions(Message& mes
 			}
 		}
 	}
-	storeMessage(pmonDefinitionReport);
+	handleMessage(pmonDefinitionReport);
 }
 
 void OnBoardMonitoringService::enableParameterMonitoringFunction(const Message& message) {
@@ -434,7 +434,7 @@ void OnBoardMonitoringService::reportOutOfLimits(const Message& message) {
 			}
 		}
 	}
-	storeMessage(outOfLimitsReport);
+	handleMessage(outOfLimitsReport);
 }
 
 uint16_t OnBoardMonitoringService::countCheckTransitions() const {
@@ -497,7 +497,7 @@ void OnBoardMonitoringService::reportCheckTransitions() {
 		pmon.clearCheckTransitions();
 	}
 	intervalsSinceFirstTransition = 0;
-	storeMessage(checkTransitionReport);
+	handleMessage(checkTransitionReport);
 }
 
 void OnBoardMonitoringService::reportCheckTransitionsBeforeChange(const PMON& pmon) {
@@ -518,7 +518,7 @@ void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const
 		pmonStatusReport.append<PMONDefinitionId>(pmon.first);
 		pmonStatusReport.appendBoolean(pmon.second.get().isMonitoringEnabled());
 	}
-	storeMessage(pmonStatusReport);
+	handleMessage(pmonStatusReport);
 }
 
 void OnBoardMonitoringService::checkAll() {

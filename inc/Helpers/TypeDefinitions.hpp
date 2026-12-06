@@ -1,9 +1,12 @@
 #pragma once
+#include <ECSS_Definitions.hpp>
 #include <cstdint>
+#include <etl/String.hpp>
 
 using StepId = uint8_t;
 using ParameterReportStructureId = uint8_t;
 using EventDefinitionId = uint16_t;
+using NumberOfEventActionDefinitions = uint8_t;
 using ParameterId = uint16_t;
 using PMONDefinitionId = uint16_t;
 using ParameterSampleCount = uint16_t;
@@ -51,6 +54,10 @@ using PercentageFilled = uint16_t;
 using CollectionInterval = uint32_t;
 using ErrorCode = uint16_t;
 /**
+ * The identifier of a file copy operation in the File Management Service.
+ */
+using FileCopyOperationId = uint16_t;
+/**
  * The types used for the three Check Types and their variables in OnBoardMonitoringService.
  */
  using PMONRepetitionNumber = uint16_t;
@@ -59,3 +66,5 @@ using ErrorCode = uint16_t;
  using PMONBitMask = uint64_t;
  using NumberOfConsecutiveDeltaChecks = uint16_t;
  using DeltaThreshold = double;
+
+using PacketStoreId = String<ECSSPacketStoreIdSize>;
