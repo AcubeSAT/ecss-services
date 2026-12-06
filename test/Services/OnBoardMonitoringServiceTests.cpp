@@ -610,6 +610,25 @@ TEST_CASE("Delete Parameter Monitoring Definitions") {
 		Services.reset();
 	}
 
+	SECTION("Request to delete a definition that does not exist") {
+		initialiseParameterMonitoringDefinitions();
+		constexpr uint16_t numberOfIds = 1;
+		constexpr PMONDefinitionId NonExistingPMONId = NewPMONId;
+
+		Message request(OnBoardMonitoringService::ServiceType,
+		                OnBoardMonitoringService::MessageType::DeleteParameterMonitoringDefinitions, Message::TC, ApplicationId);
+		request.appendUint16(numberOfIds);
+		request.append<PMONDefinitionId>(NonExistingPMONId);
+
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::count() == 1);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidRequestToDeleteParameterMonitoringDefinition) == 1);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
 	SECTION("One valid and one invalid request to Delete Parameter Monitoring Definitions") {
 		initialiseParameterMonitoringDefinitions();
 		const uint16_t numberOfIds = 2;

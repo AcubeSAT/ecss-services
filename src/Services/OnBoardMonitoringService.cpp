@@ -198,18 +198,14 @@ void OnBoardMonitoringService::deleteParameterMonitoringDefinitions(Message& mes
 	for (uint16_t i = 0; i < numberOfIds; i++) {
 		PMONDefinitionId currentPMONId = message.read<PMONDefinitionId>();
 
-		if (parameterMonitoringList.find(currentPMONId) == parameterMonitoringList.end()) {
+		const auto definition = parameterMonitoringList.find(currentPMONId);
+		if (definition == parameterMonitoringList.end() or definition->second.get().isMonitoringEnabled()) {
 			ErrorHandler::reportError(message, ErrorHandler::InvalidRequestToDeleteParameterMonitoringDefinition);
 			continue;
 		}
 
-		if (getPMONDefinition(currentPMONId).get().isMonitoringEnabled()) {
-			ErrorHandler::reportError(message, ErrorHandler::InvalidRequestToDeleteParameterMonitoringDefinition);
-			continue;
-		}
-
-		reportCheckTransitionsBeforeChange(getPMONDefinition(currentPMONId).get());
-		parameterMonitoringList.erase(currentPMONId);
+		reportCheckTransitionsBeforeChange(definition->second.get());
+		parameterMonitoringList.erase(definition);
 	}
 }
 
