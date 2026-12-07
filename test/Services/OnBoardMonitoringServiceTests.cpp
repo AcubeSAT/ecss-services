@@ -2091,7 +2091,7 @@ TEST_CASE("Parameter Monitoring Function Control", "[service][st12]") {
 		addEventAction.append<NumberOfEventActionDefinitions>(numberOfEventActions);
 		addEventAction.append<ApplicationProcessId>(ApplicationId);
 		addEventAction.append<EventDefinitionId>(expectedValueCheck->getUnexpectedValueEvent());
-		addEventAction.appendMessage(disableFunction, ECSSTCRequestStringSize);
+		addEventAction.appendString(MessageParser::compose(disableFunction));
 		MessageParser::execute(addEventAction);
 		Message enableEventAction(EventActionService::ServiceType, EventActionService::EnableEventAction, Message::TC, ApplicationId);
 		enableEventAction.append<NumberOfEventActionDefinitions>(numberOfEventActions);
