@@ -381,7 +381,7 @@ int main() {
 	lockFileMessage.appendOctetString(file);
 	MessageParser::execute(lockFileMessage);
 	std::cout << "Locked file.\n";
-	Filesystem::FileLockStatus lockStatus = Filesystem::getFileLockStatus("st23/created_directory/created_file");
+	Filesystem::FileLockStatus lockStatus = Filesystem::getFileLockStatus("/st23/created_directory/created_file");
 	std::cout << "FileSystem::getFileLockStatus == Locked -> " << (lockStatus == Filesystem::FileLockStatus::Locked) << "\n\n";
 
 	//Unlock file
@@ -389,7 +389,7 @@ int main() {
 	unlockFileMessage.appendOctetString(fullPathToDirectory);
 	unlockFileMessage.appendOctetString(file);
 	MessageParser::execute(unlockFileMessage);
-	lockStatus = Filesystem::getFileLockStatus("st23/created_directory/created_file");
+	lockStatus = Filesystem::getFileLockStatus("/st23/created_directory/created_file");
 	std::cout << "Unlocked file.\n";
 	std::cout << "FileSystem::getFileLockStatus == Unlocked -> " << (lockStatus == Filesystem::FileLockStatus::Unlocked) <<"\n\n";
 

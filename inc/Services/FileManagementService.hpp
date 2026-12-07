@@ -31,11 +31,6 @@ public:
 	inline static constexpr char Wildcard = '*';
 
 	/**
-	 * The maximum possible size of a file, in bytes.
-	 */
-	inline static constexpr size_t MaxPossibleFileSizeBytes = 4096;
-
-	/**
 	 * The maximum number of file copy and move operations that can be on-going at the same time. Each operation keeps
 	 * a copy of its request, about 1 KB, to report the completion of its execution.
 	 */
@@ -206,8 +201,8 @@ public:
 		}
 
 		/**
-		 * Checks whether the source or the target of the operation lies within a repository path. The repository path has
-		 * no leading or trailing slashes. The root path is empty and covers every operation.
+		 * Checks whether the source or the target of the operation lies within a repository path, as
+		 * Filesystem::isInRepository() matches them
 		 */
 		[[nodiscard]] bool involvesRepositoryPath(const etl::istring& repositoryPath) const {
 			return Filesystem::isInRepository(sourcePath, repositoryPath) ||
@@ -318,19 +313,18 @@ public:
 	 * @param operationId Identifier of the failed file copy operation.
 	 * @param errorType   Reason for the failure as reported by the filesystem layer.
 	 */
-	void notifyOperationFailure(FileCopyOperationId operationId, Filesystem::FileCopyError errorType);
+	void notifyOperationFailure(FileCopyOperationId operationId, Filesystem::Error errorType);
 
 	/**
      * TC[23,1] Create a file at the provided repository path, give it the provided file name and file size
      * Checks done prior to creating a file:
-     * - The size of the file is below the maximum allowed file size
      * - The path is valid, meaning it leads to an existing repository
      * - The repository's path and file's name do not contain a wildcard
      * - The file does not already exist
      * - The object type at the repository path is nothing but a directory (LFS_TYPE_DIR)
      * - The object path size is less than ECSSMaxStringSize
      *
-     * @note Apart from the above checks, the _maximum file size_ telecommand argument is currently ignored.
+     * @note Files have no size limit, so any _maximum file size_ is valid (6.23.4.1.1d2) and the argument is ignored.
      */
 	void createFile(Message& message);
 
@@ -612,33 +606,32 @@ private:
 	 * Returns the full filesystem path for an object given the repository path and the file path
 	 * @param repositoryPath The repository path
 	 * @param filePath The file path
-	 * @return The full path, where the repository path and file path are separated by a single '/' (slash)
+	 * @return The full path, which starts with a '/' (slash) and separates the repository path and the file path with a
+	 * single '/'
 	 *
 	 * @note All leading and trailing slashes are removed from the repositoryPath and filePath objects.
 	 */
 	inline static Path getFullPath(ObjectPath& repositoryPath, ObjectPath& filePath) {
-		etl::trim_from_left(repositoryPath, "/");
-		etl::trim_from_right(repositoryPath, "/");
-
 		etl::trim_from_left(filePath, "/");
 		etl::trim_from_right(filePath, "/");
 
-		Path fullPath = ("");
-		fullPath.append(repositoryPath);
-		fullPath.append("/");
+		Path fullPath = getRepositoryPath(repositoryPath);
+		if (fullPath.back() != '/') {
+			fullPath.append("/");
+		}
 		fullPath.append(filePath);
 		return fullPath;
 	}
 
 	/**
-	 * Returns the trimmed filesystem path for a repository.
+	 * Returns the full filesystem path for a repository.
 	 * @param repositoryPath The repository path; leading and trailing slashes are removed in-place.
-	 * @return The trimmed repository path as a full Path string.
+	 * @return The repository path after a single '/' (slash). The root is "/".
 	 */
 	static Path getRepositoryPath(ObjectPath& repositoryPath) {
 		trim_from_left(repositoryPath, "/");
 		trim_from_right(repositoryPath, "/");
-		Path path = ("");
+		Path path = ("/");
 		path.append(repositoryPath);
 		return path;
 	}

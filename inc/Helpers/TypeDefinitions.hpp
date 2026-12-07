@@ -76,6 +76,11 @@ using PacketStoreId = String<ECSSPacketStoreIdSize>;
 using FileOffset = uint32_t;
 
 /**
+ * The number of bytes of a file area that starts at a @ref FileOffset, as TC[6,3], TC[6,7] and TM[6,8] give it
+ */
+using FileDataLength = FileOffset;
+
+/**
  * Type of the number of instructions (N) in TC[6,1], TC[6,3] and TM[6,4]
  */
 using InstructionType = uint16_t;

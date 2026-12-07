@@ -225,7 +225,7 @@ void MemoryManagementService::StructuredDataMemoryManagementSubService::loadObje
 bool MemoryManagementService::StructuredDataMemoryManagementSubService::checkLoadInstructions(
     Message& request, InstructionType numberOfInstructions, size_t objectSize) {
 	while (numberOfInstructions-- != 0U) {
-		if (not ErrorHandler::assertRequest(request.readPosition + InstructionHeaderSize <= request.dataSize, request,
+		if (not ErrorHandler::assertRequest(request.readPosition + DataHeaderSize <= request.dataSize, request,
 		                                    ErrorHandler::MessageTooShort)) {
 			return false;
 		}
@@ -296,7 +296,7 @@ void MemoryManagementService::StructuredDataMemoryManagementSubService::reportOb
 
 	while (numberOfInstructions-- != 0U) {
 		const FileOffset offset = request.read<FileOffset>();
-		const MemoryDataLength length = request.read<MemoryDataLength>();
+		const FileDataLength length = request.read<FileDataLength>();
 		if (not isInsideObject(offset, length, objectSize)) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidMemoryOffset);
 			continue;
@@ -318,19 +318,20 @@ etl::optional<InstructionType> MemoryManagementService::StructuredDataMemoryMana
     Message& request, InstructionType numberOfInstructions, const Path& fullPath, size_t objectSize,
     MessageType reportType) {
 	InstructionType validInstructions = 0;
-	size_t reportSize = sizeof(uint16_t) + fullPath.size() + sizeof(InstructionType);
+	uint64_t reportSize = sizeof(uint16_t) + fullPath.size() + sizeof(InstructionType);
 
 	while (numberOfInstructions-- != 0U) {
-		if (not ErrorHandler::assertRequest(request.readPosition + InstructionHeaderSize <= request.dataSize, request,
+		if (not ErrorHandler::assertRequest(request.readPosition + AreaInstructionSize <= request.dataSize, request,
 		                                    ErrorHandler::MessageTooShort)) {
 			return {};
 		}
 		const FileOffset offset = request.read<FileOffset>();
-		const MemoryDataLength length = request.read<MemoryDataLength>();
+		const FileDataLength length = request.read<FileDataLength>();
 
 		if (isInsideObject(offset, length, objectSize)) {
 			validInstructions++;
-			reportSize += InstructionHeaderSize + ((reportType == DumpedObjectMemoryDataReport) ? length : CRCHelper::CRCField);
+			reportSize += (reportType == DumpedObjectMemoryDataReport) ? (DataHeaderSize + static_cast<uint64_t>(length))
+		                                                             : (AreaInstructionSize + CRCHelper::CRCField);
 		}
 	}
 
@@ -342,13 +343,13 @@ etl::optional<InstructionType> MemoryManagementService::StructuredDataMemoryMana
 }
 
 bool MemoryManagementService::StructuredDataMemoryManagementSubService::isInsideObject(FileOffset offset,
-                                                                                       MemoryDataLength length,
+                                                                                       FileDataLength length,
                                                                                        size_t objectSize) {
 	return static_cast<uint64_t>(offset) + length <= objectSize;
 }
 
 bool MemoryManagementService::StructuredDataMemoryManagementSubService::appendDumpedStructuredData(
-    Message& report, const Path& fullPath, FileOffset offset, MemoryDataLength readLength) {
+    Message& report, const Path& fullPath, FileOffset offset, FileDataLength readLength) {
 	String<ECSSMaxMessageSize> dumpedData("");
 	dumpedData.uninitialized_resize(readLength);
 	const etl::span<uint8_t> dumpedBytes(reinterpret_cast<uint8_t*>(dumpedData.data()), dumpedData.size());
@@ -362,12 +363,12 @@ bool MemoryManagementService::StructuredDataMemoryManagementSubService::appendDu
 }
 
 bool MemoryManagementService::StructuredDataMemoryManagementSubService::appendCheckedStructuredData(
-    Message& report, const Path& fullPath, FileOffset offset, MemoryDataLength length) {
+    Message& report, const Path& fullPath, FileOffset offset, FileDataLength length) {
 	CRCHelper::Engine checksum;
 	etl::array<uint8_t, ECSSMaxMessageSize> chunk = {};
-	MemoryDataLength checkedLength = 0;
+	FileDataLength checkedLength = 0;
 	while (checkedLength < length) {
-		const auto chunkLength = static_cast<MemoryDataLength>(std::min<size_t>(chunk.size(), length - checkedLength));
+		const auto chunkLength = static_cast<FileDataLength>(std::min<size_t>(chunk.size(), length - checkedLength));
 		const etl::span<uint8_t> chunkData(chunk.data(), chunkLength);
 		if (not readFile(fullPath, offset + checkedLength, chunkData).has_value()) {
 			return false;
@@ -377,7 +378,7 @@ bool MemoryManagementService::StructuredDataMemoryManagementSubService::appendCh
 	}
 
 	report.append<FileOffset>(offset);
-	report.append<MemoryDataLength>(length);
+	report.append<FileDataLength>(length);
 	report.append<CRCSize>(checksum.value());
 	return true;
 }

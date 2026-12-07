@@ -1,4 +1,3 @@
-#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -222,16 +221,23 @@ TEST_CASE("TC[6,9]", "[service][st06]") {
 
 
 /**
- * The directory that holds the memory objects of the ST[06] object tests
+ * The directory that holds the memory objects of the ST[06] object tests, relative to the working directory
  */
 constexpr const char* ObjectDirectory = "st06";
 
 /**
- * The memory object of the ST[06] object tests
+ * The memory object of the ST[06] object tests, relative to the working directory
  */
-constexpr const char* MemoryObjectPath = "st06/object";
+constexpr const char* MemoryObjectHostPath = "st06/object";
 
-constexpr const char* MissingObjectPath = "st06/missing";
+/**
+ * The full path of the memory object, which the requests carry as their base
+ */
+const Path MemoryObjectPath = ServiceTests::toFullPath(MemoryObjectHostPath);
+
+const Path MissingObjectPath = ServiceTests::toFullPath("st06/missing");
+
+const Path DirectoryPath = ServiceTests::toFullPath(ObjectDirectory);
 
 /**
  * The contents of the memory object at the start of each section
@@ -261,30 +267,30 @@ constexpr InstructionType ThreeInstructions = 3;
 /**
  * The size of the base and N at the start of a TM[6,4] or TM[6,8] report
  */
-const size_t ReportHeaderSize = sizeof(uint16_t) + std::strlen(MemoryObjectPath) + sizeof(InstructionType);
+const size_t ReportHeaderSize = sizeof(uint16_t) + MemoryObjectPath.size() + sizeof(InstructionType);
 
 /**
  * Replaces the contents of the memory object
  */
 static void writeObject(const std::string& contents) {
-	std::ofstream(MemoryObjectPath, std::ios::binary) << contents;
+	std::ofstream(MemoryObjectHostPath, std::ios::binary) << contents;
 }
 
 /**
  * Reads the whole memory object
  */
 static std::string readObject() {
-	std::ifstream file(MemoryObjectPath, std::ios::binary);
+	std::ifstream file(MemoryObjectHostPath, std::ios::binary);
 	return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
 /**
  * Creates an ST[06] object request with its base and its number of instructions
  */
-static Message createObjectRequest(MemoryManagementService::MessageType messageType, const char* base,
+static Message createObjectRequest(MemoryManagementService::MessageType messageType, const Path& base,
                                    InstructionType numberOfInstructions) {
 	Message request(MemoryManagementService::ServiceType, messageType, Message::TC, ApplicationId);
-	request.appendOctetString(Path(base));
+	request.appendOctetString(base);
 	request.append<InstructionType>(numberOfInstructions);
 	return request;
 }
@@ -300,9 +306,9 @@ static void appendLoadInstruction(Message& request, FileOffset offset, const std
 /**
  * Appends a TC[6,3] or TC[6,7] instruction for the @p length bytes from @p offset
  */
-static void appendAreaInstruction(Message& request, FileOffset offset, MemoryDataLength length) {
+static void appendAreaInstruction(Message& request, FileOffset offset, FileDataLength length) {
 	request.append<FileOffset>(offset);
-	request.append<MemoryDataLength>(length);
+	request.append<FileDataLength>(length);
 }
 
 /**
@@ -382,7 +388,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 	SECTION("Reject a request that ends before N") {
 		Message request(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TC,
 		                ApplicationId);
-		request.appendOctetString(Path(MemoryObjectPath));
+		request.appendOctetString(MemoryObjectPath);
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
@@ -425,7 +431,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 	}
 
 	SECTION("Reject a directory") {
-		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, ObjectDirectory, OneInstruction);
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, DirectoryPath, OneInstruction);
 		appendLoadInstruction(request, StartOfObject, LoadedData);
 		MessageParser::execute(request);
 
@@ -434,7 +440,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 	}
 
 	SECTION("Reject a locked object") {
-		REQUIRE(lockFile(Path(MemoryObjectPath)).has_value());
+		REQUIRE(lockFile(MemoryObjectPath).has_value());
 
 		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendLoadInstruction(request, StartOfObject, LoadedData);
@@ -456,7 +462,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 	}
 
 	SECTION("A failed write fails the completion of execution") {
-		fs::permissions(MemoryObjectPath, fs::perms::owner_write);
+		fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
 
 		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendLoadInstruction(request, StartOfObject, LoadedData);
@@ -465,7 +471,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		CHECK(ServiceTests::thrownError(ErrorHandler::MemoryWriteError));
 		REQUIRE(ServiceTests::hasOneMessage());
 		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedCompletionOfExecution);
-		fs::permissions(MemoryObjectPath, fs::perms::owner_read | fs::perms::owner_write);
+		fs::permissions(MemoryObjectHostPath, fs::perms::owner_read | fs::perms::owner_write);
 		CHECK(readObject() == InitialObjectContents);
 	}
 
@@ -482,7 +488,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 
 	SECTION("Dump one area") {
 		constexpr FileOffset Offset = 2;
-		constexpr MemoryDataLength Length = 5;
+		constexpr FileDataLength Length = 5;
 
 		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendAreaInstruction(request, Offset, Length);
@@ -492,7 +498,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(report.messageType == MemoryManagementService::DumpedObjectMemoryDataReport);
-		CHECK(report.readOctetString<FullPathSize>() == Path(MemoryObjectPath));
+		CHECK(report.readOctetString<FullPathSize>() == MemoryObjectPath);
 		CHECK(report.read<InstructionType>() == OneInstruction);
 		CHECK(report.read<FileOffset>() == Offset);
 		CHECK(readDumpedData(report) == InitialObjectContents.substr(Offset, Length));
@@ -501,7 +507,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 
 	SECTION("Dump several areas") {
 		constexpr FileOffset SecondOffset = 7;
-		constexpr MemoryDataLength Length = 3;
+		constexpr FileDataLength Length = 3;
 
 		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, TwoInstructions);
 		appendAreaInstruction(request, StartOfObject, Length);
@@ -511,7 +517,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
-		CHECK(report.readOctetString<FullPathSize>() == Path(MemoryObjectPath));
+		CHECK(report.readOctetString<FullPathSize>() == MemoryObjectPath);
 		CHECK(report.read<InstructionType>() == TwoInstructions);
 		CHECK(report.read<FileOffset>() == StartOfObject);
 		CHECK(readDumpedData(report) == InitialObjectContents.substr(StartOfObject, Length));
@@ -539,7 +545,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 
 	SECTION("The report leaves out an area that goes past the end") {
 		constexpr FileOffset ThirdOffset = 7;
-		constexpr MemoryDataLength Length = 3;
+		constexpr FileDataLength Length = 3;
 		const FileOffset OffsetPastTheEnd = InitialObjectContents.size() - Length + BytesPastTheEnd;
 		constexpr uint64_t ExpectedMessages = 2;
 
@@ -605,7 +611,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 	}
 
 	SECTION("Reject areas that together do not fit in one message") {
-		constexpr MemoryDataLength Length = ECSSMaxMessageSize / ThreeInstructions;
+		constexpr FileDataLength Length = ECSSMaxMessageSize / ThreeInstructions;
 		writeObject(std::string(ThreeInstructions * Length, Filler));
 
 		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, ThreeInstructions);
@@ -645,7 +651,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 	SECTION("Reject a request that ends before N") {
 		Message request(MemoryManagementService::ServiceType, MemoryManagementService::DumpObjectMemoryData, Message::TC,
 		                ApplicationId);
-		request.appendOctetString(Path(MemoryObjectPath));
+		request.appendOctetString(MemoryObjectPath);
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
@@ -664,7 +670,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 	}
 
 	SECTION("A failed read fails the completion of execution") {
-		fs::permissions(MemoryObjectPath, fs::perms::owner_write);
+		fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
 
 		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendAreaInstruction(request, StartOfObject, OneByte);
@@ -683,12 +689,12 @@ TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
 	fs::create_directory(ObjectDirectory);
 	writeObject(InitialObjectContents);
 
-	constexpr size_t NotificationSize = sizeof(FileOffset) + sizeof(MemoryDataLength) + CRCHelper::CRCField;
+	constexpr size_t NotificationSize = sizeof(FileOffset) + sizeof(FileDataLength) + CRCHelper::CRCField;
 	const auto MostAreas = static_cast<InstructionType>((ECSSMaxMessageSize - OneByte - ReportHeaderSize) / NotificationSize);
 
 	SECTION("Check one area") {
 		constexpr FileOffset Offset = 2;
-		constexpr MemoryDataLength Length = 5;
+		constexpr FileDataLength Length = 5;
 
 		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendAreaInstruction(request, Offset, Length);
@@ -698,10 +704,10 @@ TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(report.messageType == MemoryManagementService::CheckedObjectMemoryDataReport);
-		CHECK(report.readOctetString<FullPathSize>() == Path(MemoryObjectPath));
+		CHECK(report.readOctetString<FullPathSize>() == MemoryObjectPath);
 		CHECK(report.read<InstructionType>() == OneInstruction);
 		CHECK(report.read<FileOffset>() == Offset);
-		CHECK(report.read<MemoryDataLength>() == Length);
+		CHECK(report.read<FileDataLength>() == Length);
 		CHECK(report.read<CRCSize>() == calculateChecksum(InitialObjectContents.substr(Offset, Length)));
 		CHECK(report.readPosition == report.dataSize);
 	}
@@ -713,7 +719,7 @@ TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
 		}
 		writeObject(contents);
 		constexpr FileOffset Offset = 3;
-		const auto Length = static_cast<MemoryDataLength>(contents.size() - Offset);
+		const auto Length = static_cast<FileDataLength>(contents.size() - Offset);
 
 		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendAreaInstruction(request, Offset, Length);
@@ -725,13 +731,13 @@ TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
 		report.readOctetString<FullPathSize>();
 		CHECK(report.read<InstructionType>() == OneInstruction);
 		CHECK(report.read<FileOffset>() == Offset);
-		CHECK(report.read<MemoryDataLength>() == Length);
+		CHECK(report.read<FileDataLength>() == Length);
 		CHECK(report.read<CRCSize>() == calculateChecksum(contents.substr(Offset, Length)));
 	}
 
 	SECTION("The report leaves out an area that goes past the end") {
 		constexpr FileOffset SecondOffset = 7;
-		constexpr MemoryDataLength Length = 3;
+		constexpr FileDataLength Length = 3;
 		const FileOffset OffsetPastTheEnd = InitialObjectContents.size() - Length + BytesPastTheEnd;
 		constexpr uint64_t ExpectedMessages = 2;
 
@@ -749,10 +755,10 @@ TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
 		report.readOctetString<FullPathSize>();
 		CHECK(report.read<InstructionType>() == TwoInstructions);
 		CHECK(report.read<FileOffset>() == StartOfObject);
-		CHECK(report.read<MemoryDataLength>() == Length);
+		CHECK(report.read<FileDataLength>() == Length);
 		CHECK(report.read<CRCSize>() == calculateChecksum(InitialObjectContents.substr(StartOfObject, Length)));
 		CHECK(report.read<FileOffset>() == SecondOffset);
-		CHECK(report.read<MemoryDataLength>() == Length);
+		CHECK(report.read<FileDataLength>() == Length);
 		CHECK(report.read<CRCSize>() == calculateChecksum(InitialObjectContents.substr(SecondOffset, Length)));
 		CHECK(report.readPosition == report.dataSize);
 	}
@@ -786,7 +792,7 @@ TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
 	}
 
 	SECTION("A failed read fails the completion of execution") {
-		fs::permissions(MemoryObjectPath, fs::perms::owner_write);
+		fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
 
 		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendAreaInstruction(request, StartOfObject, OneByte);

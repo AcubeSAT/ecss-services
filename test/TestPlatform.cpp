@@ -201,48 +201,6 @@ void ParameterStatisticsService::initializeStatisticsMap() {
 	statisticsMap = {};
 }
 
-etl::optional<Filesystem::FileCreationError> createFile(const Filesystem::Path& path) {
-	return Filesystem::createFile(path);
-}
-
-etl::optional<Filesystem::FileDeletionError> deleteFile(const Filesystem::Path& path) {
-	return Filesystem::deleteFile(path);
-}
-
-etl::optional<Filesystem::NodeType> getNodeType(const Filesystem::Path& path) {
-	return Filesystem::getNodeType(path);
-}
-
-etl::expected<Filesystem::Attributes, Filesystem::FileAttributeError> getFileAttributes(const Filesystem::Path& path) {
-	return Filesystem::getFileAttributes(path);
-}
-
-etl::expected<void, Filesystem::FilePermissionModificationError> lockFile(const Filesystem::Path& path) {
-	return Filesystem::lockFile(path);
-}
-
-etl::expected<void, Filesystem::FilePermissionModificationError> unlockFile(const Filesystem::Path& path) {
-	return Filesystem::unlockFile(path);
-}
-
-
-Filesystem::FileLockStatus getFileLockStatus(const Filesystem::Path& path) {
-	return Filesystem::getFileLockStatus(path);
-}
-
-etl::optional<Filesystem::DirectoryCreationError> createDirectory(const Filesystem::Path& path) {
-	return Filesystem::createDirectory(path);
-}
-
-etl::optional<Filesystem::DirectoryDeletionError> deleteDirectory(const Filesystem::Path& path) {
-	return Filesystem::deleteDirectory(path);
-}
-
-uint32_t getUnallocatedMemory() {
-	return Filesystem::getUnallocatedMemory();
-}
-
-
 void st08FunctionTest(String<ECSSFunctionMaxArgLength> a) {
 	PlatformParameters::parameter35.setValue(static_cast<uint8_t>(a[0]) << 8 | static_cast<uint8_t>(a[1]));
 	PlatformParameters::parameter36.setValue(static_cast<uint8_t>(a[2]));

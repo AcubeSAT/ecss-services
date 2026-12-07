@@ -13,8 +13,8 @@ namespace Filesystem {
 	using Path = String<FullPathSize>;
 
 	/**
-	 * ObjectPathSize is half the maximum size, minus one character for the '/' delimiter between the
-	 * repository and file paths.
+	 * ObjectPathSize is half the maximum size, minus one character for a '/' (slash). A full path, a slash, the
+	 * repository path, a slash and the file path, fits in FullPathSize.
 	 */
 	constexpr size_t ObjectPathSize = (FullPathSize / 2) - 1;
 	using ObjectPath = String<ObjectPathSize>;
@@ -77,85 +77,23 @@ namespace Filesystem {
 	};
 
 	/**
-	 * Possible errors returned by the filesystem during file creation
+	 * Possible errors returned by the platform specific filesystem functions
 	 */
-	enum class FileCreationError : uint8_t {
-		FileAlreadyExists = 0,
-		UnknownError = 255
-	};
-
-	/**
-	 * Possible errors returned by the filesystem during file deletion
-	 */
-	enum class FileDeletionError : uint8_t {
+	enum class Error : uint8_t {
 		FileDoesNotExist = 0,
-		PathLeadsToDirectory = 1,
-		FileIsLocked = 2,
-		UnknownError = 255
-	};
-
-	/**
-	 * Possible errors returned by the filesystem during file locking/unlocking
-	 */
-	enum class FilePermissionModificationError : uint8_t {
-		FileDoesNotExist = 0,
-		PathLeadsToDirectory = 1,
-		FilePermissionModificationFailed = 2,
-		UnknownError = 255
-	};
-
-	/**
-	 * Possible errors returned by the filesystem during searching for files
-	 */
-	enum class FileSearchError : uint8_t {
-		DirectoryDoesNotExist = 0,
-		UnknownError = 255
-	};
-
-	/**
-	 * Possible errors returned by the filesystem during directory creation
-	 */
-	enum class DirectoryCreationError : uint8_t {
-		DirectoryAlreadyExists = 0,
-		UnknownError = 255
-	};
-
-	/**
-	 * Possible errors returned by the filesystem during directory deletion
-	 */
-	enum class DirectoryDeletionError : uint8_t {
-		DirectoryDoesNotExist = 0,
-		DirectoryIsNotEmpty = 1,
-		UnknownError = 255
-	};
-
-	/**
-	 * Possible errors returned by the filesystem during directory renaming
-	 */
-	enum class DirectoryRenameError : uint8_t {
-		DirectoryDoesNotExist = 0,
-		DirectoryContainsLockedFile = 1,
-		UnknownError = 255
-	};
-
-	/**
-	 * Possible errors returned by the filesystem during a repository content summary
-	 */
-	enum class ReportDirectorySummaryError : uint8_t {
-		DirectoryDoesNotExist = 0,
-		UnknownError = 255
-	};
-
-	/**
-	 * Possible errors returned by the filesystem during copy operations
-	 */
-	enum class FileCopyError : uint8_t {
-		DestinationFileAlreadyExists = 0,
-		ReadFailure = 1,
-		WriteFailure = 2,
-		CommunicationFailure = 3,
-		InsufficientSpace = 4,
-		FailedToDeleteMovedFile = 5,
+		FileAlreadyExists = 1,
+		PathLeadsToDirectory = 2,
+		FileIsLocked = 3,
+		FilePermissionModificationFailed = 4,
+		DirectoryDoesNotExist = 5,
+		DirectoryAlreadyExists = 6,
+		DirectoryIsNotEmpty = 7,
+		DirectoryContainsLockedFile = 8,
+		ReadFailure = 9,
+		WriteFailure = 10,
+		CommunicationFailure = 11,
+		InsufficientSpace = 12,
+		FailedToDeleteMovedFile = 13,
 		UnknownError = 255
 	};
 
@@ -168,37 +106,18 @@ namespace Filesystem {
 	};
 
 	/**
-	 * Possible errors returned by the filesystem during a file attribute check
-	 */
-	enum class FileAttributeError : uint8_t {
-		PathLeadsToDirectory = 0,
-		FileDoesNotExist = 1
-	};
-
-	/**
-	 * Possible errors returned by the filesystem when it reads or writes the data of a file
-	 */
-	enum class FileAccessError : uint8_t {
-		FileDoesNotExist = 0,
-		FileIsLocked = 1,
-		InvalidOffset = 2,
-		AccessFailed = 3,
-		UnknownError = 255
-	};
-
-	/**
 	 * Creates a file using platform specific filesystem functions
 	 * @param path A String representing the path on the filesystem
 	 * @return Optionally, a file creation error. If no errors occur, returns etl::nullopt
 	 */
-	etl::optional<FileCreationError> createFile(const Path& path);
+	etl::optional<Error> createFile(const Path& path);
 
 	/**
 	 * Deletes a file using platform specific filesystem functions
 	 * @param path A String representing the path on the filesystem
 	 * @return Optionally, a file deletion error. If no errors occur, returns etl::nullopt
 	 */
-	etl::optional<FileDeletionError> deleteFile(const Path& path);
+	etl::optional<Error> deleteFile(const Path& path);
 
 	/**
 	 * Finds the files directly in a repository whose names match a search pattern, as
@@ -209,21 +128,21 @@ namespace Filesystem {
 	 * @param foundFiles Receives the full paths of the found files
 	 * @return Optionally, a file search error. If no errors occur, returns etl::nullopt
 	 */
-	etl::optional<FileSearchError> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles);
+	etl::optional<Error> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles);
 
 	/**
 	 * Creates a directory using platform specific filesystem functions
 	 * @param path A String representing the path on the filesystem
 	 * @return Optionally, a directory creation error. If no errors occur, returns etl::nullopt
 	 */
-	etl::optional<DirectoryCreationError> createDirectory(const Path& path);
+	etl::optional<Error> createDirectory(const Path& path);
 
 	/**
 	 * Deletes a directory using platform specific filesystem functions
 	 * @param path A String representing the path on the filesystem
 	 * @return Optionally, a directory deletion error. If no errors occur, returns etl::nullopt
 	 */
-	etl::optional<DirectoryDeletionError> deleteDirectory(const Path& path);
+	etl::optional<Error> deleteDirectory(const Path& path);
 
 	/**
 	 * Renames a directory using platform specific filesystem functions.
@@ -232,7 +151,7 @@ namespace Filesystem {
 	 * @param newPath A String representing the new path of the directory, in the same repository
 	 * @return The directory rename error, if the rename fails
 	 */
-	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath);
+	etl::expected<void, Error> renameDirectory(const Path& oldPath, const Path& newPath);
 
 	/**
 	 * Lists the objects directly in a directory, with the name and the type (file or directory) of each, using platform
@@ -242,14 +161,14 @@ namespace Filesystem {
 	 * @param summary Receives the objects of the directory
 	 * @return Optionally, a directory summary error. If no errors occur, returns etl::nullopt
 	 */
-	etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
+	etl::optional<Error> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
 
 	/**
 	 * Retrieves metadata for a file at the given filesystem path.
 	 * @param path Path object representing the location of the file.
-	 * @return etl::expected containing an Attributes struct on success, or a FileAttributeError describing the failure.
+	 * @return etl::expected containing an Attributes struct on success, or the Error that describes the failure.
 	 */
-	etl::expected<Attributes, FileAttributeError> getFileAttributes(const Path& path);
+	etl::expected<Attributes, Error> getFileAttributes(const Path& path);
 
 	/**
 	 * Gets the type of node in the filesystem
@@ -269,38 +188,38 @@ namespace Filesystem {
 	}
 
 	/**
-	 * Checks whether a path lies within a repository path, matching whole directory names. The repository path has
-	 * no leading or trailing slashes. The root path is empty and covers every path.
+	 * Checks whether a path lies within a repository path, matching whole directory names. Both paths start with a
+	 * slash, and the repository path has no trailing slash. The root path "/" covers every path.
 	 * @param path A String representing a path on the filesystem
 	 * @param repositoryPath A String representing the repository path
 	 * @return true if the path lies within the repository path, false otherwise.
 	 */
 	inline bool isInRepository(const etl::istring& path, const etl::istring& repositoryPath) {
 		const size_t end = repositoryPath.size();
-		return repositoryPath.empty() || (path.size() > end && path.compare(0, end, repositoryPath) == 0 && path[end] == '/');
+		return repositoryPath == "/" || (path.size() > end && path.compare(0, end, repositoryPath) == 0 && path[end] == '/');
 	}
 
 	/**
 	 * Locks a file using the filesystem functions.
 	 * @param path A String representing the path on the filesystem
 	 */
-	etl::expected<void, FilePermissionModificationError> lockFile(const Path& path);
+	etl::expected<void, Error> lockFile(const Path& path);
 
 	/**
 	 * Unlocks a file using the filesystem functions.
 	 * @param path A String representing the path on the filesystem
 	 */
-	etl::expected<void, FilePermissionModificationError> unlockFile(const Path& path);
+	etl::expected<void, Error> unlockFile(const Path& path);
 
 	/**
 	 * Reads a contiguous chunk of a file using platform specific filesystem functions
 	 * @param path A String representing the path on the filesystem
 	 * @param offset the starting byte to read from
 	 * @param buffer Receives the data. Its size is the number of bytes to read.
-	 * @return Nothing on success, or the FileAccessError that occurred. If the file holds fewer than @p offset bytes
-	 * plus the size of @p buffer, it returns FileAccessError::InvalidOffset and reads nothing.
+	 * @return Nothing on success, or the Error that occurred. If the file holds fewer than @p offset bytes
+	 * plus the size of @p buffer, it returns an error and reads nothing.
 	 */
-	etl::expected<void, FileAccessError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
+	etl::expected<void, Error> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
 
 	/**
 	 * Writes a contiguous chunk of data to an existing file using platform specific filesystem functions. The file
@@ -308,9 +227,9 @@ namespace Filesystem {
 	 * @param path A String representing the path on the filesystem
 	 * @param offset the starting byte to write to. It must be at most the current size of the file.
 	 * @param data The data to write
-	 * @return Nothing on success, or the FileAccessError that occurred. A locked file returns FileAccessError::FileIsLocked.
+	 * @return Nothing on success, or the Error that occurred
 	 */
-	etl::expected<void, FileAccessError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
+	etl::expected<void, Error> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
 
 	/**
 	 * Starts a file copy operation, which copies or moves a file as the operation's type says. The platform reports

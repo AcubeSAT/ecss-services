@@ -421,10 +421,6 @@ public:
 		 */
 		NonExistentApplicationProcess = 58,
 		/**
-		 * Size of file is bigger than allowed
-		 */
-		SizeOfFileIsOutOfBounds = 59,
-		/**
 		 * Object path is invalid
 		 */
 		ObjectPathIsInvalid = 60,

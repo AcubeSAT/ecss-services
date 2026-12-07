@@ -10,13 +10,15 @@ like Memory Management and File Management to work with files in a platform-inde
 The following sections list and explain the functions that need to be implemented. Place the function implementations inside 
 your platform-specific directory (e.g., `src/Platform/x86/Filesystem.cpp`).
 
+The services pass full paths, which start with a `/` (slash), for example `/logs/file1`.
+
 ### Basic File Operations
 
 #### Create and Delete Files
 
 ```cpp
-etl::optional<FileCreationError> createFile(const Path& path);
-etl::optional<FileDeletionError> deleteFile(const Path& path);
+etl::optional<Error> createFile(const Path& path);
+etl::optional<Error> deleteFile(const Path& path);
 ```
 
 These functions handle basic file creation and deletion. They should:
@@ -27,8 +29,8 @@ These functions handle basic file creation and deletion. They should:
 #### Read and Write Files
 
 ```cpp
-etl::expected<void, FileAccessError> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
-etl::expected<void, FileAccessError> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
+etl::expected<void, Error> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
+etl::expected<void, Error> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
 ```
 
 These functions handle file content operations. They should:
@@ -44,7 +46,7 @@ TC[6,1], TC[6,3] or TC[6,7] request. Each call moves at most one message of data
 #### Find Files
 
 ```cpp
-etl::optional<FileSearchError> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles);
+etl::optional<Error> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles);
 ```
 
 This function finds the files directly in a repository whose names match a search pattern. It should:
@@ -66,10 +68,10 @@ These functions handle the file copy operations of TC[23,14] and TC[23,15]. They
 ### Directory Operations
 
 ```cpp
-etl::optional<DirectoryCreationError> createDirectory(const Path& path);
-etl::optional<DirectoryDeletionError> deleteDirectory(const Path& path);
-etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath);
-etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
+etl::optional<Error> createDirectory(const Path& path);
+etl::optional<Error> deleteDirectory(const Path& path);
+etl::expected<void, Error> renameDirectory(const Path& oldPath, const Path& newPath);
+etl::optional<Error> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
 ```
 
 These functions manage directories. They should:
@@ -84,7 +86,7 @@ These functions manage directories. They should:
 
 ```cpp
 etl::optional<NodeType> getNodeType(const Path& path);
-etl::expected<Attributes, FileAttributeError> getFileAttributes(const Path& path);
+etl::expected<Attributes, Error> getFileAttributes(const Path& path);
 ```
 
 These functions provide metadata about filesystem nodes. They should:
@@ -96,8 +98,8 @@ These functions provide metadata about filesystem nodes. They should:
 ### File Locking
 
 ```cpp
-etl::expected<void, FilePermissionModificationError> lockFile(const Path& path);
-etl::expected<void, FilePermissionModificationError> unlockFile(const Path& path);
+etl::expected<void, Error> lockFile(const Path& path);
+etl::expected<void, Error> unlockFile(const Path& path);
 FileLockStatus getFileLockStatus(const Path& path);
 ```
 
@@ -124,17 +126,6 @@ For a reference implementation, see the x86 platform implementation in
 
 ## Error Handling
 
-The filesystem interface uses several error enums:
-- `FileCreationError` for file creation issues
-- `FileDeletionError` for file deletion issues
-- `FileAccessError` for read and write failures
-- `FileCopyError` for file copy failures
-- `FileSearchError` for file search failures
-- `FilePermissionModificationError` for lock/unlock failures
-- `DirectoryCreationError` for directory creation issues
-- `DirectoryDeletionError` for directory deletion issues
-- `DirectoryRenameError` for directory rename failures
-- `ReportDirectorySummaryError` for directory summary failures
-- `FileAttributeError` for metadata access issues
-
-Each operation should carefully consider possible error conditions and return appropriate error codes.
+The filesystem functions report their errors with one enum, `Filesystem::Error`. Each function returns the values that
+fit its operation, for example `FileDoesNotExist`, `FileIsLocked` or `DirectoryIsNotEmpty`, and `UnknownError` for any
+other failure.

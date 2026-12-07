@@ -141,10 +141,15 @@ public:
 
 	private:
 		/**
-		 * The size of the offset and the data length that start each instruction of TC[6,1], TC[6,3] and TC[6,7] and
-		 * each notification of TM[6,4] and TM[6,8] (8.6.2.1, 8.6.2.3, 8.6.2.4, 8.6.2.7, 8.6.2.8)
+		 * The size of the offset and the data length that start each instruction of TC[6,1] and each notification of
+		 * TM[6,4] (8.6.2.1, 8.6.2.4)
 		 */
-		static constexpr uint16_t InstructionHeaderSize = sizeof(FileOffset) + sizeof(MemoryDataLength);
+		static constexpr uint16_t DataHeaderSize = sizeof(FileOffset) + sizeof(MemoryDataLength);
+
+		/**
+		 * The size of the offset and the length of each instruction of TC[6,3] and TC[6,7] (8.6.2.3, 8.6.2.7)
+		 */
+		static constexpr uint16_t AreaInstructionSize = sizeof(FileOffset) + sizeof(FileDataLength);
 
 		/**
 		 * Checks all the instructions of a TC[6,1] request before any of them is executed (6.6.4.4e, 6.6.4.4g). An
@@ -184,7 +189,7 @@ public:
 		/**
 		 * Checks whether the area of @p length bytes that starts at @p offset lies inside a file of @p objectSize bytes
 		 */
-		static bool isInsideObject(FileOffset offset, MemoryDataLength length, size_t objectSize);
+		static bool isInsideObject(FileOffset offset, FileDataLength length, size_t objectSize);
 
 		/**
 		 * Reads an area of a file and appends its offset and data to a TM[6,4] report
@@ -195,7 +200,7 @@ public:
 		 * @return False if the file could not be read
 		 */
 		static bool appendDumpedStructuredData(Message& report, const Filesystem::Path& fullPath, FileOffset offset,
-		                                       MemoryDataLength readLength);
+		                                       FileDataLength readLength);
 
 		/**
 		 * Calculates the checksum of an area of a file and appends its offset, length and checksum to a TM[6,8] report
@@ -206,7 +211,7 @@ public:
 		 * @return False if the file could not be read
 		 */
 		static bool appendCheckedStructuredData(Message& report, const Filesystem::Path& fullPath, FileOffset offset,
-		                                        MemoryDataLength length);
+		                                        FileDataLength length);
 	};
 
 	/**

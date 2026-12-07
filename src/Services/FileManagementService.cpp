@@ -21,7 +21,7 @@ void FileManagementService::createFile(Message& message) {
 		return;
 	}
 
-	auto repositoryType = Filesystem::getNodeType(repositoryPath);
+	auto repositoryType = Filesystem::getNodeType(getRepositoryPath(repositoryPath));
 	if (not repositoryType) {
 		ErrorHandler::reportError(message,
 		                          ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
@@ -33,17 +33,13 @@ void FileManagementService::createFile(Message& message) {
 		return;
 	}
 
-	uint32_t const maxFileSizeBytes = message.readUint32();
-	if (maxFileSizeBytes > MaxPossibleFileSizeBytes) {
-		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::SizeOfFileIsOutOfBounds);
-		return;
-	}
+	message.skipBytes(sizeof(uint32_t));
 
 	bool const isFileLocked = message.readBoolean();
 
 	if (auto fileCreationError = Filesystem::createFile(fullPath)) {
 		switch (fileCreationError.value()) {
-			case Filesystem::FileCreationError::FileAlreadyExists: {
+			case Filesystem::Error::FileAlreadyExists: {
 				ErrorHandler::reportError(message,
 				                          ErrorHandler::ExecutionCompletionErrorType::FileAlreadyExists);
 				return;
@@ -73,7 +69,7 @@ void FileManagementService::deleteFile(Message& message) {
 		return;
 	}
 
-	auto repositoryType = Filesystem::getNodeType(repositoryPath);
+	auto repositoryType = Filesystem::getNodeType(getRepositoryPath(repositoryPath));
 	if (not repositoryType) {
 		ErrorHandler::reportError(message,
 		                          ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
@@ -86,15 +82,14 @@ void FileManagementService::deleteFile(Message& message) {
 	}
 
 	if (auto fileDeletionError = Filesystem::deleteFile(fullPath)) {
-		using Filesystem::FileDeletionError;
 		switch (fileDeletionError.value()) {
-			case FileDeletionError::FileDoesNotExist:
+			case Filesystem::Error::FileDoesNotExist:
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
 				break;
-			case FileDeletionError::PathLeadsToDirectory:
+			case Filesystem::Error::PathLeadsToDirectory:
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::AttemptedDeleteOnDirectory);
 				break;
-			case FileDeletionError::FileIsLocked:
+			case Filesystem::Error::FileIsLocked:
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::AttemptedDeleteOnLockedFile);
 				break;
 			default:
@@ -124,10 +119,10 @@ void FileManagementService::reportAttributes(Message& message) {
 	}
 
 	switch (fileAttributeResult.error()) {
-		case FileAttributeError::PathLeadsToDirectory:
+		case Error::PathLeadsToDirectory:
 			ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::AttemptedReportAttributesOnDirectory);
 			break;
-		case FileAttributeError::FileDoesNotExist:
+		case Error::FileDoesNotExist:
 			ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
 			break;
 		default:
@@ -164,11 +159,11 @@ void FileManagementService::lockFile(Message& message) {
 	if (auto result = Filesystem::lockFile(fullPath); !result.has_value()) {
 		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
 		switch (result.error()) {
-			case Filesystem::FilePermissionModificationError::FileDoesNotExist: {
+			case Filesystem::Error::FileDoesNotExist: {
 				error = ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist;
 				break;
 			}
-			case Filesystem::FilePermissionModificationError::PathLeadsToDirectory: {
+			case Filesystem::Error::PathLeadsToDirectory: {
 				error = ErrorHandler::ExecutionCompletionErrorType::AttemptedAccessModificationOnDirectory;
 				break;
 			}
@@ -198,11 +193,11 @@ void FileManagementService::unlockFile(Message& message) {
 	if (auto result = Filesystem::unlockFile(fullPath); !result.has_value()) {
 		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
 		switch (result.error()) {
-			case Filesystem::FilePermissionModificationError::FileDoesNotExist: {
+			case Filesystem::Error::FileDoesNotExist: {
 				error = ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist;
 				break;
 			}
-			case Filesystem::FilePermissionModificationError::PathLeadsToDirectory: {
+			case Filesystem::Error::PathLeadsToDirectory: {
 				error = ErrorHandler::ExecutionCompletionErrorType::AttemptedAccessModificationOnDirectory;
 				break;
 			}
@@ -247,7 +242,7 @@ void FileManagementService::findFiles(Message& message) {
 	Filesystem::FoundFiles foundFiles;
 	if (auto fileSearchError = Filesystem::findFiles(repositoryFullPath, searchPattern, foundFiles)) {
 		switch (fileSearchError.value()) {
-			case Filesystem::FileSearchError::DirectoryDoesNotExist:
+			case Filesystem::Error::DirectoryDoesNotExist:
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
 				break;
 			default:
@@ -294,7 +289,7 @@ void FileManagementService::createDirectory(Message& message) {
 		return;
 	}
 
-	auto repositoryType = Filesystem::getNodeType(repositoryPath);
+	auto repositoryType = Filesystem::getNodeType(getRepositoryPath(repositoryPath));
 	if (not repositoryType) {
 		ErrorHandler::reportError(message,
 		                          ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
@@ -308,7 +303,7 @@ void FileManagementService::createDirectory(Message& message) {
 
 	if (auto fileCreationError = Filesystem::createDirectory(fullPath)) {
 		switch (fileCreationError.value()) {
-			case Filesystem::DirectoryCreationError::DirectoryAlreadyExists: {
+			case Filesystem::Error::DirectoryAlreadyExists: {
 				ErrorHandler::reportError(message,
 				                          ErrorHandler::ExecutionCompletionErrorType::DirectoryAlreadyExists);
 				return;
@@ -334,7 +329,7 @@ void FileManagementService::deleteDirectory(Message& message) {
 		return;
 	}
 
-	auto repositoryType = Filesystem::getNodeType(repositoryPath);
+	auto repositoryType = Filesystem::getNodeType(getRepositoryPath(repositoryPath));
 	if (not repositoryType) {
 		ErrorHandler::reportError(message,
 		                          ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
@@ -347,12 +342,11 @@ void FileManagementService::deleteDirectory(Message& message) {
 	}
 
 	if (auto fileDeletionError = Filesystem::deleteDirectory(fullPath)) {
-		using Filesystem::DirectoryDeletionError;
 		switch (fileDeletionError.value()) {
-			case DirectoryDeletionError::DirectoryDoesNotExist:
+			case Filesystem::Error::DirectoryDoesNotExist:
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist);
 				break;
-			case DirectoryDeletionError::DirectoryIsNotEmpty:
+			case Filesystem::Error::DirectoryIsNotEmpty:
 				ErrorHandler::reportError(message, ErrorHandler::ExecutionCompletionErrorType::AttemptedDeleteNonEmptyDirectory);
 				break;
 			default:
@@ -378,7 +372,7 @@ void FileManagementService::renameDirectory(Message& message) {
 		return;
 	}
 
-	auto repositoryType = Filesystem::getNodeType(repositoryPath);
+	auto repositoryType = Filesystem::getNodeType(getRepositoryPath(repositoryPath));
 	if (not repositoryType) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
@@ -402,11 +396,11 @@ void FileManagementService::renameDirectory(Message& message) {
 	if (auto result = Filesystem::renameDirectory(oldFullPath, newFullPath); !result.has_value()) {
 		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
 		switch (result.error()) {
-			case Filesystem::DirectoryRenameError::DirectoryDoesNotExist: {
+			case Filesystem::Error::DirectoryDoesNotExist: {
 				error = ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist;
 				break;
 			}
-			case Filesystem::DirectoryRenameError::DirectoryContainsLockedFile: {
+			case Filesystem::Error::DirectoryContainsLockedFile: {
 				error = ErrorHandler::ExecutionCompletionErrorType::AttemptedRenameOnDirectoryThatContainsLockedFile;
 				break;
 			}
@@ -447,7 +441,7 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 	if (auto summaryError = Filesystem::reportDirectorySummary(fullPath, summary)) {
 		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
 		switch (summaryError.value()) {
-			case Filesystem::ReportDirectorySummaryError::DirectoryDoesNotExist: {
+			case Filesystem::Error::DirectoryDoesNotExist: {
 				error = ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist;
 				break;
 			}
@@ -841,29 +835,29 @@ void FileManagementService::notifyOperationSuccess(const FileCopyOperationId ope
 	operation->reset();
 }
 
-void FileManagementService::notifyOperationFailure(const FileCopyOperationId operationId, const Filesystem::FileCopyError errorType) {
+void FileManagementService::notifyOperationFailure(const FileCopyOperationId operationId, const Filesystem::Error errorType) {
 	FileCopyOperation* operation = findFileCopyOperation(operationId);
 	if (operation == nullptr) {
 		return;
 	}
 	ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
 	switch (errorType) {
-		case Filesystem::FileCopyError::DestinationFileAlreadyExists:
+		case Filesystem::Error::FileAlreadyExists:
 			error = ErrorHandler::ExecutionCompletionErrorType::DestinationFileAlreadyExists;
 			break;
-		case Filesystem::FileCopyError::ReadFailure:
+		case Filesystem::Error::ReadFailure:
 			error = ErrorHandler::ExecutionCompletionErrorType::FileSystemReadFailure;
 			break;
-		case Filesystem::FileCopyError::WriteFailure:
+		case Filesystem::Error::WriteFailure:
 			error = ErrorHandler::ExecutionCompletionErrorType::FileSystemWriteFailure;
 			break;
-		case Filesystem::FileCopyError::CommunicationFailure:
+		case Filesystem::Error::CommunicationFailure:
 			error = ErrorHandler::ExecutionCompletionErrorType::FileSystemCommunicationFailure;
 			break;
-		case Filesystem::FileCopyError::InsufficientSpace:
+		case Filesystem::Error::InsufficientSpace:
 			error = ErrorHandler::ExecutionCompletionErrorType::FileSystemInsufficientSpace;
 			break;
-		case Filesystem::FileCopyError::FailedToDeleteMovedFile:
+		case Filesystem::Error::FailedToDeleteMovedFile:
 			error = ErrorHandler::ExecutionCompletionErrorType::FailedToDeleteMovedFile;
 			break;
 		default:

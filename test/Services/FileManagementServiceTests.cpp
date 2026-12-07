@@ -33,7 +33,8 @@ TEST_CASE("Create a file TC[23,1]", "[service][st23]") {
 		CHECK(fs::exists("st23/create_file_1"));
 	}
 
-	SECTION("Max file size is too big") {
+	SECTION("Any maximum file size is valid") {
+		constexpr uint32_t LargeMaxFileSizeBytes = UINT32_MAX;
 		Message message4(FileManagementService::ServiceType, FileManagementService::MessageType::CreateFile, Message::TC,
 		                 0);
 		String<ECSSTCRequestStringSize> repo4 = "st23";
@@ -41,13 +42,13 @@ TEST_CASE("Create a file TC[23,1]", "[service][st23]") {
 		message4.appendOctetString(repo4);
 		message4.appendOctetString(file4);
 
-		message4.appendUint32(FileManagementService::MaxPossibleFileSizeBytes + 10);
+		message4.appendUint32(LargeMaxFileSizeBytes);
 		bool isFileLocked = false;
 		message4.appendBoolean(isFileLocked);
 
 		MessageParser::execute(message4);
-		CHECK(ServiceTests::countErrors() == 1);
-		CHECK(ServiceTests::thrownError(ErrorHandler::SizeOfFileIsOutOfBounds));
+		CHECK(ServiceTests::countErrors() == 0);
+		CHECK(fs::exists("st23/file2"));
 	}
 
 	SECTION("Repository name has a wildcard") {
@@ -491,7 +492,7 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(readFileCount(report) == expectedFiles);
-		CHECK(report.readOctetString<Filesystem::FullPathSize>() == foundFile);
+		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(foundFile.c_str()));
 	}
 
 	SECTION("No file matches") {
@@ -509,6 +510,20 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
 		CHECK(report.readUint8() == expectedFiles);
 		CHECK(report.readPosition == report.dataSize);
+	}
+
+	SECTION("The root repository gives full paths with one leading slash") {
+		constexpr uint8_t ExpectedFiles = 1;
+		const std::string RootFile = "st23root.txt";
+		std::ofstream(RootFile).close();
+
+		requestFindFiles("", "st23root*");
+		fs::remove(RootFile);
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(readFileCount(report) == ExpectedFiles);
+		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(RootFile));
 	}
 
 	SECTION("Repository path has leading and trailing slashes") {
@@ -569,7 +584,7 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
 		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
 		CHECK(report.readUint8() == expectedFiles);
-		CHECK(report.readOctetString<Filesystem::FullPathSize>() == foundFile);
+		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(foundFile.c_str()));
 	}
 
 	SECTION("File name is as long as an object path") {
@@ -582,7 +597,7 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(readFileCount(report) == expectedFiles);
-		CHECK(report.readOctetString<Filesystem::FullPathSize>() == Filesystem::Path(foundFile.c_str()));
+		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(foundFile));
 	}
 
 	SECTION("File name is longer than an object path") {
@@ -617,7 +632,7 @@ TEST_CASE("Find files report TM[23,8]", "[service][st23]") {
 	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
 	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
 	CHECK(report.readUint8() == expectedFiles);
-	CHECK(report.readOctetString<Filesystem::FullPathSize>() == foundFile);
+	CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(foundFile.c_str()));
 	CHECK(report.readPosition == report.dataSize);
 	fs::remove_all(repo.c_str());
 }
@@ -671,7 +686,7 @@ TEST_CASE("Find files beyond the report limits TC[23,7]", "[service][st23]") {
 		static_assert(fileCount <= Filesystem::MaxFoundFiles);
 		const size_t headerSize = sizeof(uint16_t) + repo.size() + sizeof(uint16_t) + searchPattern.size() + sizeof(uint8_t);
 		const size_t largestReportSize = ECSSMaxMessageSize - 1;
-		const size_t namesSize = largestReportSize - headerSize - fileCount * (sizeof(uint16_t) + directory.size());
+		const size_t namesSize = largestReportSize - headerSize - fileCount * (sizeof(uint16_t) + ServiceTests::toFullPath(directory).size());
 		const size_t nameSize = (namesSize + fileCount - 1) / fileCount;
 		std::string lastPath;
 		for (size_t file = 0; file < fileCount; file++) {
@@ -920,7 +935,7 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 	SECTION("The directory contains a locked file") {
 		std::ofstream fileAsRepository("st23/directory_to_rename/file");
 		fileAsRepository.close();
-		REQUIRE(Filesystem::lockFile("st23/directory_to_rename/file").has_value());
+		REQUIRE(Filesystem::lockFile(ServiceTests::toFullPath("st23/directory_to_rename/file")).has_value());
 		requestRenameDirectory("st23", "directory_to_rename", "newDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::AttemptedRenameOnDirectoryThatContainsLockedFile));
@@ -931,7 +946,7 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 	SECTION("A sub-directory contains a locked file") {
 		fs::create_directory("st23/directory_to_rename/inner");
 		std::ofstream("st23/directory_to_rename/inner/file").close();
-		REQUIRE(Filesystem::lockFile("st23/directory_to_rename/inner/file").has_value());
+		REQUIRE(Filesystem::lockFile(ServiceTests::toFullPath("st23/directory_to_rename/inner/file")).has_value());
 
 		requestRenameDirectory("st23", "directory_to_rename", "newDirectory");
 		CHECK(ServiceTests::countErrors() == expectedErrors);
@@ -1297,7 +1312,7 @@ static FileManagementService::FileCopyOperation& registerFileCopyOperation(FileC
                                                                            const char* sourcePath = SourceFilePath,
                                                                            const char* targetPath = TargetFilePath) {
 	const Message request(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
-	REQUIRE(Services.fileManagement.addFileCopyOperation(operationId, sourcePath, targetPath, FileManagementService::FileCopyOperation::Type::COPY, request).has_value());
+	REQUIRE(Services.fileManagement.addFileCopyOperation(operationId, ServiceTests::toFullPath(sourcePath), ServiceTests::toFullPath(targetPath), FileManagementService::FileCopyOperation::Type::COPY, request).has_value());
 	auto* operation = Services.fileManagement.findFileCopyOperation(operationId);
 	REQUIRE(operation != nullptr);
 	if (state != FileManagementService::FileCopyOperation::State::PENDING) {
@@ -1413,7 +1428,7 @@ TEST_CASE("Copy a file TC[23,14]", "[service][st23]") {
 	}
 
 	SECTION("A locked file can be copied") {
-		REQUIRE(Filesystem::lockFile(SourceFilePath).has_value());
+		REQUIRE(Filesystem::lockFile(ServiceTests::toFullPath(SourceFilePath)).has_value());
 		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
 		Filesystem::runFileCopyTask();
 		CHECK(ServiceTests::hasNoErrors());
@@ -1515,7 +1530,7 @@ TEST_CASE("Move a file TC[23,15]", "[service][st23]") {
 	}
 
 	SECTION("A locked file can't be moved") {
-		REQUIRE(Filesystem::lockFile(SourceFilePath).has_value());
+		REQUIRE(Filesystem::lockFile(ServiceTests::toFullPath(SourceFilePath)).has_value());
 		requestFileCopyOperation(FileManagementService::MessageType::MoveFile, OperationId);
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionStartErrorType::FileCopyOperationRequestedOnLockedFile));
@@ -1526,7 +1541,7 @@ TEST_CASE("Move a file TC[23,15]", "[service][st23]") {
 	SECTION("A file locked after the request isn't moved") {
 		requestFileCopyOperation(FileManagementService::MessageType::MoveFile, OperationId);
 		REQUIRE(ServiceTests::hasNoErrors());
-		REQUIRE(Filesystem::lockFile(SourceFilePath).has_value());
+		REQUIRE(Filesystem::lockFile(ServiceTests::toFullPath(SourceFilePath)).has_value());
 		Filesystem::runFileCopyTask();
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionCompletionErrorType::FailedToDeleteMovedFile));
@@ -1999,16 +2014,16 @@ TEST_CASE("Reports from the file transfer handler", "[service][st23]") {
 	ServiceTests::reset();
 
 	SECTION("Each file system failure gives its completion error") {
-		using Filesystem::FileCopyError;
+		using Filesystem::Error;
 		using CompletionError = ErrorHandler::ExecutionCompletionErrorType;
-		const auto [copyError, completionError] = GENERATE(table<FileCopyError, CompletionError>({
-		    {FileCopyError::DestinationFileAlreadyExists, CompletionError::DestinationFileAlreadyExists},
-		    {FileCopyError::ReadFailure, CompletionError::FileSystemReadFailure},
-		    {FileCopyError::WriteFailure, CompletionError::FileSystemWriteFailure},
-		    {FileCopyError::CommunicationFailure, CompletionError::FileSystemCommunicationFailure},
-		    {FileCopyError::InsufficientSpace, CompletionError::FileSystemInsufficientSpace},
-		    {FileCopyError::FailedToDeleteMovedFile, CompletionError::FailedToDeleteMovedFile},
-		    {FileCopyError::UnknownError, CompletionError::UnknownExecutionCompletionError}}));
+		const auto [copyError, completionError] = GENERATE(table<Error, CompletionError>({
+		    {Error::FileAlreadyExists, CompletionError::DestinationFileAlreadyExists},
+		    {Error::ReadFailure, CompletionError::FileSystemReadFailure},
+		    {Error::WriteFailure, CompletionError::FileSystemWriteFailure},
+		    {Error::CommunicationFailure, CompletionError::FileSystemCommunicationFailure},
+		    {Error::InsufficientSpace, CompletionError::FileSystemInsufficientSpace},
+		    {Error::FailedToDeleteMovedFile, CompletionError::FailedToDeleteMovedFile},
+		    {Error::UnknownError, CompletionError::UnknownExecutionCompletionError}}));
 		registerFileCopyOperation(OperationId, State::IN_PROGRESS);
 		Services.fileManagement.notifyOperationFailure(OperationId, copyError);
 		CHECK(ServiceTests::countErrors() == expectedErrors);
@@ -2020,7 +2035,7 @@ TEST_CASE("Reports from the file transfer handler", "[service][st23]") {
 		registerFileCopyOperation(OperationId, State::IN_PROGRESS);
 		requestFileCopyOperations(FileManagementService::MessageType::AbortFileCopyOperation, {OperationId});
 		Services.fileManagement.notifyOperationSuccess(OperationId);
-		Services.fileManagement.notifyOperationFailure(OperationId, Filesystem::FileCopyError::WriteFailure);
+		Services.fileManagement.notifyOperationFailure(OperationId, Filesystem::Error::WriteFailure);
 		CHECK(ServiceTests::countErrors() == expectedErrors);
 		CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted));
 		CHECK(ServiceTests::hasOneMessage());
