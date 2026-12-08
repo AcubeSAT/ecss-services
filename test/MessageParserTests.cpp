@@ -371,11 +371,11 @@ TEST_CASE("Nested packet parsing reports no failed acceptance", "[MessageParser]
 		}
 
 		const std::vector<uint8_t> Packet = createPacket(packetType, otherFields);
-		CHECK(MessageParser::parseNested(Packet.data(), Packet.size()) == MessageParser::parse(Packet.data(), Packet.size()));
+		CHECK(MessageParser::parseNested(Packet) == MessageParser::parse(Packet.data(), Packet.size()));
 		CHECK(ServiceTests::hasNoErrors());
 
 		const std::vector<uint8_t> ShortPacket = createPacket(packetType, otherFields - MissingBytes);
-		CHECK(MessageParser::parseNested(ShortPacket.data(), ShortPacket.size()) == Message());
+		CHECK(MessageParser::parseNested(ShortPacket) == Message());
 		CHECK(ServiceTests::hasNoErrors());
 	}
 }

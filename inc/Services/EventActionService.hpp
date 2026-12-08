@@ -8,6 +8,7 @@
 #include "etl/String.hpp"
 #include "etl/multimap.h"
 #include "etl/optional.h"
+#include "etl/span.h"
 
 /**
  * Implementation of ST[19] event-action Service
@@ -33,12 +34,12 @@ private:
 	 *
 	 * @return True if all @p numberOfInstructions instructions fit
 	 */
-	static bool canReadInstructions(const Message& message, uint8_t numberOfInstructions);
+	static bool canReadInstructions(const Message& message, uint32_t numberOfInstructions);
 
 	/**
 	 * Returns the error of the first check that the request of a TC[19,1] instruction fails, if any (ECSS 6.19.8.1d).
 	 */
-	static etl::optional<ErrorHandler::ExecutionStartErrorType> findRequestError(const uint8_t* request, uint16_t requestSize);
+	static etl::optional<ErrorHandler::ExecutionStartErrorType> findRequestError(const etl::span<const uint8_t>& request);
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 19;
@@ -65,7 +66,7 @@ public:
 		String<ECSSTCRequestStringSize> request = ""; ///< The TC packet to release
 		bool enabled = false;
 
-		EventActionDefinition(ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const uint8_t* request, uint16_t requestSize);
+		EventActionDefinition(ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const etl::span<const uint8_t>& request);
 	};
 
 	friend EventReportService;

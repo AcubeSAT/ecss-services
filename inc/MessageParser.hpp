@@ -5,6 +5,7 @@
 #include "ErrorHandler.hpp"
 #include "Message.hpp"
 #include "etl/array.h"
+#include "etl/span.h"
 #include <etl/expected.h>
 /**
  * A generic class responsible for the execution and the parsing of the incoming telemetry and telecommand
@@ -68,11 +69,10 @@ public:
 	 *
 	 * The request that carries the packet reports the failure. Internal errors are logged as in @ref parse.
 	 *
-	 * @param data The packet (not null-terminated)
-	 * @param length The size of the packet
+	 * @param packet The packet
 	 * @return The parsed packet, or an empty message if the packet fails any check
 	 */
-	static Message parseNested(const uint8_t* data, uint32_t length);
+	static Message parseNested(const etl::span<const uint8_t>& packet);
 
 	/**
 	 * Parse data that contains the ECSS packet header, without the CCSDS space packet header

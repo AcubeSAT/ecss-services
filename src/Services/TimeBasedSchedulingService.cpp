@@ -80,7 +80,7 @@ void TimeBasedSchedulingService::insertActivities(Message& request) {
 			ErrorHandler::reportError(request, ErrorHandler::ScheduledRequestTooLarge);
 			continue;
 		}
-		ScheduledActivity newActivity{MessageParser::parseNested(RequestData, *RequestSize), {}, releaseTime};
+		ScheduledActivity newActivity{MessageParser::parseNested(etl::span<const uint8_t>(RequestData, *RequestSize)), {}, releaseTime};
 		if (newActivity.request.packetType != Message::TC) {
 			ErrorHandler::reportError(request, ErrorHandler::InvalidScheduledRequest);
 			continue;

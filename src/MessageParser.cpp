@@ -103,8 +103,8 @@ Message MessageParser::parse(const uint8_t* data, uint32_t length) {
 	return parsePacket(data, length, true);
 }
 
-Message MessageParser::parseNested(const uint8_t* data, uint32_t length) {
-	return parsePacket(data, length, false);
+Message MessageParser::parseNested(const etl::span<const uint8_t>& packet) {
+	return parsePacket(packet.data(), packet.size(), false);
 }
 
 Message MessageParser::parsePacket(const uint8_t* data, uint32_t length, bool reportFailedAcceptance) {

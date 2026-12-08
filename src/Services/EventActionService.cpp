@@ -5,8 +5,8 @@
 #include "MessageParser.hpp"
 #include "Services/EventActionService.hpp"
 
-EventActionService::EventActionDefinition::EventActionDefinition(ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const uint8_t* request, uint16_t requestSize)
-    : applicationID(applicationID), eventDefinitionID(eventDefinitionID), request(request, requestSize) {}
+EventActionService::EventActionDefinition::EventActionDefinition(ApplicationProcessId applicationID, EventDefinitionId eventDefinitionID, const etl::span<const uint8_t>& request)
+    : applicationID(applicationID), eventDefinitionID(eventDefinitionID), request(request.data(), request.size()) {}
 
 void EventActionService::addEventActionDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::AddEventAction)) {
@@ -20,15 +20,15 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 		const ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
 		EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
 		const uint8_t* const RequestData = message.data.data() + message.readPosition;
-		const auto RequestSize = static_cast<uint16_t>(MessageParser::readPacketSize(RequestData));
-		message.skipBytes(RequestSize);
+		const etl::span<const uint8_t> Request(RequestData, MessageParser::readPacketSize(RequestData));
+		message.skipBytes(Request.size());
 
 		const auto existingDefinition = eventActionDefinitionMap.find(eventDefinitionID);
 		if ((existingDefinition != eventActionDefinitionMap.end()) && existingDefinition->second.enabled) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionEnabledError);
 			continue;
 		}
-		if (const auto RequestError = findRequestError(RequestData, RequestSize)) {
+		if (const auto RequestError = findRequestError(Request)) {
 			ErrorHandler::reportError(message, *RequestError);
 			continue;
 		}
@@ -38,13 +38,13 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionDefinitionsMapIsFull);
 			continue;
 		}
-		eventActionDefinitionMap.insert({eventDefinitionID, EventActionDefinition(applicationID, eventDefinitionID, RequestData, RequestSize)});
+		eventActionDefinitionMap.insert({eventDefinitionID, EventActionDefinition(applicationID, eventDefinitionID, Request)});
 	}
 }
 
-bool EventActionService::canReadInstructions(const Message& message, uint8_t numberOfInstructions) {
+bool EventActionService::canReadInstructions(const Message& message, uint32_t numberOfInstructions) {
 	uint32_t instructionPosition = message.readPosition;
-	for (uint8_t instruction = 0; instruction < numberOfInstructions; instruction++) {
+	for (uint32_t instruction = 0; instruction < numberOfInstructions; instruction++) {
 		const uint32_t RequestPosition = instructionPosition + sizeof(ApplicationProcessId) + sizeof(EventDefinitionId);
 		if ((RequestPosition + CCSDSPrimaryHeaderSize) > message.dataSize) {
 			return false;
@@ -54,11 +54,11 @@ bool EventActionService::canReadInstructions(const Message& message, uint8_t num
 	return instructionPosition <= message.dataSize;
 }
 
-etl::optional<ErrorHandler::ExecutionStartErrorType> EventActionService::findRequestError(const uint8_t* request, uint16_t requestSize) {
-	if (requestSize > ECSSTCRequestStringSize) {
+etl::optional<ErrorHandler::ExecutionStartErrorType> EventActionService::findRequestError(const etl::span<const uint8_t>& request) {
+	if (request.size() > ECSSTCRequestStringSize) {
 		return ErrorHandler::EventActionRequestTooLarge;
 	}
-	const Message ParsedRequest = MessageParser::parseNested(request, requestSize);
+	const Message ParsedRequest = MessageParser::parseNested(request);
 	if (ParsedRequest.packetType != Message::TC) {
 		return ErrorHandler::InvalidEventActionRequest;
 	}
