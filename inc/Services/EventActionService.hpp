@@ -2,7 +2,7 @@
 #define ECSS_SERVICES_EVENTACTIONSERVICE_HPP
 
 #include "ErrorHandler.hpp"
-#include "Helpers/CRCHelper.hpp"
+#include "MessageParser.hpp"
 #include "Service.hpp"
 #include "Services/EventReportService.hpp"
 #include "etl/String.hpp"
@@ -44,8 +44,7 @@ private:
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 19;
 
-	static_assert(ECSSTCRequestStringSize >= (CCSDSPrimaryHeaderSize + ECSSSecondaryTCHeaderSize + (ECSSCRCIncluded ? CRCHelper::CRCField : 0U)),
-	              "An event-action definition cannot hold a TC packet");
+	static_assert(ECSSTCRequestStringSize >= MinTCPacketSize, "An event-action definition cannot hold a TC packet");
 
 	enum MessageType : uint8_t {
 		AddEventAction = 1,

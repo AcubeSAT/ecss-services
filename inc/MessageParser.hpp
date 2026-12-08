@@ -1,12 +1,19 @@
 #ifndef ECSS_SERVICES_MESSAGEPARSER_HPP
 #define ECSS_SERVICES_MESSAGEPARSER_HPP
 
-#include <Services/EventActionService.hpp>
 #include "ErrorHandler.hpp"
+#include "Helpers/CRCHelper.hpp"
 #include "Message.hpp"
 #include "etl/array.h"
 #include "etl/span.h"
 #include <etl/expected.h>
+
+/**
+ * The size of a TC packet without application data. It counts the primary header, the secondary header and the CRC
+ * when @ref ECSSCRCIncluded is set.
+ */
+inline constexpr uint16_t MinTCPacketSize = CCSDSPrimaryHeaderSize + ECSSSecondaryTCHeaderSize + (ECSSCRCIncluded ? CRCHelper::CRCField : 0U);
+
 /**
  * A generic class responsible for the execution and the parsing of the incoming telemetry and telecommand
  * packets
