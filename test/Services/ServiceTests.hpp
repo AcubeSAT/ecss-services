@@ -9,6 +9,7 @@
 #include <Helpers/CRCHelper.hpp>
 #include <Message.hpp>
 #include <ServicePool.hpp>
+#include <Services/RequestVerificationService.hpp>
 #include <Time/UTCTimestamp.hpp>
 
 /**
@@ -233,6 +234,19 @@ public:
 		}
 
 		return errors;
+	}
+
+	/**
+	 * Checks that the request ID of the TM[1,x] verification report @p report identifies @p request
+	 */
+	static bool isVerificationReportOf(Message report, const Message& request) {
+		return (report.serviceType == RequestVerificationService::ServiceType) and
+		       (report.readEnumerated(RequestVerificationService::CCSDSPacketVersionBits) == CCSDSPacketVersion) and
+		       (report.readEnumerated(RequestVerificationService::PacketTypeBits) == request.packetType) and
+		       (report.readBits(RequestVerificationService::SecondaryHeaderFlagBits) == RequestVerificationService::SecondaryHeaderFlag) and
+		       (report.readEnumerated(RequestVerificationService::ApplicationIdBits) == request.applicationId) and
+		       (report.readEnumerated(RequestVerificationService::ECSSSequenceFlagsBits) == ECSSSequenceFlags) and
+		       (report.readBits(RequestVerificationService::PacketSequenceCountBits) == request.packetSequenceCount);
 	}
 
 	/**

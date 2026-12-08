@@ -6,7 +6,6 @@
 #include "Helpers/CRCHelper.hpp"
 #include "Helpers/TimeGetter.hpp"
 #include "MessageParser.hpp"
-#include "Services/RequestVerificationService.hpp"
 #include "Services/ServiceTests.hpp"
 
 TEST_CASE("TC message parsing", "[MessageParser]") {
@@ -397,11 +396,7 @@ TEST_CASE("TC secondary header that fails its checks is reported as a failed acc
 		CHECK(ServiceTests::countErrors() == SingleError);
 		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
 		REQUIRE(ServiceTests::hasOneMessage());
-		Message report = ServiceTests::get(0);
-		report.readBits(RequestVerificationService::CCSDSPacketVersionBits + RequestVerificationService::PacketTypeBits + RequestVerificationService::SecondaryHeaderFlagBits);
-		CHECK(report.readBits(RequestVerificationService::ApplicationIdBits) == RequestApplicationId);
-		report.readBits(RequestVerificationService::ECSSSequenceFlagsBits);
-		CHECK(report.readBits(RequestVerificationService::PacketSequenceCountBits) == RequestSequenceCount);
+		CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(0), request));
 	}
 
 	SECTION("Without a primary header") {
