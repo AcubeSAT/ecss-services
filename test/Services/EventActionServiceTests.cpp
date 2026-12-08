@@ -43,8 +43,8 @@ static void addEventAction(EventDefinitionId eventDefinitionID, const Message& a
 void initializeEventActionDefinitions() {
 	Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
 	constexpr uint8_t DefinitionCount = 9;
-	ApplicationProcessId applicationIDs[] = {1, 0, 1, 0, 0, 2, 0, 1, 0};
-	EventDefinitionId eventDefinitionIDs[] = {0, 4, 2, 12, 1, 5, 8, 23, 3};
+	ApplicationProcessId applicationIDs[DefinitionCount] = {1, 0, 1, 0, 0, 2, 0, 1, 0};
+	EventDefinitionId eventDefinitionIDs[DefinitionCount] = {0, 4, 2, 12, 1, 5, 8, 23, 3};
 	const Message Action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	addDefinitions.appendUint8(DefinitionCount);
 	for (auto i = 0; i < DefinitionCount; i++) {
@@ -54,7 +54,7 @@ void initializeEventActionDefinitions() {
 
 	REQUIRE(eventActionService.eventActionDefinitionMap.size() == DefinitionCount);
 	for (auto i = 0; i < DefinitionCount; i++) {
-		REQUIRE(eventActionService.eventActionDefinitionMap.find(eventDefinitionIDs[i]) != eventActionService.eventActionDefinitionMap.end());
+		REQUIRE(eventActionService.eventActionDefinitionMap.contains(eventDefinitionIDs[i]));
 	}
 }
 
@@ -83,11 +83,11 @@ TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 	SECTION("Adding multiple event-action definitions for different events") {
 		Message addDefinitions(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, 0);
 		constexpr uint8_t DefinitionCount = 3;
-		ApplicationProcessId applicationIDs[] = {0, 1, 2};
-		EventDefinitionId eventDefinitionIDs[] = {3, 5, 4};
-		const Message Actions[] = {Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId),
-		                           Message(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId),
-		                           Message(EventActionService::ServiceType, EventActionService::MessageType::DeleteAllEventAction, Message::TC, ApplicationId)};
+		ApplicationProcessId applicationIDs[DefinitionCount] = {0, 1, 2};
+		EventDefinitionId eventDefinitionIDs[DefinitionCount] = {3, 5, 4};
+		const Message Actions[DefinitionCount] = {Message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId),
+		                                          Message(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId),
+		                                          Message(EventActionService::ServiceType, EventActionService::MessageType::DeleteAllEventAction, Message::TC, ApplicationId)};
 		addDefinitions.appendUint8(DefinitionCount);
 		for (auto i = 0; i < DefinitionCount; i++) {
 			appendEventAction(addDefinitions, applicationIDs[i], eventDefinitionIDs[i], Actions[i]);
@@ -747,7 +747,7 @@ TEST_CASE("Execute a TC request", "[service][st19]") {
 
 		addEventAction(AddingEventDefinitionID, addDefinition);
 		enableEventAction(AddingEventDefinitionID);
-		REQUIRE(eventActionService.eventActionDefinitionMap.find(AddedEventDefinitionID) == eventActionService.eventActionDefinitionMap.end());
+		REQUIRE(not eventActionService.eventActionDefinitionMap.contains(AddedEventDefinitionID));
 		eventActionService.executeAction(AddingEventDefinitionID);
 
 		CHECK(ServiceTests::hasNoErrors());

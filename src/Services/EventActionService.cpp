@@ -213,7 +213,7 @@ void EventActionService::executeAction(EventDefinitionId eventDefinitionID) { //
 	if (eventActionFunctionStatus) {
 		const auto definition = eventActionDefinitionMap.find(eventDefinitionID);
 		if (definition != eventActionDefinitionMap.end() && definition->second.enabled) {
-			const String<ECSSTCRequestStringSize>& request = definition->second.request;
+			const auto& request = definition->second.request;
 			Message message = MessageParser::parse(reinterpret_cast<const uint8_t*>(request.data()), request.size());
 			MessageParser::execute(message);
 		}
