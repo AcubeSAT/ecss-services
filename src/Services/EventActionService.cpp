@@ -33,12 +33,13 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 			continue;
 		}
 		if (existingDefinition != eventActionDefinitionMap.end()) {
-			eventActionDefinitionMap.erase(existingDefinition);
+			existingDefinition->second.applicationID = applicationID;
+			existingDefinition->second.request.assign(Request.begin(), Request.end());
 		} else if (eventActionDefinitionMap.full()) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionDefinitionsMapIsFull);
-			continue;
+		} else {
+			eventActionDefinitionMap.insert({eventDefinitionID, EventActionDefinition(applicationID, eventDefinitionID, Request)});
 		}
-		eventActionDefinitionMap.insert({eventDefinitionID, EventActionDefinition(applicationID, eventDefinitionID, Request)});
 	}
 }
 
