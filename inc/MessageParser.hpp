@@ -84,19 +84,12 @@ public:
 	/**
 	 * Parse data that contains the ECSS packet header, without the CCSDS space packet header
 	 *
-	 * Note: conversion of char* to unsigned char* should flow without any problems according to
-	 * this great analysis:
-	 * stackoverflow.com/questions/15078638/can-i-turn-unsigned-char-into-char-and-vice-versa
-	 */
-	static Message parseECSSTC(String<ECSSTCRequestStringSize> data);
-
-	/**
-	 * Parse data that contains the ECSS packet header, without the CCSDS space packet header
+	 * If the secondary header fails its checks, it reports a failed acceptance of the message.
 	 *
-	 * @param data A uint8_t array of the TC packet data, of @ref ECSSTCRequestStringSize bytes
-	 * @return Parsed message
+	 * @param data The secondary header and the application data of a TC packet
+	 * @return The parsed message, or an empty message if the secondary header fails its checks
 	 */
-	static Message parseECSSTC(const uint8_t* data);
+	static Message parseECSSTC(const etl::span<const uint8_t>& data);
 
 	/**
 	 * @brief Converts a TC or TM message to a message string, appending just the ECSS header
@@ -127,24 +120,22 @@ private:
 	 *
 	 * As specified in section 7.4.4.1 of the standard
 	 *
-	 * @param data The data of the header (not null-terminated)
-	 * @param length The size of the header
+	 * @param data The secondary header and the application data of the TC packet
 	 * @param message The Message to modify based on the header
 	 * @return expected<void> if successful, error code otherwise
 	 */
-	[[nodiscard]] static etl::expected<void, ErrorHandler::AcceptanceErrorType> parseECSSTCHeader(const uint8_t* data, uint16_t length, Message& message);
+	[[nodiscard]] static etl::expected<void, ErrorHandler::AcceptanceErrorType> parseECSSTCHeader(const etl::span<const uint8_t>& data, Message& message);
 
 	/**
 	 * Parse the ECSS Telemetry packet secondary header
 	 *
 	 * As specified in section 7.4.3.1 of the standard
 	 *
-	 * @param data The data of the header (not null-terminated)
-	 * @param length The size of the header
+	 * @param data The secondary header and the application data of the TM packet
 	 * @param message The Message to modify based on the header
 	 * @return expected<void> if successful, error code otherwise
 	 */
-	[[nodiscard]] static etl::expected<void, ErrorHandler::AcceptanceErrorType> parseECSSTMHeader(const uint8_t* data, uint16_t length, Message& message);
+	[[nodiscard]] static etl::expected<void, ErrorHandler::AcceptanceErrorType> parseECSSTMHeader(const etl::span<const uint8_t>& data, Message& message);
 };
 
 #endif // ECSS_SERVICES_MESSAGEPARSER_HPP
