@@ -81,6 +81,9 @@ TEST_CASE("TC parsing from its secondary header and data", "[MessageParser]") {
 	CHECK(ParsedRequest.sourceId == SourceId);
 	CHECK(ParsedRequest.dataSize == ECSSTCRequestStringSize - ECSSSecondaryTCHeaderSize);
 	CHECK(memcmp(ParsedRequest.data.begin(), RequestData.data(), RequestData.size()) == 0);
+
+	const String<ECSSTCRequestStringSize> ECSSRequestString(reinterpret_cast<const uint8_t*>(ECSSRequest.data()), ECSSRequest.size());
+	CHECK(MessageParser::parseECSSTC(ECSSRequestString) == ParsedRequest);
 }
 
 TEST_CASE("TM message parsing", "[MessageParser]") {
