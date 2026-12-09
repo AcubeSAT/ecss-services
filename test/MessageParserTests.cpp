@@ -89,9 +89,6 @@ TEST_CASE("TC parsing from its secondary header and data", "[MessageParser]") {
 	CHECK(ParsedRequest.dataSize == ECSSTCRequestStringSize - ECSSSecondaryTCHeaderSize);
 	CHECK(memcmp(ParsedRequest.data.begin(), RequestData.data(), RequestData.size()) == 0);
 
-	const String<ECSSTCRequestStringSize> ECSSRequestString(reinterpret_cast<const uint8_t*>(ECSSRequest.data()), ECSSRequest.size());
-	CHECK(MessageParser::parseECSSTC(ECSSRequestString) == ParsedRequest);
-
 	const String<CCSDSMaxMessageSize> UnpaddedRequest = MessageParser::composeECSS(request);
 	CHECK(MessageParser::parseECSSTC(viewBytes(UnpaddedRequest)).dataSize == RequestData.size());
 }
