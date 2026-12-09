@@ -93,7 +93,7 @@ public:
 	/**
 	 * Parse data that contains the ECSS packet header, without the CCSDS space packet header
 	 *
-	 * A secondary header that fails its checks is reported as a failed acceptance of the message.
+	 * A secondary header failing its checks will be reported as a failed acceptance of the message.
 	 *
 	 * @param data The secondary header and the application data of a TC packet
 	 * @return The parsed message, or an empty message if the secondary header fails its checks
