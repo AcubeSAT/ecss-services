@@ -190,7 +190,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	message.messageType = messageType;
 	message.sourceId = sourceId;
 	message.acknowledgementFlags = AcknowledgementFlags;
-	std::copy(data.begin() + ECSSSecondaryTCHeaderSize, data.end(), message.data.begin());
+	etl::copy(data.begin() + ECSSSecondaryTCHeaderSize, data.end(), message.data.begin());
 	message.dataSize = data.size() - ECSSSecondaryTCHeaderSize;
 
 	return {};
@@ -328,7 +328,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	message.timeReferenceStatus = timeReferenceStatus;
 	message.destinationId = destinationId;
 	message.timeTag = Time::DefaultCUC(std::chrono::duration<uint32_t, Time::DefaultCUC::Ratio>(timeTagTicks));
-	std::copy(data.begin() + ECSSSecondaryTMHeaderSize, data.end(), message.data.begin());
+	etl::copy(data.begin() + ECSSSecondaryTMHeaderSize, data.end(), message.data.begin());
 	message.dataSize = data.size() - ECSSSecondaryTMHeaderSize;
 
 	return {};
