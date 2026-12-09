@@ -168,7 +168,7 @@ Message MessageParser::parsePacket(const uint8_t* data, uint32_t length, bool re
 	return message;
 }
 
-etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSSTCHeader(const uint8_t* data, uint16_t length, Message& message) {
+etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSSTCHeader(const uint8_t* data, uint32_t length, Message& message) {
 	if ((length < ECSSSecondaryTCHeaderSize) or (length > (ECSSSecondaryTCHeaderSize + ECSSMaxMessageSize))) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
@@ -199,13 +199,13 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 }
 
 Message MessageParser::parseECSSTC(String<ECSSTCRequestStringSize> data) {
-	return parseECSSTC(reinterpret_cast<const uint8_t*>(data.data()));
+	return parseECSSTC(etl::span<const uint8_t>(reinterpret_cast<const uint8_t*>(data.data()), data.size()));
 }
 
-Message MessageParser::parseECSSTC(const uint8_t* data) {
+Message MessageParser::parseECSSTC(const etl::span<const uint8_t>& data) {
 	Message message;
 	message.packetType = Message::TC;
-	const auto SecondaryHeader = parseECSSTCHeader(data, ECSSTCRequestStringSize, message);
+	const auto SecondaryHeader = parseECSSTCHeader(data.data(), data.size(), message);
 	if (not SecondaryHeader.has_value()) {
 		ErrorHandler::reportError(message, SecondaryHeader.error());
 		return {};
