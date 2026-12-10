@@ -77,9 +77,9 @@ static void appendRequestID(Message& message, const Message& request) {
  */
 static Message readRequest(Message& report) {
 	const uint8_t* const RequestData = report.data.data() + report.readPosition;
-	const uint32_t RequestSize = MessageParser::readPacketSize(RequestData);
+	const uint32_t RequestSize = MessageParser::readPacketSize(etl::span<const uint8_t>(RequestData, CCSDSPrimaryHeaderSize));
 	report.skipBytes(RequestSize);
-	return MessageParser::parse(RequestData, RequestSize);
+	return MessageParser::parse(etl::span<const uint8_t>(RequestData, RequestSize));
 }
 
 // Run this function to set the service up before moving on with further testing

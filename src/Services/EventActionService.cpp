@@ -20,7 +20,7 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 		const ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
 		EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
 		const uint8_t* const RequestData = message.data.data() + message.readPosition;
-		const etl::span<const uint8_t> Request(RequestData, MessageParser::readPacketSize(RequestData));
+		const etl::span<const uint8_t> Request(RequestData, MessageParser::readPacketSize(etl::span<const uint8_t>(RequestData, CCSDSPrimaryHeaderSize)));
 		message.skipBytes(Request.size());
 
 		const auto existingDefinition = eventActionDefinitionMap.find(eventDefinitionID);
@@ -50,7 +50,7 @@ bool EventActionService::canReadInstructions(const Message& message, uint32_t nu
 		if ((RequestPosition + CCSDSPrimaryHeaderSize) > message.dataSize) {
 			return false;
 		}
-		instructionPosition = RequestPosition + MessageParser::readPacketSize(message.data.data() + RequestPosition);
+		instructionPosition = RequestPosition + MessageParser::readPacketSize(etl::span<const uint8_t>(message.data.data() + RequestPosition, CCSDSPrimaryHeaderSize));
 	}
 	return instructionPosition <= message.dataSize;
 }
@@ -214,7 +214,7 @@ void EventActionService::executeAction(EventDefinitionId eventDefinitionID) { //
 		const auto definition = eventActionDefinitionMap.find(eventDefinitionID);
 		if (definition != eventActionDefinitionMap.end() && definition->second.enabled) {
 			const auto& request = definition->second.request;
-			Message message = MessageParser::parse(reinterpret_cast<const uint8_t*>(request.data()), request.size());
+			Message message = MessageParser::parse(etl::span<const uint8_t>(reinterpret_cast<const uint8_t*>(request.data()), request.size()));
 			MessageParser::execute(message);
 		}
 	}

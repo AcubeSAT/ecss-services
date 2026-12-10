@@ -105,7 +105,7 @@ etl::optional<uint16_t> TimeBasedSchedulingService::findRequestSize(const Messag
 	if (not ErrorHandler::assertRequest((RequestPosition + CCSDSPrimaryHeaderSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
 		return {};
 	}
-	const uint32_t RequestSize = MessageParser::readPacketSize(request.data.data() + RequestPosition);
+	const uint32_t RequestSize = MessageParser::readPacketSize(etl::span<const uint8_t>(request.data.data() + RequestPosition, CCSDSPrimaryHeaderSize));
 	if (not ErrorHandler::assertRequest((RequestPosition + RequestSize) <= request.dataSize, request, ErrorHandler::MessageTooShort)) {
 		return {};
 	}
