@@ -181,7 +181,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	MessageTypeNum const messageType = data[2];
 	ApplicationProcessUserId const sourceId = (data[3] << 8) + data[4];
 
-	if (pusVersion != 2U) {
+	if (pusVersion != ECSSPUSVersion) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
 
@@ -212,14 +212,14 @@ String<CCSDSMaxMessageSize> MessageParser::composeECSS(const Message& message, u
 	etl::array<uint8_t, ECSSSecondaryTMHeaderSize> header = {};
 
 	if (message.packetType == Message::TC) {
-		header[0] = ECSSPUSVersion << 4U; // Assign the pusVersion = 2
+		header[0] = ECSSPUSVersion << 4U;
 		header[0] |= (message.acknowledgementFlags & 0x0FU);
 		header[1] = message.serviceType;
 		header[2] = message.messageType;
 		header[3] = message.sourceId >> 8U;
 		header[4] = message.sourceId;
 	} else {
-		header[0] = ECSSPUSVersion << 4U; // Assign the pusVersion = 2
+		header[0] = ECSSPUSVersion << 4U;
 		header[0] |= (message.timeReferenceStatus & 0x0FU); // Spacecraft time reference status
 		header[1] = message.serviceType;
 		header[2] = message.messageType;
@@ -317,7 +317,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	uint32_t const timeTagTicks = (static_cast<uint32_t>(data[7]) << 24U) | (static_cast<uint32_t>(data[8]) << 16U) |
 	                              (static_cast<uint32_t>(data[9]) << 8U) | data[10];
 
-	if (pusVersion != 2U) {
+	if (pusVersion != ECSSPUSVersion) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
 

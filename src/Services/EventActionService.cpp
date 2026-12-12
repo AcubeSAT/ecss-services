@@ -75,27 +75,15 @@ void EventActionService::deleteEventActionDefinitions(Message& message) {
 	}
 	NumberOfEventActionDefinitions numberOfEventActionDefinitions = message.read<NumberOfEventActionDefinitions>();
 	while (numberOfEventActionDefinitions-- != 0) {
-		ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
-		EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
-		bool actionDefinitionExists = false; // NOLINT(misc-const-correctness)
-
-
-		auto it = std::find_if(eventActionDefinitionMap.begin(), eventActionDefinitionMap.end(), [&](const auto& element) {
-			if (element.first == eventDefinitionID) {
-				actionDefinitionExists = true;
-				if (element.second.applicationID != applicationID) {
-					ErrorHandler::reportError(message, ErrorHandler::EventActionUnknownEventActionDefinitionError);
-				} else if (element.second.enabled) {
-					ErrorHandler::reportError(message, ErrorHandler::EventActionDeleteEnabledDefinitionError);
-				} else {
-					eventActionDefinitionMap.erase(eventActionDefinitionMap.find(eventDefinitionID));
-				}
-				return true;
-			}
-			return false;
-		});
-		if (not actionDefinitionExists) {
+		const auto ApplicationID = message.read<ApplicationProcessId>();
+		const auto EventID = message.read<EventDefinitionId>();
+		const auto definition = eventActionDefinitionMap.find(EventID);
+		if (definition == eventActionDefinitionMap.end() or definition->second.applicationID != ApplicationID) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionUnknownEventActionDefinitionError);
+		} else if (definition->second.enabled) {
+			ErrorHandler::reportError(message, ErrorHandler::EventActionDeleteEnabledDefinitionError);
+		} else {
+			eventActionDefinitionMap.erase(definition);
 		}
 	}
 }
@@ -112,66 +100,32 @@ void EventActionService::enableEventActionDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::EnableEventAction)) {
 		return;
 	}
-	NumberOfEventActionDefinitions numberOfEventActionDefinitions = message.read<NumberOfEventActionDefinitions>();
-	if (numberOfEventActionDefinitions != 0U) {
-		while (numberOfEventActionDefinitions-- != 0) {
-			ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
-			EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
-			bool actionDefinitionExists = false; // NOLINT(misc-const-correctness)
-
-			auto it = std::find_if(eventActionDefinitionMap.begin(), eventActionDefinitionMap.end(), [&](auto& element) {
-				if (element.first == eventDefinitionID) {
-					actionDefinitionExists = true;
-					if (element.second.applicationID != applicationID) {
-						ErrorHandler::reportError(message, ErrorHandler::EventActionUnknownEventActionDefinitionError);
-					} else {
-						element.second.enabled = true;
-					}
-					return true;
-				}
-				return false;
-			});
-			if (not actionDefinitionExists) {
-				ErrorHandler::reportError(message, ErrorHandler::EventActionUnknownEventActionDefinitionError);
-			}
-		}
-	} else {
-		for (auto& element: eventActionDefinitionMap) {
-			element.second.enabled = true;
-		}
-	}
+	setEventActionDefinitionsEnabled(message, true);
 }
 
 void EventActionService::disableEventActionDefinitions(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::DisableEventAction)) {
 		return;
 	}
-	NumberOfEventActionDefinitions numberOfEventActionDefinitions = message.read<NumberOfEventActionDefinitions>();
-	if (numberOfEventActionDefinitions != 0U) {
-		while (numberOfEventActionDefinitions-- != 0) {
-			ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
-			EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
-			bool actionDefinitionExists = false; // NOLINT(misc-const-correctness)
+	setEventActionDefinitionsEnabled(message, false);
+}
 
-			auto it = std::find_if(eventActionDefinitionMap.begin(), eventActionDefinitionMap.end(), [&](auto& element) {
-				if (element.first == eventDefinitionID) {
-					actionDefinitionExists = true;
-					if (element.second.applicationID != applicationID) {
-						ErrorHandler::reportError(message, ErrorHandler::EventActionUnknownEventActionDefinitionError);
-					} else {
-						element.second.enabled = false;
-					}
-					return true;
-				}
-				return false;
-			});
-			if (not actionDefinitionExists) {
-				ErrorHandler::reportError(message, ErrorHandler::EventActionUnknownEventActionDefinitionError);
-			}
-		}
-	} else {
+void EventActionService::setEventActionDefinitionsEnabled(Message& message, bool enabled) {
+	auto count = message.read<NumberOfEventActionDefinitions>();
+	if (count == 0) {
 		for (auto& element: eventActionDefinitionMap) {
-			element.second.enabled = false;
+			element.second.enabled = enabled;
+		}
+		return;
+	}
+	while (count-- != 0) {
+		const auto ApplicationID = message.read<ApplicationProcessId>();
+		const auto EventID = message.read<EventDefinitionId>();
+		const auto definition = eventActionDefinitionMap.find(EventID);
+		if (definition == eventActionDefinitionMap.end() or definition->second.applicationID != ApplicationID) {
+			ErrorHandler::reportError(message, ErrorHandler::EventActionUnknownEventActionDefinitionError);
+		} else {
+			definition->second.enabled = enabled;
 		}
 	}
 }
