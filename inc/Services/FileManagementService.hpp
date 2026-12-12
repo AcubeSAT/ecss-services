@@ -4,7 +4,6 @@
 #include "ErrorHandler.hpp"
 #include "Helpers/Filesystem.hpp"
 #include "Service.hpp"
-#include "etl/string_utilities.h"
 
 /**
  * Implementation of ST[23] file management service
@@ -385,7 +384,7 @@ public:
 
 	/**
 	 * TM[23,8] Create a report containing the full paths of all files found by TC[23,7] find a file.
-	 * @param repositoryPath The repository path of the TC[23,7] request, without leading or trailing slashes.
+	 * @param repositoryPath The normalized repository path of the TC[23,7] request.
 	 * @param searchPattern The search pattern of the TC[23,7] request.
 	 * @param foundFiles Collection of absolute paths for every file that matched the search pattern.
 	 */
@@ -436,7 +435,7 @@ public:
 
 	/**
 	 * TM[23,13] Create a report with the content of a repository/directory.
-	 * @param repositoryPath The repository path of the TC[23,12] request, without leading or trailing slashes.
+	 * @param repositoryPath The normalized repository path of the TC[23,12] request.
 	 * @param summary The objects that the filesystem found in the repository.
 	 */
 	void summaryDirectoryReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary);
@@ -599,47 +598,41 @@ private:
 	using Path = Filesystem::Path;
 
 	/**
-	 * Returns the full filesystem path for an object given the repository path and the file path
-	 * @param repositoryPath The repository path
-	 * @param filePath The file path
-	 * @return The full path, which starts with a '/' (slash) and separates the repository path and the file path with a
-	 * single '/'
-	 *
-	 * @note All leading and trailing slashes are removed from the repositoryPath and filePath objects.
+	 * Reads one path field into @p path and normalizes it in place. The result has no outer slashes and one slash
+	 * between components. A successfully read empty repository selects the root.
+	 * @return False on failed acceptance. The caller must stop processing the request.
 	 */
-	inline static Path getFullPath(ObjectPath& repositoryPath, ObjectPath& filePath) {
-		etl::trim_from_left(filePath, "/");
-		etl::trim_from_right(filePath, "/");
+	[[nodiscard]] static bool readAndNormalizePath(Message& message, ObjectPath& path);
 
-		Path fullPath = getRepositoryPath(repositoryPath);
-		if (fullPath.back() != '/') {
-			fullPath.append("/");
-		}
-		fullPath.append(filePath);
-		return fullPath;
+	/**
+	 * Reads and normalizes the repository and object name fields of a file or directory path.
+	 * @return False if either field failed acceptance.
+	 */
+	[[nodiscard]] static bool readObjectPath(Message& message, ObjectPath& repositoryPath, ObjectPath& objectName) {
+		return readAndNormalizePath(message, repositoryPath) && readAndNormalizePath(message, objectName);
 	}
 
 	/**
-	 * Returns the full filesystem path for a repository.
-	 * @param repositoryPath The repository path; leading and trailing slashes are removed in-place.
-	 * @return The repository path after a single '/' (slash). The root is "/".
+	 * Converts a normalized repository field to a filesystem path. The empty field maps to "/".
 	 */
-	static Path getRepositoryPath(ObjectPath& repositoryPath) {
-		trim_from_left(repositoryPath, "/");
-		trim_from_right(repositoryPath, "/");
-		Path path = ("/");
+	static Path getRepositoryPath(const ObjectPath& repositoryPath) {
+		Path path("/");
 		path.append(repositoryPath);
 		return path;
 	}
 
 	/**
-	 * The operation identifier and the full source and target paths of a TC[23,14] or TC[23,15] request
+	 * Returns the absolute filesystem path for the normalized repository and object name. For example, "logs"
+	 * and "today" give "/logs/today".
 	 */
-	struct FileCopyRequest {
-		FileCopyOperationId operationId = 0;
-		Filesystem::Path sourceFullPath = "";
-		Filesystem::Path targetFullPath = "";
-	};
+	static Path getFullPath(const ObjectPath& repositoryPath, const ObjectPath& objectName) {
+		Path path = getRepositoryPath(repositoryPath);
+		if (not repositoryPath.empty()) {
+			path.append("/");
+		}
+		path.append(objectName);
+		return path;
+	}
 
 	/**
 	 * @brief Validate and register a new file copy operation.
@@ -674,9 +667,9 @@ private:
 		FileCopyOperation::Type operationType);
 
 	/**
-	 * Reads a TC[23,14] or TC[23,15] request.
+	 * Reads the source and target of TC[23,14] or TC[23,15] before registering the transfer.
 	 */
-	static FileCopyRequest parseFileCopyRequest(Message& message);
+	void startFileCopy(Message& message, FileCopyOperation::Type operationType);
 
 	/**
 	 * Reports a failed completion of execution with @p error for the request of @p operation, and frees its slot.

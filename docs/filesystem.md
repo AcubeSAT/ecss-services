@@ -10,7 +10,10 @@ like Memory Management and File Management to work with files in a platform-inde
 The following sections list and explain the functions that need to be implemented. Place the function implementations inside 
 your platform-specific directory (e.g., `src/Platform/x86/Filesystem.cpp`).
 
-The services pass full paths, which start with a `/` (slash), for example `/logs/file1`.
+The filesystem receives absolute paths such as `/` or `/logs/file1`. ST[23] normalizes paths when it reads a request.
+For a repository field of `/logs//today/`, reports use `logs/today`. The filesystem receives `/logs/today`.
+
+An empty repository field selects the root. A missing or unreadable field fails acceptance before any file operation.
 
 ### Basic File Operations
 

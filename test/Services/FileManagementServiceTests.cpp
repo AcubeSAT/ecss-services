@@ -26,6 +26,48 @@ static Message createFileRequest(const char* repository, const char* fileName) {
 	return request;
 }
 
+/**
+ * Checks that the request ends with one failed acceptance report (6.1.4.3f).
+ */
+static void checkFailedAcceptance(ErrorHandler::AcceptanceErrorType error) {
+	CHECK(ServiceTests::thrownError(error));
+	CHECK(ServiceTests::countErrors() == 1);
+	REQUIRE(ServiceTests::hasOneMessage());
+	constexpr size_t RequestIdSize = 4;
+	Message report = ServiceTests::get(0);
+	CHECK(report.serviceType == RequestVerificationService::ServiceType);
+	CHECK(report.messageType == RequestVerificationService::FailedAcceptanceReport);
+	report.skipBytes(RequestIdSize);
+	CHECK(report.read<ErrorCode>() == error);
+	CHECK(report.readPosition == report.dataSize);
+}
+
+TEST_CASE("Stop at a truncated ST[23] path field", "[service][st23]") {
+	using Type = FileManagementService::MessageType;
+	const auto type = GENERATE(Type::CreateFile, Type::DeleteFile, Type::ReportAttributes, Type::LockFile, Type::UnlockFile,
+	                           Type::FindFiles, Type::CreateDirectory, Type::DeleteDirectory, Type::RenameDirectory,
+	                           Type::ReportSummaryDirectory);
+	Message request(FileManagementService::ServiceType, type, Message::TC, 0);
+
+	SECTION("The repository path is truncated") {
+		request.appendUint16(2);
+		request.appendUint8('s');
+	}
+
+	SECTION("The last field is truncated") {
+		if (type != Type::ReportSummaryDirectory) {
+			request.appendOctetString(Filesystem::ObjectPath("st23"));
+		}
+		if (type == Type::RenameDirectory) {
+			request.appendOctetString(Filesystem::ObjectPath("old"));
+		}
+		request.appendUint16(1);
+	}
+
+	MessageParser::execute(request);
+	checkFailedAcceptance(ErrorHandler::MessageTooShort);
+}
+
 TEST_CASE("Create a file TC[23,1]", "[service][st23]") {
 	constexpr uint32_t UnboundedFileSize = 0;
 	fs::create_directories("st23");
@@ -66,9 +108,7 @@ TEST_CASE("Create a file TC[23,1]", "[service][st23]") {
 		}
 		MessageParser::execute(message);
 
-		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
-		REQUIRE(ServiceTests::hasOneMessage());
-		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
+		checkFailedAcceptance(ErrorHandler::MessageTooShort);
 		CHECK_FALSE(fs::exists("st23/create_file_1"));
 	}
 
@@ -196,6 +236,20 @@ TEST_CASE("Report attributes of a file TC[23,3]", "[service][st23]") {
 
 		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == 0);
+	}
+
+	SECTION("Report the normalized repository and file name separately") {
+		Message request(FileManagementService::ServiceType, FileManagementService::ReportAttributes, Message::TC, 0);
+		request.appendOctetString(Filesystem::ObjectPath("//st23///"));
+		request.appendOctetString(Filesystem::ObjectPath("/file_attribute_1/"));
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == FileManagementService::CreateAttributesReport);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "st23");
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "file_attribute_1");
 	}
 
 	SECTION("Repository name has a wildcard") {
@@ -514,7 +568,8 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 			REQUIRE(file.is_open());
 		}
 
-		requestFindFiles("", "st23root*");
+		const char* root = GENERATE("", "/", "///");
+		requestFindFiles(root, "st23root*");
 		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
@@ -525,6 +580,22 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(RootFile));
 		CHECK(report.readPosition == report.dataSize);
 		CHECK(fs::remove(RootFile));
+	}
+
+	SECTION("Report the same repository in the search and the matching file path") {
+		fs::create_directories("st23/sub");
+		std::ofstream("st23/sub/file.txt").close();
+		requestFindFiles("//st23///sub//", "*.txt");
+
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(ServiceTests::hasOneMessage());
+		Message report = ServiceTests::get(0);
+		CHECK(report.messageType == FileManagementService::FoundFilesReport);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "st23/sub");
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "*.txt");
+		CHECK(report.readUint8() == 1);
+		CHECK(report.readOctetString<Filesystem::FullPathSize>() == "/st23/sub/file.txt");
+		CHECK(report.readPosition == report.dataSize);
 	}
 
 	SECTION("Repository path has leading and trailing slashes") {
@@ -1083,8 +1154,9 @@ TEST_CASE("Summary-report the content of a repository TC[23,12]", "[service][st2
 		CHECK(report.readPosition == report.dataSize);
 	}
 
-	SECTION("Repository path has leading and trailing slashes") {
-		requestRepositorySummary("/st23/directory/");
+	SECTION("The summary uses the normalized repository path") {
+		const char* path = GENERATE("/st23/directory/", "//st23///directory//");
+		requestRepositorySummary(path);
 		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(ServiceTests::hasOneMessage());
 		CHECK(ServiceTests::get(0).readOctetString<Filesystem::ObjectPathSize>() == repo);
@@ -1322,10 +1394,57 @@ static FileManagementService::FileCopyOperation& registerFileCopyOperation(FileC
 	return *operation;
 }
 
+TEST_CASE("Reject incomplete copy and move requests before registration", "[service][st23]") {
+	ServiceTests::reset();
+	const auto type = GENERATE(FileManagementService::CopyFile, FileManagementService::MoveFile);
+	Message request(FileManagementService::ServiceType, type, Message::TC, CopyRequestApplicationId);
+	createCopiedFile();
+
+	request.append<FileCopyOperationId>(OperationId);
+	SECTION("The operation ID is truncated") {
+		request.dataSize--;
+	}
+
+	SECTION("The source repository is truncated") {
+		request.appendUint16(1);
+	}
+
+	SECTION("The target path is incomplete") {
+		request.appendOctetString(Filesystem::ObjectPath(SourceRepository));
+		request.appendOctetString(Filesystem::ObjectPath(CopiedFileName));
+
+		SECTION("The target repository is truncated") {
+			request.appendUint16(1);
+		}
+		SECTION("The target file name is missing") {
+			request.appendOctetString(Filesystem::ObjectPath(TargetRepository));
+		}
+	}
+
+	MessageParser::execute(request);
+	checkFailedAcceptance(ErrorHandler::MessageTooShort);
+	CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
+	CHECK(fs::exists(SourceFilePath));
+	CHECK_FALSE(fs::exists(TargetFilePath));
+	fs::remove_all("st23");
+}
+
 TEST_CASE("Copy a file TC[23,14]", "[service][st23]") {
 	constexpr int expectedErrors = 1;
 	ServiceTests::reset();
 	createCopiedFile();
+
+	SECTION("Both paths use one slash between components") {
+		requestFileCopyOperation(FileManagementService::CopyFile, OperationId, "/st23//source/", CopiedFileName,
+		                         "//st23///destination//");
+		const auto* operation = Services.fileManagement.findFileCopyOperation(OperationId);
+		REQUIRE(operation != nullptr);
+		CHECK(operation->sourcePath == ServiceTests::toFullPath(SourceFilePath));
+		CHECK(operation->targetPath == ServiceTests::toFullPath(TargetFilePath));
+		Filesystem::runFileCopyTask();
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(fs::exists(TargetFilePath));
+	}
 
 	SECTION("The file is copied") {
 		requestFileCopyOperation(FileManagementService::MessageType::CopyFile, OperationId);
@@ -1749,6 +1868,43 @@ TEST_CASE("Abort file copy operations TC[23,18]", "[service][st23]") {
 	}
 }
 
+TEST_CASE("A failed repository read cannot select all file copies", "[service][st23]") {
+	using State = FileManagementService::FileCopyOperation::State;
+	using Type = FileManagementService::MessageType;
+	const auto type = GENERATE(Type::SuspendFileCopyOperationInPath, Type::ResumeFileCopyOperationInPath,
+	                           Type::AbortFileCopyOperationInPath);
+	ServiceTests::reset();
+	const auto initialState = type == Type::ResumeFileCopyOperationInPath ? State::ON_HOLD : State::IN_PROGRESS;
+	const auto& first = registerFileCopyOperation(OperationId, initialState);
+	const auto& second = registerFileCopyOperation(SecondOperationId, initialState, "other/source", "other/target");
+	Message request(FileManagementService::ServiceType, type, Message::TC, 0);
+	auto error = ErrorHandler::MessageTooShort;
+
+	SECTION("The repository length is missing or truncated") {
+		const bool hasFirstByte = GENERATE(false, true);
+		if (hasFirstByte) {
+			request.appendUint8(0);
+		}
+	}
+
+	SECTION("The repository field is truncated") {
+		request.appendUint16(2);
+		request.appendUint8('s');
+	}
+
+	SECTION("The repository exceeds the path capacity") {
+		constexpr size_t Length = Filesystem::ObjectPathSize + 1;
+		const std::string path(Length, 's');
+		request.appendOctetString(String<Length>(path.c_str()));
+		error = ErrorHandler::StringTooShort;
+	}
+
+	MessageParser::execute(request);
+	CHECK(first.state == initialState);
+	CHECK(second.state == initialState);
+	checkFailedAcceptance(error);
+}
+
 TEST_CASE("Suspend/Resume/Abort operations in path TC[23,19-21]", "[service][st23]") {
 	using State = FileManagementService::FileCopyOperation::State;
 	constexpr const char* otherSourcePath = "other/source/file";
@@ -1808,19 +1964,20 @@ TEST_CASE("Suspend/Resume/Abort operations in path TC[23,19-21]", "[service][st2
 	}
 
 	SECTION("Resume and abort operations in the root path") {
+		const char* root = GENERATE("", "/", "///");
 		constexpr uint8_t ongoingOperations = 2;
 		constexpr int abortedOperations = 2;
 		auto& operation = registerFileCopyOperation(OperationId, State::ON_HOLD);
 		auto& otherOperation = registerFileCopyOperation(SecondOperationId, State::ON_HOLD, otherSourcePath, otherTargetPath);
 
-		requestFileCopyOperationsInPath(FileManagementService::MessageType::ResumeFileCopyOperationInPath, rootRepository);
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::ResumeFileCopyOperationInPath, root);
 		CHECK(operation.state == State::PENDING);
 		CHECK(otherOperation.state == State::PENDING);
 		Services.fileManagement.generateFileCopyStatusReport();
 		REQUIRE(ServiceTests::hasOneMessage());
 		CHECK(ServiceTests::get(0).readUint8() == ongoingOperations);
 
-		requestFileCopyOperationsInPath(FileManagementService::MessageType::AbortFileCopyOperationInPath, rootRepository);
+		requestFileCopyOperationsInPath(FileManagementService::MessageType::AbortFileCopyOperationInPath, root);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::ExecutionCompletionErrorType::FileCopyOperationAborted) == abortedOperations);
 		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
 		CHECK(Services.fileManagement.findFileCopyOperation(SecondOperationId) == nullptr);
@@ -1843,7 +2000,7 @@ TEST_CASE("Suspend/Resume/Abort operations in path TC[23,19-21]", "[service][st2
 	}
 
 	SECTION("Repository paths match whole directory names") {
-		constexpr const char* repositoryWithSlashes = "/st23/source/";
+		const char* repositoryWithSlashes = GENERATE("/st23/source/", "//st23///source//");
 		constexpr const char* siblingSourcePath = "st23/sourceExtra/file";
 		constexpr const char* siblingTargetPath = "st23/destinationExtra/file";
 		auto& operation = registerFileCopyOperation(OperationId, State::PENDING);
