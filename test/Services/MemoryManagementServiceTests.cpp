@@ -375,7 +375,7 @@ static void checkObjectReport(MemoryManagementService::MessageType type, const s
 		CHECK(report.read<FileOffset>() == area.offset);
 		if (type == MemoryManagementService::DumpedObjectMemoryDataReport) {
 			const auto bytes = report.readOctetString<ECSSMaxMessageSize>();
-			CHECK(std::string_view(bytes.data(), bytes.size()) == area.data);
+			CHECK(std::string_view(bytes.data(), bytes.size()).compare(area.data) == 0);
 		} else {
 			const auto* bytes = reinterpret_cast<const uint8_t*>(area.data.data());
 			CHECK(report.read<FileDataLength>() == area.data.size());
@@ -488,7 +488,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		MessageParser::execute(request);
 
 		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
-		CHECK(readObject() == InitialObjectContents);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
 	SECTION("Reject a request that ends before N") {
@@ -506,7 +506,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		MessageParser::execute(request);
 
 		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
-		CHECK(readObject() == InitialObjectContents);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
 	SECTION("An instruction that starts past the end rejects the whole request") {
@@ -518,7 +518,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		MessageParser::execute(request);
 
 		checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution);
-		CHECK(readObject() == InitialObjectContents);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
 	SECTION("Reject an object that does not exist") {
@@ -545,7 +545,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		MessageParser::execute(request);
 
 		checkObjectFailure(ErrorHandler::MemoryObjectIsWriteProtected, RequestVerificationService::FailedStartOfExecution);
-		CHECK(readObject() == InitialObjectContents);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
 	SECTION("Reject a request without instructions") {
@@ -564,7 +564,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 
 		checkObjectFailure(ErrorHandler::MemoryWriteError, RequestVerificationService::FailedCompletionOfExecution);
 		fs::permissions(MemoryObjectHostPath, fs::perms::owner_read | fs::perms::owner_write);
-		CHECK(readObject() == InitialObjectContents);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
 	fs::remove_all(ObjectDirectory);

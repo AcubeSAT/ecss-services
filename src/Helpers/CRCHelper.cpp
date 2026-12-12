@@ -1,6 +1,6 @@
 #include "Helpers/CRCHelper.hpp"
 
-CRCSize CRCHelper::calculateCRC(etl::span<const uint8_t> message) {
+CRCSize CRCHelper::calculateCRC(const etl::span<const uint8_t>& message) {
 	Engine checksum;
 	checksum.add(message.begin(), message.end());
 	return checksum.value();

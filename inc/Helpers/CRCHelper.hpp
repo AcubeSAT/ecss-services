@@ -41,7 +41,7 @@ public:
 	/**
 	 * Calculates the CRC16 checksum of the bytes in @p message.
 	 */
-	static CRCSize calculateCRC(etl::span<const uint8_t> message);
+	static CRCSize calculateCRC(const etl::span<const uint8_t>& message);
 
 	/**
 	 * Accepts the pointer and length used by existing packet and platform code.
