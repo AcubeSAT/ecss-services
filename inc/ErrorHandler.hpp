@@ -421,6 +421,10 @@ public:
 		 */
 		NonExistentApplicationProcess = 58,
 		/**
+		 * A file creation request specifies a nonzero maximum for an unbounded file (ST[23])
+		 */
+		SizeOfFileIsOutOfBounds = 59,
+		/**
 		 * Object path is invalid
 		 */
 		ObjectPathIsInvalid = 60,
@@ -602,11 +606,11 @@ public:
 		 */
 		FileSystemReadFailure = 15,
 		/**
-		 * A copy file operation failed because of communication failure between remote filesystems
+		 * A file operation failed because of a filesystem communication failure
 		 */
 		FileSystemCommunicationFailure = 16,
 		/**
-		 * A copy file operation failed because of insufficient space in the target filesystem
+		 * A file operation failed because of insufficient space in the target filesystem
 		 */
 		FileSystemInsufficientSpace = 17,
 		/**

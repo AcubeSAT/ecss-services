@@ -25,6 +25,13 @@ namespace Filesystem {
 	struct Attributes {
 		size_t sizeInBytes;
 		bool isLocked;
+
+		/**
+		 * Checks whether the complete area fits in the file without adding two 32-bit wire fields.
+		 */
+		[[nodiscard]] bool contains(FileOffset offset, size_t length) const {
+			return length <= sizeInBytes && offset <= sizeInBytes - length;
+		}
 	};
 
 	/**
@@ -151,7 +158,7 @@ namespace Filesystem {
 	 * @param newPath A String representing the new path of the directory, in the same repository
 	 * @return The directory rename error, if the rename fails
 	 */
-	etl::expected<void, Error> renameDirectory(const Path& oldPath, const Path& newPath);
+	etl::optional<Error> renameDirectory(const Path& oldPath, const Path& newPath);
 
 	/**
 	 * Lists the objects directly in a directory, with the name and the type (file or directory) of each, using platform
@@ -220,6 +227,13 @@ namespace Filesystem {
 	 * plus the size of @p buffer, it returns an error and reads nothing.
 	 */
 	etl::expected<void, Error> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
+
+	/**
+	 * Calculates the CRC16 of exactly @p length bytes starting at @p offset in the file at @p path.
+	 * Use the same CRC as CRCHelper::calculateCRC() and read the area sequentially.
+	 * @return The checksum or the file access error. A short read is a failure.
+	 */
+	etl::expected<CRCSize, Error> checksumFile(const Path& path, FileOffset offset, FileDataLength length);
 
 	/**
 	 * Writes a contiguous chunk of data to an existing file using platform specific filesystem functions. The file

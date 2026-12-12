@@ -316,15 +316,11 @@ public:
 	void notifyOperationFailure(FileCopyOperationId operationId, Filesystem::Error errorType);
 
 	/**
-     * TC[23,1] Create a file at the provided repository path, give it the provided file name and file size
-     * Checks done prior to creating a file:
-     * - The path is valid, meaning it leads to an existing repository
-     * - The repository's path and file's name do not contain a wildcard
-     * - The file does not already exist
-     * - The object type at the repository path is nothing but a directory (LFS_TYPE_DIR)
-     * - The object path size is less than ECSSMaxStringSize
+     * TC[23,1] Create an empty file in an existing repository.
+     * The repository path must name a directory. Neither path may contain a wildcard.
+     * The file must not exist.
      *
-     * @note Files have no size limit, so any _maximum file size_ is valid (6.23.4.1.1d2) and the argument is ignored.
+     * @note This file system supports unbounded files. The maximum size field must be zero (8.23.2.1c).
      */
 	void createFile(Message& message);
 

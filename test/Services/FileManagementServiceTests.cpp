@@ -5,6 +5,7 @@
 #include <etl/String.hpp>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <string>
 #include "Platform/x86/Helpers/TestFilesystem.hpp"
@@ -15,56 +16,67 @@ namespace fs = std::filesystem;
 // @todo (#277): Add more tests covering cases where the repository and/or the object path is too long.
 // For more information check https://gitlab.com/acubesat/obc/ecss-services/-/merge_requests/80#note_1610840164
 
+/**
+ * Builds a TC[23,1] request up to the maximum file size field.
+ */
+static Message createFileRequest(const char* repository, const char* fileName) {
+	Message request(FileManagementService::ServiceType, FileManagementService::CreateFile, Message::TC, 0);
+	request.appendOctetString(Filesystem::ObjectPath(repository));
+	request.appendOctetString(Filesystem::ObjectPath(fileName));
+	return request;
+}
+
 TEST_CASE("Create a file TC[23,1]", "[service][st23]") {
+	constexpr uint32_t UnboundedFileSize = 0;
 	fs::create_directories("st23");
 
-	SECTION("Good scenario") {
-		Message message(FileManagementService::ServiceType, FileManagementService::MessageType::CreateFile, Message::TC, 0);
-		String<ECSSTCRequestStringSize> repo1 = "st23";
-		String<ECSSTCRequestStringSize> file1 = "create_file_1";
-		message.appendOctetString(repo1);
-		message.appendOctetString(file1);
-
-		bool isFileLocked = false;
+	SECTION("Create an unbounded file with the requested lock status") {
+		Message message = createFileRequest("st23", "create_file_1");
+		const bool isFileLocked = GENERATE(false, true);
+		message.appendUint32(UnboundedFileSize);
 		message.appendBoolean(isFileLocked);
-
 		MessageParser::execute(message);
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(fs::exists("st23/create_file_1"));
+
+		CHECK(ServiceTests::hasNoErrors());
+		REQUIRE(fs::exists("st23/create_file_1"));
+		const auto lockStatus = Filesystem::getFileLockStatus(ServiceTests::toFullPath("st23/create_file_1"));
+		CHECK((lockStatus == Filesystem::FileLockStatus::Locked) == isFileLocked);
 	}
 
-	SECTION("Any maximum file size is valid") {
-		constexpr uint32_t LargeMaxFileSizeBytes = UINT32_MAX;
-		Message message4(FileManagementService::ServiceType, FileManagementService::MessageType::CreateFile, Message::TC,
-		                 0);
-		String<ECSSTCRequestStringSize> repo4 = "st23";
-		String<ECSSTCRequestStringSize> file4 = "file2";
-		message4.appendOctetString(repo4);
-		message4.appendOctetString(file4);
+	SECTION("Reject a nonzero maximum size for an unbounded file") {
+		Message message = createFileRequest("st23", "create_file_1");
+		const uint32_t maxFileSizeBytes = GENERATE(1U, std::numeric_limits<uint32_t>::max());
+		message.appendUint32(maxFileSizeBytes);
+		message.appendBoolean(false);
+		MessageParser::execute(message);
 
-		message4.appendUint32(LargeMaxFileSizeBytes);
-		bool isFileLocked = false;
-		message4.appendBoolean(isFileLocked);
+		CHECK(ServiceTests::thrownError(ErrorHandler::SizeOfFileIsOutOfBounds));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
+		CHECK_FALSE(fs::exists("st23/create_file_1"));
+	}
 
-		MessageParser::execute(message4);
-		CHECK(ServiceTests::countErrors() == 0);
-		CHECK(fs::exists("st23/file2"));
+	SECTION("Reject an incomplete maximum size or missing lock status") {
+		Message message = createFileRequest("st23", "create_file_1");
+		SECTION("Only the lock status is present") {
+			message.appendBoolean(false);
+		}
+		SECTION("Only the maximum size is present") {
+			message.appendUint32(UnboundedFileSize);
+		}
+		MessageParser::execute(message);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
+		CHECK_FALSE(fs::exists("st23/create_file_1"));
 	}
 
 	SECTION("Repository name has a wildcard") {
-		Message message5(FileManagementService::ServiceType, FileManagementService::MessageType::CreateFile, Message::TC,
-		                 0);
-		String<ECSSTCRequestStringSize> repo5 = "test1*";
-		String<ECSSTCRequestStringSize> file5 = "test2";
-		message5.appendOctetString(repo5);
-		message5.appendOctetString(file5);
-
-		uint32_t maxFileSizeBytes = 100;
-		message5.appendUint32(maxFileSizeBytes);
-		bool isFileLocked = false;
-		message5.appendBoolean(isFileLocked);
-
-		MessageParser::execute(message5);
+		Message message = createFileRequest("test1*", "test2");
+		message.appendUint32(UnboundedFileSize);
+		message.appendBoolean(false);
+		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == 1);
 		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
 	}
@@ -72,50 +84,32 @@ TEST_CASE("Create a file TC[23,1]", "[service][st23]") {
 	SECTION("The repository path leads to a file instead of a directory") {
 		std::ofstream file("st23/create_file_2");
 		file.close();
-		Message message6(FileManagementService::ServiceType, FileManagementService::MessageType::CreateFile, Message::TC,
-		                 0);
-		String<ECSSTCRequestStringSize> repo6 = "st23/create_file_2";
-		String<ECSSTCRequestStringSize> file6 = "test3";
-		message6.appendOctetString(repo6);
-		message6.appendOctetString(file6);
-
-		uint32_t maxFileSizeBytes = 100;
-		message6.appendUint32(maxFileSizeBytes);
-		bool isFileLocked = false;
-		message6.appendBoolean(isFileLocked);
-
-		MessageParser::execute(message6);
+		Message message = createFileRequest("st23/create_file_2", "test3");
+		message.appendUint32(UnboundedFileSize);
+		message.appendBoolean(false);
+		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == 1);
 		CHECK(ServiceTests::thrownError(ErrorHandler::RepositoryPathLeadsToFile));
 	}
 
 	SECTION("File name has a wildcard") {
-		Message message10(FileManagementService::ServiceType, FileManagementService::MessageType::CreateFile, Message::TC,
-		                  0);
-		String<1024> repo10 = "test1";
-		String<1024> file10 = "test2*";
-		message10.appendOctetString(repo10);
-		message10.appendOctetString(file10);
-		uint32_t maxFileSizeBytes = 100;
-		message10.appendUint32(maxFileSizeBytes);
-
-		MessageParser::execute(message10);
+		Message message = createFileRequest("test1", "test2*");
+		message.appendUint32(UnboundedFileSize);
+		message.appendBoolean(false);
+		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == 1);
 		CHECK(ServiceTests::thrownError(ErrorHandler::UnexpectedWildcard));
 	}
 
 	SECTION("File already exists") {
-		fs::create_directories("st23/create_file_1");
-		Message message11(FileManagementService::ServiceType, FileManagementService::MessageType::CreateFile, Message::TC,
-		                  0);
-		String<1024> repo11 = "st23";
-		String<1024> file11 = "create_file_1";
-		message11.appendOctetString(repo11);
-		message11.appendOctetString(file11);
-		uint32_t maxFileSizeBytes = 100;
-		message11.appendUint32(maxFileSizeBytes);
-
-		MessageParser::execute(message11);
+		{
+			std::ofstream file("st23/create_file_1");
+			REQUIRE(file.is_open());
+		}
+		Message message = createFileRequest("st23", "create_file_1");
+		message.appendUint32(UnboundedFileSize);
+		message.appendBoolean(false);
+		MessageParser::execute(message);
 		CHECK(ServiceTests::countErrors() == 1);
 		CHECK(ServiceTests::thrownError(ErrorHandler::FileAlreadyExists));
 	}
@@ -515,15 +509,22 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 	SECTION("The root repository gives full paths with one leading slash") {
 		constexpr uint8_t ExpectedFiles = 1;
 		const std::string RootFile = "st23root.txt";
-		std::ofstream(RootFile).close();
+		{
+			std::ofstream file(RootFile);
+			REQUIRE(file.is_open());
+		}
 
 		requestFindFiles("", "st23root*");
-		fs::remove(RootFile);
 		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
-		CHECK(readFileCount(report) == ExpectedFiles);
+		CHECK(report.messageType == FileManagementService::MessageType::FoundFilesReport);
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>().empty());
+		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "st23root*");
+		CHECK(report.readUint8() == ExpectedFiles);
 		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(RootFile));
+		CHECK(report.readPosition == report.dataSize);
+		CHECK(fs::remove(RootFile));
 	}
 
 	SECTION("Repository path has leading and trailing slashes") {

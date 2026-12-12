@@ -229,6 +229,38 @@ TEST_CASE("Requirement 7.3.8 (Octet-string)", "[message][ecss]") {
 	CHECK_THAT(output.c_str(), Catch::Matchers::Equals("gaus"));
 }
 
+TEST_CASE("Octet strings respect the message boundaries", "[message][ecss]") {
+	Message message(0, 0, Message::TC, 0);
+	constexpr size_t MaximumLength = ECSSMaxMessageSize - sizeof(uint16_t);
+
+	SECTION("An octet string can fill the whole message") {
+		auto data = message.reserveOctetString(MaximumLength);
+		REQUIRE(data.size() == MaximumLength);
+		data.front() = 0;
+		data.back() = 0x7F;
+		CHECK(message.dataSize == ECSSMaxMessageSize);
+		const auto output = message.readOctetString<MaximumLength>();
+		REQUIRE(output.size() == MaximumLength);
+		CHECK(output.front() == 0);
+		CHECK(output.back() == 0x7F);
+		CHECK(message.readPosition == message.dataSize);
+	}
+
+	SECTION("A failed reservation leaves no length prefix") {
+		CHECK(message.reserveOctetString(MaximumLength + 1).empty());
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooLarge));
+		CHECK(message.dataSize == 0);
+	}
+
+	SECTION("An empty string includes the length prefix") {
+		message.appendOctetString(String<1>(""));
+		CHECK(message.dataSize == sizeof(uint16_t));
+		CHECK(message.readOctetString<1>().empty());
+		CHECK(message.readPosition == message.dataSize);
+		CHECK(ServiceTests::hasNoErrors());
+	}
+}
+
 TEST_CASE("Test string reading", "[message][ecss]") {
 	Message message(0, 0, Message::TC, 0);
 	constexpr uint16_t LeadingValue = 0xCAFE;

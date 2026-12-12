@@ -16,10 +16,10 @@ TEST_CASE("CRC calculation - Basic byte tests") {
 		uint8_t data3[4] = {0xAB, 0xCD, 0xEF, 0x01};
 		uint8_t data4[6] = {0x14, 0x56, 0xF8, 0x9A, 0x00, 0x01};
 
-		CHECK(CRCHelper::calculateCRC(data1, 2) == 0x1D0F);
-		CHECK(CRCHelper::calculateCRC(data2, 3) == 0xCC9C);
-		CHECK(CRCHelper::calculateCRC(data3, 4) == 0x04A2);
-		CHECK(CRCHelper::calculateCRC(data4, 6) == 0x7FD5);
+		CHECK(CRCHelper::calculateCRC(data1) == 0x1D0F);
+		CHECK(CRCHelper::calculateCRC(data2) == 0xCC9C);
+		CHECK(CRCHelper::calculateCRC(data3) == 0x04A2);
+		CHECK(CRCHelper::calculateCRC(data4) == 0x7FD5);
 	}
 
 	SECTION("Null (0x00) before ending") {
@@ -27,9 +27,9 @@ TEST_CASE("CRC calculation - Basic byte tests") {
 		uint8_t data2[8] = {0x21, 0x65, 0xDF, 0x00, 0xC4, 0x00, 0x00, 0xBF};
 		uint8_t data3[4] = {0x07, 0x00, 0x05, 0xFF};
 
-		CHECK(CRCHelper::calculateCRC(data1, 5) == 0x3A2B);
-		CHECK(CRCHelper::calculateCRC(data2, 8) == 0x89EE);
-		CHECK(CRCHelper::calculateCRC(data3, 4) == 0x34E8);
+		CHECK(CRCHelper::calculateCRC(data1) == 0x3A2B);
+		CHECK(CRCHelper::calculateCRC(data2) == 0x89EE);
+		CHECK(CRCHelper::calculateCRC(data3) == 0x34E8);
 	}
 }
 

@@ -10,10 +10,15 @@
 using namespace FilepathValidators;
 
 void FileManagementService::createFile(Message& message) {
-	message.assertTC(ServiceType, CreateFile);
+	Filesystem::ObjectPath repositoryPath("");
+	Filesystem::ObjectPath fileName("");
+	if (not message.assertTC(ServiceType, CreateFile) || not message.readOctetString(repositoryPath) ||
+	    not message.readOctetString(fileName) ||
+	    not ErrorHandler::assertRequest(message.readPosition + sizeof(uint32_t) + sizeof(uint8_t) <= message.dataSize,
+	                                    message, ErrorHandler::MessageTooShort)) {
+		return;
+	}
 
-	auto repositoryPath = message.readOctetString<Filesystem::ObjectPathSize>();
-	auto fileName = message.readOctetString<Filesystem::ObjectPathSize>();
 	auto fullPath = getFullPath(repositoryPath, fileName);
 
 	if (findWildcardPosition(fullPath)) {
@@ -33,7 +38,10 @@ void FileManagementService::createFile(Message& message) {
 		return;
 	}
 
-	message.skipBytes(sizeof(uint32_t));
+	if (message.readUint32() != 0U) {
+		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::SizeOfFileIsOutOfBounds);
+		return;
+	}
 
 	bool const isFileLocked = message.readBoolean();
 
@@ -393,9 +401,9 @@ void FileManagementService::renameDirectory(Message& message) {
 		return;
 	}
 
-	if (auto result = Filesystem::renameDirectory(oldFullPath, newFullPath); !result.has_value()) {
+	if (auto renameError = Filesystem::renameDirectory(oldFullPath, newFullPath)) {
 		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
-		switch (result.error()) {
+		switch (renameError.value()) {
 			case Filesystem::Error::DirectoryDoesNotExist: {
 				error = ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist;
 				break;

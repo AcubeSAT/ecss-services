@@ -21,6 +21,8 @@ etl::optional<Error> createFile(const Path& path);
 etl::optional<Error> deleteFile(const Path& path);
 ```
 
+TC[23,1] specifies zero for the maximum size of an unbounded file (8.23.2.1c). The service rejects other values.
+
 These functions handle basic file creation and deletion. They should:
 - Handle file paths according to your platform's filesystem
 - Return appropriate errors if operations fail
@@ -30,18 +32,18 @@ These functions handle basic file creation and deletion. They should:
 
 ```cpp
 etl::expected<void, Error> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer);
+etl::expected<CRCSize, Error> checksumFile(const Path& path, FileOffset offset, FileDataLength length);
 etl::expected<void, Error> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data);
 ```
 
-These functions handle file content operations. They should:
-- Read `buffer.size()` bytes, or write `data.size()` bytes, starting at `offset`
-- Grow the file when a write goes past its end
-- Return an error if the read or the write fails
-- Return an empty (valid) `etl::expected` on success
+Read or write the complete span at the given byte offset. A write can extend the file. Return an empty
+`etl::expected` on success. Return an error for a short read or a failed write.
 
-Before it calls them, the Memory Management service checks with `getFileAttributes()` that the file exists, that the
-area starts inside the file, and that a file to write is not locked. It calls them on the task that executes the
-TC[6,1], TC[6,3] or TC[6,7] request. Each call moves at most one message of data.
+For TC[6,7], compute the CRC of exactly `length` bytes with `CRCHelper::Engine`. Use one open file per area.
+Read sequentially in bounded chunks. Return the CRC or the file access error.
+
+The Memory Management service checks the object with `getFileAttributes()` before file access.
+It calls the platform functions on the task that executes the request.
 
 #### Find Files
 
@@ -70,7 +72,7 @@ These functions handle the file copy operations of TC[23,14] and TC[23,15]. They
 ```cpp
 etl::optional<Error> createDirectory(const Path& path);
 etl::optional<Error> deleteDirectory(const Path& path);
-etl::expected<void, Error> renameDirectory(const Path& oldPath, const Path& newPath);
+etl::optional<Error> renameDirectory(const Path& oldPath, const Path& newPath);
 etl::optional<Error> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
 ```
 
@@ -80,7 +82,7 @@ These functions manage directories. They should:
 - Refuse to rename a directory that contains a locked file, at any depth
 - List the objects directly in a directory, without the "." and ".." entries
 - Return errors for invalid operations
-- Return `etl::nullopt`, or an empty `etl::expected`, on success
+- Return `etl::nullopt` on success
 
 ### File Attributes and Status
 

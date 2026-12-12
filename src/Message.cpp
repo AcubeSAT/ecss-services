@@ -249,16 +249,37 @@ void Message::appendFixedString(const etl::istring& string) {
 }
 
 void Message::appendOctetString(const etl::istring& string) {
-	// TODO(#59): Proper error handling if assert fails
-	// Make sure that the string is large enough to count
-	if (not ASSERT_INTERNAL(string.size() <= (std::numeric_limits<uint16_t>::max)(), ErrorHandler::StringTooLarge)) {
-		return;
+	auto bytes = reserveOctetString(string.size());
+	if (not bytes.empty()) {
+		std::copy(string.begin(), string.end(), bytes.begin());
 	}
-	// Redundant check to make sure we fail before appending string.size()
-	if (not ASSERT_INTERNAL(dataSize + 2 + string.size() < ECSSMaxMessageSize, ErrorHandler::MessageTooLarge)) {
-		return;
+}
+
+etl::span<uint8_t> Message::reserveOctetString(size_t length) {
+	if (not ASSERT_INTERNAL(length <= (std::numeric_limits<uint16_t>::max)(), ErrorHandler::StringTooLarge) ||
+	    not ASSERT_INTERNAL(dataSize + sizeof(uint16_t) + length <= data.size(), ErrorHandler::MessageTooLarge) ||
+	    not ASSERT_INTERNAL(currentBit == 0, ErrorHandler::ByteBetweenBits)) {
+		return {};
 	}
 
-	appendUint16(string.size());
-	appendString(string);
+	appendUint16(static_cast<uint16_t>(length));
+	etl::span<uint8_t> bytes(data.data() + dataSize, length);
+	dataSize += length;
+	return bytes;
+}
+
+bool Message::readOctetString(etl::istring& string) {
+	if (not ASSERT_REQUEST(dataSize <= data.size() && readPosition + sizeof(uint16_t) <= dataSize,
+	                        ErrorHandler::MessageTooShort)) {
+		return false;
+	}
+	const uint16_t length = readUint16();
+	if (not ASSERT_REQUEST(length <= string.max_size(), ErrorHandler::StringTooShort) ||
+	    not ASSERT_REQUEST(readPosition + length <= dataSize, ErrorHandler::MessageTooShort)) {
+		return false;
+	}
+
+	string.assign(data.begin() + readPosition, data.begin() + readPosition + length);
+	readPosition += length;
+	return true;
 }

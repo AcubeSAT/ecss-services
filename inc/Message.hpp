@@ -4,6 +4,7 @@
 #include <Time/TimeStamp.hpp>
 #include <cstdint>
 #include <etl/String.hpp>
+#include <etl/span.h>
 #include <etl/wstring.h>
 #include "ECSS_Definitions.hpp"
 #include "Time/Time.hpp"
@@ -464,6 +465,12 @@ public:
 	void appendOctetString(const etl::istring& string);
 
 	/**
+	 * Appends the octet-string length and reserves space for its bytes. Fill the returned span before sending.
+	 * @return The payload span, or an empty span if the field does not fit.
+	 */
+	[[nodiscard]] etl::span<uint8_t> reserveOctetString(size_t length);
+
+	/**
 	 * Helper function to be used by the Event Report Service 
 	 * to append auxiliary event data to an Event Report
 	 */
@@ -685,21 +692,14 @@ public:
 	template <const size_t MAX_SIZE>
 	String<MAX_SIZE> readOctetString() {
 		String<MAX_SIZE> string("");
-
-		uint16_t length = readUint16();
-		// TODO(#59): Proper error handling if assert fails
-		if (not ASSERT_REQUEST(length <= string.max_size(), ErrorHandler::StringTooShort)) {
-			return {""};
-		}
-		if (not ASSERT_REQUEST((readPosition + length) <= ECSSMaxMessageSize, ErrorHandler::MessageTooShort)) {
-			return {""};
-		}
-
-		string.append(data.begin() + readPosition, length);
-		readPosition += length;
-
+		readOctetString(string);
 		return string;
 	}
+
+	/**
+	 * Reads a variable-length octet string into @p string. Returns false on failed acceptance.
+	 */
+	bool readOctetString(etl::istring& string);
 
 	/**
 	 * Generic function to read any type of data from the message. The amount of bytes read is equal to the size of

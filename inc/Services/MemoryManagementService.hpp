@@ -1,6 +1,7 @@
 #ifndef ECSS_SERVICES_MEMMANGSERVICE_HPP
 #define ECSS_SERVICES_MEMMANGSERVICE_HPP
 
+#include <etl/expected.h>
 #include <etl/functional.h>
 #include <etl/optional.h>
 #include <etl/unordered_map.h>
@@ -152,6 +153,20 @@ public:
 		static constexpr uint16_t AreaInstructionSize = sizeof(FileOffset) + sizeof(FileDataLength);
 
 		/**
+		 * The object request header and initial file attributes.
+		 */
+		struct ObjectRequest {
+			Filesystem::Path fullPath = "";
+			InstructionType numberOfInstructions = 0;
+			Filesystem::Attributes attributes{};
+		};
+
+		/**
+		 * Reads the common object header and validates the base. Reports a single failure on error.
+		 */
+		static bool readObjectRequest(Message& request, ObjectRequest& object);
+
+		/**
 		 * Checks all the instructions of a TC[6,1] request before any of them is executed (6.6.4.4e, 6.6.4.4g). An
 		 * instruction can start at any offset up to the end of the file, including the data that the instructions
 		 * before it load.
@@ -171,47 +186,16 @@ public:
 		void reportObjectMemoryData(Message& request, MessageType reportType) const;
 
 		/**
-		 * Counts the instructions of a TC[6,3] or TC[6,7] request whose area lies inside the file. The failed starts of
-		 * execution of the other instructions are reported only for a request that isn't rejected (6.6.4.5c,
-		 * 6.6.4.5g, 6.6.4.6g).
-		 * @param request The request, with its read position at the first instruction
-		 * @param numberOfInstructions The number of instructions in the request
-		 * @param fullPath The base of the request
-		 * @param objectSize The size of the file
-		 * @param reportType The type of the report that answers the request
-		 * @return The number of valid instructions, or nothing if the report does not fit in one message (6.6.4.5c4)
-		 * or the request is too short
+		 * Checks that the response fits before any read or instruction failure (6.6.4.5c, 6.6.4.6g).
+		 * @return The number of areas to report, or zero for a rejected request or no valid areas.
 		 */
-		static etl::optional<InstructionType> countValidInstructions(Message& request, InstructionType numberOfInstructions,
-		                                                             const Filesystem::Path& fullPath, size_t objectSize,
-		                                                             MessageType reportType);
+		static InstructionType countValidInstructions(Message& request, const ObjectRequest& object, MessageType reportType);
 
 		/**
-		 * Checks whether the area of @p length bytes that starts at @p offset lies inside a file of @p objectSize bytes
+		 * Appends one offset and the corresponding data or checksum. Propagates the file access error on failure.
 		 */
-		static bool isInsideObject(FileOffset offset, FileDataLength length, size_t objectSize);
-
-		/**
-		 * Reads an area of a file and appends its offset and data to a TM[6,4] report
-		 * @param report The TM[6,4] report, which already contains the base and N (8.6.2.4)
-		 * @param fullPath The path of the file
-		 * @param offset The offset of the area
-		 * @param readLength The length of the area
-		 * @return False if the file could not be read
-		 */
-		static bool appendDumpedStructuredData(Message& report, const Filesystem::Path& fullPath, FileOffset offset,
-		                                       FileDataLength readLength);
-
-		/**
-		 * Calculates the checksum of an area of a file and appends its offset, length and checksum to a TM[6,8] report
-		 * @param report The TM[6,8] report, which already contains the base and N (8.6.2.8)
-		 * @param fullPath The path of the file
-		 * @param offset The offset of the area
-		 * @param length The length of the area
-		 * @return False if the file could not be read
-		 */
-		static bool appendCheckedStructuredData(Message& report, const Filesystem::Path& fullPath, FileOffset offset,
-		                                        FileDataLength length);
+		static etl::expected<void, Filesystem::Error> appendObjectArea(Message& report, const Filesystem::Path& fullPath,
+		                                                               FileOffset offset, FileDataLength length);
 	};
 
 	/**
