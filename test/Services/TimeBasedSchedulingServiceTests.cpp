@@ -76,10 +76,10 @@ static void appendRequestID(Message& message, const Message& request) {
  * Reads the next request of a TM[11,10] notification as a full TC packet
  */
 static Message readRequest(Message& report) {
-	const uint8_t* const RequestData = report.data.data() + report.readPosition;
-	const uint32_t RequestSize = MessageParser::readPacketSize(etl::span<const uint8_t>(RequestData, CCSDSPrimaryHeaderSize));
-	report.skipBytes(RequestSize);
-	return MessageParser::parse(etl::span<const uint8_t>(RequestData, RequestSize));
+	const auto Request = MessageParser::packetAt(report, report.readPosition);
+	REQUIRE(not Request.empty());
+	report.skipBytes(Request.size());
+	return MessageParser::parse(Request);
 }
 
 // Run this function to set the service up before moving on with further testing

@@ -95,8 +95,23 @@ void MessageParser::execute(Message& message) { //cppcheck-suppress[constParamet
 	}
 }
 
-uint32_t MessageParser::readPacketSize(const etl::span<const uint8_t>& packet) {
+etl::optional<uint32_t> MessageParser::readPacketSize(const etl::span<const uint8_t>& packet) {
+	if (packet.size() < CCSDSPrimaryHeaderSize) {
+		return etl::nullopt;
+	}
 	return CCSDSPrimaryHeaderSize + ((static_cast<uint32_t>(packet[4]) << 8U) | packet[5]) + 1U;
+}
+
+etl::span<const uint8_t> MessageParser::packetAt(const Message& message, uint32_t position) {
+	if (message.dataSize > message.data.size() or position >= message.dataSize) {
+		return {};
+	}
+	const etl::span<const uint8_t> Remaining(message.data.data() + position, message.dataSize - position);
+	const auto PacketSize = readPacketSize(Remaining);
+	if (not PacketSize or *PacketSize > Remaining.size()) {
+		return {};
+	}
+	return Remaining.first(*PacketSize);
 }
 
 Message MessageParser::parse(const etl::span<const uint8_t>& packet) {
@@ -108,14 +123,14 @@ Message MessageParser::parseNested(const etl::span<const uint8_t>& packet) {
 }
 
 Message MessageParser::parsePacket(const etl::span<const uint8_t>& packet, bool reportFailedAcceptance) {
-	// TODO(#59): Proper error handling if assert fails
-	if (not ASSERT_INTERNAL(packet.size() >= CCSDSPrimaryHeaderSize, ErrorHandler::UnacceptablePacket)) {
+	const auto PacketSize = readPacketSize(packet);
+	if (not ASSERT_INTERNAL(PacketSize and *PacketSize == packet.size(), ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
 
 	uint16_t const packetHeaderIdentification = (packet[0] << 8) | packet[1];
 	uint16_t const packetSequenceControl = (packet[2] << 8) | packet[3];
-	uint32_t const PacketDataLength = readPacketSize(packet) - CCSDSPrimaryHeaderSize;
+	uint32_t const PacketDataLength = *PacketSize - CCSDSPrimaryHeaderSize;
 
 	// Individual fields of the CCSDS Space Packet primary header
 	uint8_t const versionNumber = packet[0] >> 5;
@@ -136,14 +151,11 @@ Message MessageParser::parsePacket(const etl::span<const uint8_t>& packet, bool 
 	if (not ASSERT_INTERNAL(sequenceFlags == 0x3U, ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
-	if (not ASSERT_INTERNAL(PacketDataLength == (packet.size() - CCSDSPrimaryHeaderSize), ErrorHandler::UnacceptablePacket)) {
-		return {};
-	}
 
 	Message message(0, 0, packetType, APID);
 	message.packetSequenceCount = packetSequenceCount;
 
-	uint16_t payloadLength = PacketDataLength;
+	uint32_t payloadLength = PacketDataLength;
 	if constexpr (ECSSCRCIncluded) {
 		if (not ASSERT_INTERNAL(PacketDataLength >= CRCHelper::CRCField, ErrorHandler::UnacceptablePacket)) {
 			return {};

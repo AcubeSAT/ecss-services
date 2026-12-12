@@ -517,10 +517,20 @@ TEST_CASE("TM message initialization and consistency explicit constructor", "[Me
 }
 
 TEST_CASE("Packet size from the primary header", "[MessageParser]") {
+	SECTION("An incomplete primary header does not specify a size") {
+		const etl::array<uint8_t, CCSDSPrimaryHeaderSize> Header = {};
+		for (size_t length = 0; length < Header.size(); ++length) {
+			const etl::span<const uint8_t> PartialHeader(Header.data(), length);
+			CHECK(not MessageParser::readPacketSize(PartialHeader).has_value());
+		}
+		CHECK(ServiceTests::hasNoErrors());
+	}
+
 	SECTION("Composed packet") {
 		const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 		const String<CCSDSMaxMessageSize> Packet = MessageParser::compose(Request);
 
+		CHECK(MessageParser::readPacketSize(viewBytes(Packet).first(CCSDSPrimaryHeaderSize)) == Packet.size());
 		CHECK(MessageParser::readPacketSize(viewBytes(Packet)) == Packet.size());
 	}
 
@@ -530,4 +540,27 @@ TEST_CASE("Packet size from the primary header", "[MessageParser]") {
 
 		CHECK(MessageParser::readPacketSize(Packet) == Packet.size());
 	}
+}
+
+TEST_CASE("An embedded packet must fit in the received data", "[MessageParser]") {
+	const Message Action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	const auto Packet = MessageParser::compose(Action);
+	Message message(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, ApplicationId);
+	message.appendUint8(1);
+	const auto Position = message.dataSize;
+	CHECK(MessageParser::packetAt(message, Position).empty());
+	CHECK(MessageParser::packetAt(message, Position + 1).empty());
+
+	message.appendString(Packet);
+	message.appendString(Packet);
+	const auto First = MessageParser::packetAt(message, Position);
+	REQUIRE(First.size() == Packet.size());
+	CHECK(MessageParser::parseNested(First) == Action);
+	CHECK(MessageParser::packetAt(message, Position + First.size()).size() == Packet.size());
+
+	--message.dataSize;
+	CHECK(MessageParser::packetAt(message, Position + First.size()).empty());
+	message.dataSize = message.data.size() + 1;
+	CHECK(MessageParser::packetAt(message, Position).empty());
+	CHECK(ServiceTests::hasNoErrors());
 }

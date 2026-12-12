@@ -6,7 +6,6 @@
 #include "MessageParser.hpp"
 #include "Service.hpp"
 #include "etl/list.h"
-#include "etl/optional.h"
 #include "etl/reference_flat_multiset.h"
 
 // Include platform specific files
@@ -120,15 +119,6 @@ private:
      * Notifies the timeBasedSchedulingTask after the insertion of activities to scheduleActivity list.
      */
 	void notifyNewActivityAddition();
-
-	/**
-	 * Finds the size of the request of the TC[11,4] instruction at the read position of @p request, from the packet
-	 * data length field of the request's primary header.
-	 * It reports an @ref ErrorHandler::MessageTooShort error if the instruction runs past the end of @p request.
-	 *
-	 * @return The size of the request, if @p request contains the whole instruction
-	 */
-	static etl::optional<uint16_t> findRequestSize(const Message& request);
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 11;
