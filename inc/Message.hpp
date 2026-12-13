@@ -4,8 +4,10 @@
 #include <Time/TimeStamp.hpp>
 #include <cstdint>
 #include <etl/String.hpp>
+#include <etl/optional.h>
 #include <etl/span.h>
 #include <etl/wstring.h>
+#include <limits>
 #include "ECSS_Definitions.hpp"
 #include "Time/Time.hpp"
 #include "macros.hpp"
@@ -49,7 +51,8 @@ public:
 
 		if (applicationId != message.applicationId || sourceId != message.sourceId || destinationId != message.destinationId
 			|| messageTypeCounter != message.messageTypeCounter || packetSequenceCount != message.packetSequenceCount
-			|| timeReferenceStatus != message.timeReferenceStatus || timeTag != message.timeTag) {
+			|| timeReferenceStatus != message.timeReferenceStatus || acknowledgementFlags != message.acknowledgementFlags
+			|| timeTag != message.timeTag) {
 			return false;
 		}
 
@@ -125,6 +128,19 @@ public:
 	 * - 2: Time recovered from another subsystem
 	 */
 	uint8_t timeReferenceStatus = 0;
+
+	/**
+	 * The acknowledgement flags of a TC message, added in the TC secondary header (7.4.4.1b) / (7.4.4.1d)
+	 *
+	 * The actual size is 4 bits, but a full byte is used with a mask for simplicity.
+	 */
+	uint8_t acknowledgementFlags = 0;
+
+	/**
+	 * TC acknowledgement masks for successful start and completion of execution (7.4.4.1d).
+	 */
+	static constexpr uint8_t StartOfExecutionFlag = 0x04U;
+	static constexpr uint8_t CompletionOfExecutionFlag = 0x01U;
 
 	//> 7.4.3.1b
 	uint16_t messageTypeCounter = 0;
@@ -700,6 +716,14 @@ public:
 	 * Reads a variable-length octet string into @p string. Returns false on failed acceptance.
 	 */
 	bool readOctetString(etl::istring& string);
+
+	/**
+	 * Reads a length-prefixed octet string without copying its bytes.
+	 * @param maximumLength The maximum number of bytes the caller accepts
+	 * @return A view into this message, including a valid empty string, or etl::nullopt on failed acceptance
+	 */
+	[[nodiscard]] etl::optional<etl::span<const uint8_t>> readOctetStringView(
+	    size_t maximumLength = std::numeric_limits<uint16_t>::max());
 
 	/**
 	 * Generic function to read any type of data from the message. The amount of bytes read is equal to the size of

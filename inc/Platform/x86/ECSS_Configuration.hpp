@@ -27,6 +27,7 @@
 #define SERVICE_HOUSEKEEPING              ///<  Compile ST[03] housekeeping
 #define SERVICE_LARGEPACKET               ///<  Compile ST[13] large packet transfer
 #define SERVICE_MEMORY                    ///<  Compile ST[06] memory management
+#define SERVICE_MEMORY_OBJECTS
 #define SERVICE_ONBOARDMONITORING         ///<  Compile ST[12] on-board monitoring
 #define SERVICE_PARAMETER                 ///<  Compile ST[20] parameter management
 #define SERVICE_PARAMETERSTATISTICS       ///<  Compile ST[04] parameter statistics

@@ -45,9 +45,9 @@ documentation.
 
 ### Filesystem
 
-The filesystem interface needs to be implemented to support file operations on your platform. This includes file 
-creation, reading, writing, and management functions. See the [Filesystem Implementation](filesystem.md) guide for 
-detailed requirements.
+Define `SERVICE_MEMORY_OBJECTS` with `SERVICE_MEMORY` for ST[06] file transfers. Leave it undefined for
+raw memory access only. Define `SERVICE_FILE_MANAGEMENT` separately for ST[23].
+See [Filesystem Implementation](filesystem.md) for the required platform functions.
 
 ### Logger
 
@@ -350,7 +350,7 @@ After making sure that your code compiles, you need to provide a way of feeding 
 be done easily:
 
 ```cpp
-MessageParser::parse(string, size);
+MessageParser::parse(etl::span<const uint8_t>(data, size));
 ```
 
 You can use the rest of the @ref MessageParser functions if you have a more specific use-case.

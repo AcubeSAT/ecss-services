@@ -8,6 +8,10 @@
 // Forward declaration of the class, since its header file depends on the ErrorHandler
 class Message;
 
+namespace Filesystem {
+	enum class Error : uint8_t;
+} // namespace Filesystem
+
 /**
  * A class that handles unexpected software errors, including internal errors or errors due to
  * invalid & incorrect input data.
@@ -148,6 +152,10 @@ public:
 		 * PMON Check transition cannot be stored because the internal buffer is full
 		 */
 		PMONCheckTransitionsFull = 26,
+		/**
+		 * A stored event-action request is no longer a valid TC packet (ST[19])
+		 */
+		InvalidStoredEventAction = 27,
 	};
 
 	/**
@@ -525,6 +533,40 @@ public:
 		 * New start time tag is in the future - during the change open retrieval starting time tag TC[15,14]
 		 */
 		NewStartTimeTagIsInTheFuture = 83,
+		/**
+		 * Attempt to insert an activity into a time-based schedule that holds the maximum number of activities (ST[11])
+		 */
+		TimeBasedScheduleIsFull = 86,
+		/**
+		 * Attempt to insert an activity whose release time is earlier than the current time plus the time margin
+		 * (ST[11])
+		 */
+		ReleaseTimeTooEarly = 87,
+		/**
+		 * Attempt to insert an activity whose request is larger than TimeBasedSchedulingService::MaxRequestSize (ST[11])
+		 */
+		ScheduledRequestTooLarge = 88,
+		/**
+		 * Attempt to insert an activity whose request cannot be parsed as a TC packet (ST[11])
+		 */
+		InvalidScheduledRequest = 89,
+		/**
+		 * Attempt to insert an activity with a TC[11,4] or a request that is addressed to another application process
+		 * (ST[11])
+		 */
+		ActivityForOtherApplicationProcess = 90,
+		/**
+		 * Attempt to add an event-action definition whose request is larger than ECSSTCRequestStringSize (ST[19])
+		 */
+		EventActionRequestTooLarge = 91,
+		/**
+		 * Attempt to add an event-action definition whose request cannot be parsed as a TC packet (ST[19])
+		 */
+		InvalidEventActionRequest = 92,
+		/**
+		 * Attempt to add an event-action definition whose request is addressed to another application process (ST[19])
+		 */
+		EventActionRequestForOtherApplicationProcess = 93,
 	};
 
 	/**
@@ -652,6 +694,13 @@ public:
 		ExecutionCompletion,
 		Routing,
 	};
+
+	/**
+	 * Maps a filesystem failure to an execution completion error for ST[06] or ST[23].
+	 * @param error The failure reported by the filesystem
+	 * @param operationError The error for the operation if no common mapping applies
+	 */
+	static ExecutionCompletionErrorType fileAccessError(Filesystem::Error error, ExecutionCompletionErrorType operationError);
 
 	/**
 	 * Report a failure and, if applicable, store a failure report message

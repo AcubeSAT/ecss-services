@@ -227,7 +227,6 @@ void FileManagementService::findFiles(Message& message) {
 	ObjectPath repositoryPath("");
 	ObjectPath searchPattern("");
 
-	// Normalizing the search pattern would hide a leading or trailing slash from validateSearchPattern().
 	if (not message.assertTC(ServiceType, FindFiles) || not readAndNormalizePath(message, repositoryPath) ||
 	    not message.readOctetString(searchPattern)) {
 		return;
@@ -464,23 +463,16 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 		return;
 	}
 
-	Filesystem::DirectoryContentSummary summary;
-	if (auto summaryError = Filesystem::reportDirectorySummary(fullPath, summary)) {
-		ErrorHandler::ExecutionCompletionErrorType error; // NOLINT(cppcoreguidelines-init-variables)
-		switch (summaryError.value()) {
-			case Filesystem::Error::DirectoryDoesNotExist: {
-				error = ErrorHandler::ExecutionCompletionErrorType::ObjectDoesNotExist;
-				break;
-			}
-			default: {
-				error = ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError;
-				break;
-			}
-		}
+	const auto result = Filesystem::reportDirectorySummary(fullPath);
+	if (not result.has_value()) {
+		const auto error = result.error() == Filesystem::Error::DirectoryDoesNotExist
+		                       ? ErrorHandler::ObjectDoesNotExist
+		                       : ErrorHandler::UnknownExecutionCompletionError;
 		ErrorHandler::reportError(message, error);
 		return;
 	}
 
+	const auto& summary = result.value();
 	const size_t headerSize = sizeof(uint16_t) + repositoryPath.size() + sizeof(uint8_t);
 	const auto& notifications = summary.notifications;
 	const size_t reportSize = std::accumulate(notifications.begin(), notifications.end(), headerSize, [](size_t size, const auto& notification) {
@@ -661,7 +653,6 @@ void FileManagementService::collapseRepeatedSlashes(etl::istring& path) {
 }
 
 bool FileManagementService::readAndNormalizePath(Message& message, ObjectPath& path) {
-	// Treating a failed read as an empty path would let a truncated TC[23,21] abort every active copy.
 	if (not message.readOctetString(path)) {
 		return false;
 	}
@@ -685,7 +676,6 @@ void FileManagementService::startFileCopy(Message& message, const FileCopyOperat
 	}
 	const auto sourceFullPath = getFullPath(repositoryPath, fileName);
 
-	// Reuse the buffers for the target to avoid keeping four path fields on the stack.
 	if (not readObjectPath(message, repositoryPath, fileName)) {
 		return;
 	}
@@ -921,17 +911,11 @@ void FileManagementService::notifyOperationFailure(const FileCopyOperationId ope
 		case Filesystem::Error::WriteFailure:
 			error = ErrorHandler::ExecutionCompletionErrorType::FileSystemWriteFailure;
 			break;
-		case Filesystem::Error::CommunicationFailure:
-			error = ErrorHandler::ExecutionCompletionErrorType::FileSystemCommunicationFailure;
-			break;
-		case Filesystem::Error::InsufficientSpace:
-			error = ErrorHandler::ExecutionCompletionErrorType::FileSystemInsufficientSpace;
-			break;
 		case Filesystem::Error::FailedToDeleteMovedFile:
 			error = ErrorHandler::ExecutionCompletionErrorType::FailedToDeleteMovedFile;
 			break;
 		default:
-			error = ErrorHandler::ExecutionCompletionErrorType::UnknownExecutionCompletionError;
+			error = ErrorHandler::fileAccessError(errorType, ErrorHandler::UnknownExecutionCompletionError);
 			break;
 	}
 	failFileCopyOperation(*operation, error);

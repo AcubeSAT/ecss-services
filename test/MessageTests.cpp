@@ -246,6 +246,31 @@ TEST_CASE("Octet strings respect the message boundaries", "[message][ecss]") {
 		CHECK(message.readPosition == message.dataSize);
 	}
 
+	SECTION("The view refers to the message data and stops at the next field") {
+		const auto bytes = message.reserveOctetString(2);
+		REQUIRE(bytes.size() == 2);
+		bytes.front() = 0;
+		bytes.back() = 0xFF;
+		message.appendUint8(42);
+
+		const auto view = message.readOctetStringView();
+		REQUIRE(view.has_value());
+		CHECK(view->data() == bytes.data());
+		CHECK(view->size() == bytes.size());
+		CHECK(message.readUint8() == 42);
+	}
+
+	SECTION("An empty field is distinct from a truncated field") {
+		message.appendUint16(0);
+		message.appendUint16(1);
+		const auto empty = message.readOctetStringView();
+		REQUIRE(empty.has_value());
+		CHECK(empty->empty());
+		CHECK_FALSE(message.readOctetStringView().has_value());
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+		CHECK(ServiceTests::countErrors() == 1);
+	}
+
 	SECTION("A failed reservation leaves no length prefix") {
 		CHECK(message.reserveOctetString(MaximumLength + 1).empty());
 		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooLarge));

@@ -3,7 +3,22 @@
 #include <Logger.hpp>
 #include <ServicePool.hpp>
 #include <etl/error_handler.h>
+#include "Helpers/Filesystem.hpp"
 #include "Services/RequestVerificationService.hpp"
+
+ErrorHandler::ExecutionCompletionErrorType ErrorHandler::fileAccessError(Filesystem::Error error,
+                                                                         ExecutionCompletionErrorType operationError) {
+	switch (error) {
+		case Filesystem::Error::FileDoesNotExist:
+			return ObjectDoesNotExist;
+		case Filesystem::Error::CommunicationFailure:
+			return FileSystemCommunicationFailure;
+		case Filesystem::Error::InsufficientSpace:
+			return FileSystemInsufficientSpace;
+		default:
+			return operationError;
+	}
+}
 
 template <>
 void ErrorHandler::reportError(const Message& message, AcceptanceErrorType errorCode) {

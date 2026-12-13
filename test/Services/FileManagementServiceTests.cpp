@@ -16,25 +16,13 @@ namespace fs = std::filesystem;
 // @todo (#277): Add more tests covering cases where the repository and/or the object path is too long.
 // For more information check https://gitlab.com/acubesat/obc/ecss-services/-/merge_requests/80#note_1610840164
 
-/**
- * Checks that the only response is a TM[1,2] report with the expected @p error (6.1.4.3f).
- */
 static void checkFailedAcceptance(ErrorHandler::AcceptanceErrorType error) {
-	constexpr size_t RequestIdSize = 4;
 	CHECK(ServiceTests::thrownError(error));
 	CHECK(ServiceTests::countErrors() == 1);
 	REQUIRE(ServiceTests::hasOneMessage());
-	Message report = ServiceTests::get(0);
-	CHECK(report.serviceType == RequestVerificationService::ServiceType);
-	CHECK(report.messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
-	report.skipBytes(RequestIdSize);
-	CHECK(report.read<ErrorCode>() == error);
-	CHECK(report.readPosition == report.dataSize);
+	CHECK(ServiceTests::isFailureReport(ServiceTests::get(0), RequestVerificationService::FailedAcceptanceReport, error));
 }
 
-/**
- * Checks that truncating @p request at any byte causes a single MessageTooShort error.
- */
 static void checkTruncatedRequest(Message& request) {
 	const uint16_t size = request.dataSize;
 	request.dataSize = GENERATE_COPY(range(uint16_t{0}, size));
@@ -60,9 +48,6 @@ TEST_CASE("Reject a truncated path in TC[23,1-12]", "[service][st23]") {
 	checkTruncatedRequest(request);
 }
 
-/**
- * Builds a TC[23,1] request up to the maximum file size field.
- */
 static Message createFileRequest(const char* repository, const char* fileName) {
 	Message request(FileManagementService::ServiceType, FileManagementService::CreateFile, Message::TC, 0);
 	request.appendOctetString(Filesystem::ObjectPath(repository));
@@ -1185,6 +1170,27 @@ TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
 	fs::remove_all("st23");
 }
 
+TEST_CASE("A directory summary returns the listing or a filesystem error", "[service][st23]") {
+	const Filesystem::Path path("/st23/directory");
+	fs::create_directories("st23/directory");
+
+	SECTION("An empty directory returns an empty summary") {
+		const auto result = Filesystem::reportDirectorySummary(path);
+		REQUIRE(result.has_value());
+		CHECK(result.value().notifications.empty());
+		CHECK_FALSE(result.value().isTruncated);
+	}
+
+	SECTION("A missing directory returns an error") {
+		fs::remove("st23/directory");
+		const auto result = Filesystem::reportDirectorySummary(path);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error() == Filesystem::Error::DirectoryDoesNotExist);
+	}
+
+	fs::remove_all("st23");
+}
+
 TEST_CASE("Summary-report beyond the report limits TC[23,12]", "[service][st23]") {
 	constexpr int expectedErrors = 1;
 	const String<ECSSTCRequestStringSize> repo = "st23/directory";
@@ -1298,9 +1304,6 @@ static void createCopiedFile(const std::string& contents = CopiedFileContents) {
 	std::ofstream(SourceFilePath) << contents;
 }
 
-/**
- * Builds a request to copy (TC[23,14]) or move (TC[23,15]) a file between the specified paths.
- */
 static Message createFileCopyRequest(FileManagementService::MessageType messageType, FileCopyOperationId operationId,
                                      const char* sourceRepository, const char* sourceFileName,
                                      const char* targetRepository, const char* targetFileName) {
@@ -1313,9 +1316,6 @@ static Message createFileCopyRequest(FileManagementService::MessageType messageT
 	return request;
 }
 
-/**
- * Executes the copy or move request built by createFileCopyRequest().
- */
 static void requestFileCopyOperation(FileManagementService::MessageType messageType, FileCopyOperationId operationId,
                                      const char* sourceRepository = SourceRepository,
                                      const char* sourceFileName = CopiedFileName,
@@ -2135,6 +2135,7 @@ TEST_CASE("Reports from the file transfer handler", "[service][st23]") {
 		using Filesystem::Error;
 		using CompletionError = ErrorHandler::ExecutionCompletionErrorType;
 		const auto [copyError, completionError] = GENERATE(table<Error, CompletionError>({
+		    {Error::FileDoesNotExist, CompletionError::ObjectDoesNotExist},
 		    {Error::FileAlreadyExists, CompletionError::DestinationFileAlreadyExists},
 		    {Error::ReadFailure, CompletionError::FileSystemReadFailure},
 		    {Error::WriteFailure, CompletionError::FileSystemWriteFailure},

@@ -66,7 +66,8 @@ private:
 	}
 
 	/**
-	 * Copies the check into a slot that no definition refers to, and adds it to the parameter monitoring list.
+	 * Copies the check into a slot that no definition refers to, and adds it to the parameter monitoring list. A check
+	 * that holds check transitions brings them along.
 	 */
 	template <typename Check>
 	void addPMON(PMONDefinitionId PMONId, etl::ivector<Check>& checks, const Check& check) {
@@ -87,6 +88,7 @@ private:
 			*slot = check;
 		}
 		parameterMonitoringList.insert({PMONId, etl::ref<PMON>(*slot)});
+		reportCheckTransitionsIfFull();
 	}
 
 	/**
@@ -124,6 +126,41 @@ private:
 	 */
 	bool parameterMonitoringFunctionStatus = true;
 
+	/**
+	 * The number of monitoring intervals since a check recorded the first transition of the check transition list.
+	 */
+	uint16_t intervalsSinceFirstTransition = 0;
+
+	/**
+	 * @return The number of check transitions that the definitions in the parameter monitoring list hold.
+	 */
+	uint16_t countCheckTransitions() const;
+
+	/**
+	 * @return The number of check transitions that the out-of-limits report includes.
+	 */
+	uint16_t countOutOfLimitsTransitions() const;
+
+	/**
+	 * Appends the notification of a check transition to a TM[12,11] out-of-limits report or a TM[12,12] check
+	 * transition report (Figures 8-128 and 8-129 of ECSS-E-ST-70-41C).
+	 */
+	static void appendCheckTransitionNotification(Message& report, PMONDefinitionId PMONId, const PMON& pmon,
+	                                              const PMON::PMONTransition& transition);
+
+	/**
+	 * Generates a TM[12,12] check transition report with the check transitions of every definition, and removes
+	 * them from the check transition list (6.12.3.7b of ECSS-E-ST-70-41C).
+	 */
+	void reportCheckTransitions();
+
+	/**
+	 * Generates a TM[12,12] check transition report if the definition holds check transitions. TC[12,6] and TC[12,7]
+	 * call it before they delete or modify the definition. The report then shows each transition with the definition
+	 * that recorded it.
+	 */
+	void reportCheckTransitionsBeforeChange(const PMON& pmon);
+
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 12;
 
@@ -156,8 +193,8 @@ public:
 	}
 
 	/**
-	 * The maximum time between two transition reports.
-	 * Measured in "on-board parameter minimum sampling interval" units (see 5.4.3.2c in ECSS-E-ST-70-41C).
+	 * The maximum transition reporting delay (6.12.3.7d of ECSS-E-ST-70-41C), in monitoring intervals
+	 * (ECSSMonitoringFrequency).
 	 */
 	uint16_t maximumTransitionReportingDelay = 0;
 
@@ -216,8 +253,18 @@ public:
 	 * Checks all PMON objects in the parameter monitoring list if they are enabled.
 	 * This function iterates through all PMON objects in the parameter monitoring list
 	 * and calls the performCheck method for each enabled PMON.
+	 *
+	 * It generates a TM[12,12] check transition report maximumTransitionReportingDelay monitoring intervals after the
+	 * first check transition (6.12.3.7d.2 of ECSS-E-ST-70-41C). The delay also counts while the parameter monitoring
+	 * function is disabled.
 	 */
-	void checkAll() const;
+	void checkAll();
+
+	/**
+	 * Generates a TM[12,12] check transition report once the definitions hold CheckTransitionListSize check
+	 * transitions (6.12.3.7d.1 of ECSS-E-ST-70-41C). PMON::updateAfterCheck calls it after each transition it records.
+	 */
+	void reportCheckTransitionsIfFull();
 
 	/**
 	 * Enables the PMON definitions which correspond to the ids in TC[12,1].
@@ -268,10 +315,9 @@ public:
 	void reportParameterMonitoringDefinitions(Message& message);
 
 	/**
-	 * TC[12,10] report the out-of-limits
-	 *
-	 * @note The generation of the TM[12,11] out-of-limits report requires the check transition list, which is
-	 * not implemented yet. Until then, this function only validates the request.
+	 * TC[12,10] report the out-of-limits, generating a TM[12,11] out-of-limits report with a notification for each
+	 * check transition to an out-of-limit checking status (6.12.3.12 of ECSS-E-ST-70-41C).
+	 * The reported transitions stay in the check transition list.
 	 * @param message The TC message
 	 */
 	void reportOutOfLimits(const Message& message);

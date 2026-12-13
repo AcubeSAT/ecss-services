@@ -2,12 +2,12 @@
 
 @tableofcontents
 
-ecss-services provides a filesystem interface that needs to be implemented for each platform. This interface allows services 
+ecss-services provides a filesystem interface that needs to be implemented for each platform. This interface allows services
 like Memory Management and File Management to work with files in a platform-independent way.
 
 ## Functions to implement
 
-The following sections list and explain the functions that need to be implemented. Place the function implementations inside 
+The following sections list and explain the functions that need to be implemented. Place the function implementations inside
 your platform-specific directory (e.g., `src/Platform/x86/Filesystem.cpp`).
 
 The services pass absolute paths to the filesystem. For example, if a TC[23,7] request specifies
@@ -44,8 +44,13 @@ Read or write the complete span at the given byte offset. A write can extend the
 For TC[6,7], compute the CRC of exactly `length` bytes with `CRCHelper::Engine`. Use one open file per area.
 Read sequentially in bounded chunks. Return the CRC or the file access error.
 
-The Memory Management service checks the object with `getFileAttributes()` before file access.
-It calls the platform functions on the task that executes the request.
+Define `SERVICE_MEMORY_OBJECTS` with `SERVICE_MEMORY` to enable file transfers. Raw memory commands
+work without a filesystem. ST[23] has its own switch.
+
+Implement `MemoryManagementService::StructuredDataMemoryManagement::startRequest()` on the platform.
+The x86 implementation calls `execute()` directly. On a platform with a file task, queue a copy of
+the complete request. Have the worker call `execute()` on that copy. The original request belongs to
+the caller. Report a failed start if the queue is full.
 
 #### Find Files
 
@@ -75,16 +80,14 @@ These functions handle the file copy operations of TC[23,14] and TC[23,15]. They
 etl::optional<Error> createDirectory(const Path& path);
 etl::optional<Error> deleteDirectory(const Path& path);
 etl::optional<Error> renameDirectory(const Path& oldPath, const Path& newPath);
-etl::optional<Error> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
+etl::expected<DirectoryContentSummary, Error> reportDirectorySummary(const Path& path);
 ```
 
-These functions manage directories. They should:
-- Create/delete directories as needed
-- Handle nested paths appropriately
-- Refuse to rename a directory that contains a locked file, at any depth
-- List the objects directly in a directory, without the "." and ".." entries
-- Return errors for invalid operations
-- Return `etl::nullopt` on success
+Create, delete and rename return `etl::nullopt` on success. Reject a rename if the directory contains a
+locked file at any depth.
+
+`reportDirectorySummary()` returns the immediate children of a directory. Exclude `.` and `..`.
+Set `isTruncated` if another entry exists when the vector is full. Return `etl::unexpected(error)` on failure.
 
 ### File Attributes and Status
 
@@ -125,7 +128,7 @@ This function should:
 
 ## Example Implementation
 
-For a reference implementation, see the x86 platform implementation in 
+For a reference implementation, see the x86 platform implementation in
 `src/Platform/x86/Filesystem.cpp`.
 
 ## Error Handling
