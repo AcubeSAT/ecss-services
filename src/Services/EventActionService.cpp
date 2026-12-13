@@ -19,8 +19,7 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 	while (numberOfEventActionDefinitions-- != 0) {
 		const ApplicationProcessId applicationID = message.read<ApplicationProcessId>();
 		EventDefinitionId eventDefinitionID = message.read<EventDefinitionId>();
-		const uint8_t* const RequestData = message.data.data() + message.readPosition;
-		const etl::span<const uint8_t> Request(RequestData, MessageParser::readPacketSize(RequestData));
+		const auto Request = MessageParser::packetAt(message, message.readPosition);
 		message.skipBytes(Request.size());
 
 		const auto existingDefinition = eventActionDefinitionMap.find(eventDefinitionID);
@@ -47,10 +46,11 @@ bool EventActionService::canReadInstructions(const Message& message, uint32_t nu
 	uint32_t instructionPosition = message.readPosition;
 	for (uint32_t instruction = 0; instruction < numberOfInstructions; instruction++) {
 		const uint32_t RequestPosition = instructionPosition + sizeof(ApplicationProcessId) + sizeof(EventDefinitionId);
-		if ((RequestPosition + CCSDSPrimaryHeaderSize) > message.dataSize) {
+		const auto Request = MessageParser::packetAt(message, RequestPosition);
+		if (Request.empty()) {
 			return false;
 		}
-		instructionPosition = RequestPosition + MessageParser::readPacketSize(message.data.data() + RequestPosition);
+		instructionPosition = RequestPosition + Request.size();
 	}
 	return instructionPosition <= message.dataSize;
 }
@@ -168,8 +168,12 @@ void EventActionService::executeAction(EventDefinitionId eventDefinitionID) { //
 		const auto definition = eventActionDefinitionMap.find(eventDefinitionID);
 		if (definition != eventActionDefinitionMap.end() && definition->second.enabled) {
 			const auto& request = definition->second.request;
-			Message message = MessageParser::parse(reinterpret_cast<const uint8_t*>(request.data()), request.size());
-			MessageParser::execute(message);
+			Message message = MessageParser::parse(etl::span<const uint8_t>(reinterpret_cast<const uint8_t*>(request.data()), request.size()));
+			if (message.packetType == Message::TC) {
+				MessageParser::execute(message);
+			} else {
+				ErrorHandler::reportInternalError(ErrorHandler::InvalidStoredEventAction);
+			}
 		}
 	}
 }

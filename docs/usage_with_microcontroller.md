@@ -344,7 +344,7 @@ After making sure that your code compiles, you need to provide a way of feeding 
 be done easily:
 
 ```cpp
-MessageParser::parse(string, size);
+MessageParser::parse(etl::span<const uint8_t>(data, size));
 ```
 
 You can use the rest of the @ref MessageParser functions if you have a more specific use-case.
