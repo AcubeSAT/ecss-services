@@ -6,7 +6,7 @@
 #include "Service.hpp"
 #include "Services/EventReportService.hpp"
 #include "etl/String.hpp"
-#include "etl/multimap.h"
+#include "etl/flat_map.h"
 #include "etl/optional.h"
 #include "etl/span.h"
 
@@ -17,9 +17,7 @@
  *
  * @ingroup Services
  *
- * @note The application ID was decided to be abolished as an identifier of the event-action
- * definition
- * @attention Every event action definition ID should be different, regardless of the application ID
+ * @note Each event ID identifies a single action across application processes.
  */
 class EventActionService : public Service {
 private:
@@ -40,6 +38,11 @@ private:
 	 * Returns the error of the first check that the request of a TC[19,1] instruction fails, if any (ECSS 6.19.8.1d).
 	 */
 	static etl::optional<ErrorHandler::ExecutionStartErrorType> findRequestError(const etl::span<const uint8_t>& request);
+
+	/**
+	 * Enables or disables the listed definitions. A zero count selects all definitions.
+	 */
+	void setEventActionDefinitionsEnabled(Message& message, bool enabled);
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 19;
@@ -70,8 +73,7 @@ public:
 
 	friend EventReportService;
 
-	etl::multimap<uint16_t, EventActionDefinition, ECSSEventActionStructMapSize>
-	    eventActionDefinitionMap;
+	etl::flat_map<EventDefinitionId, EventActionDefinition, ECSSEventActionStructMapSize> eventActionDefinitionMap;
 
 	EventActionService() : eventActionFunctionStatus(true) {
 		serviceType = ServiceType;
