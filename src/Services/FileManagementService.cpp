@@ -227,7 +227,7 @@ void FileManagementService::findFiles(Message& message) {
 	ObjectPath repositoryPath("");
 	ObjectPath searchPattern("");
 
-	// A slash is invalid even at the start or end of the search pattern.
+	// Normalizing the search pattern would hide a leading or trailing slash from validateSearchPattern().
 	if (not message.assertTC(ServiceType, FindFiles) || not readAndNormalizePath(message, repositoryPath) ||
 	    not message.readOctetString(searchPattern)) {
 		return;
@@ -661,7 +661,7 @@ void FileManagementService::collapseRepeatedSlashes(etl::istring& path) {
 }
 
 bool FileManagementService::readAndNormalizePath(Message& message, ObjectPath& path) {
-	// TC[23,19-21] use an empty repository path to select all active file copies.
+	// Treating a failed read as an empty path would let a truncated TC[23,21] abort every active copy.
 	if (not message.readOctetString(path)) {
 		return false;
 	}
@@ -685,7 +685,7 @@ void FileManagementService::startFileCopy(Message& message, const FileCopyOperat
 	}
 	const auto sourceFullPath = getFullPath(repositoryPath, fileName);
 
-	// Reuse the field buffers for the target to limit stack use.
+	// Reuse the buffers for the target to avoid keeping four path fields on the stack.
 	if (not readObjectPath(message, repositoryPath, fileName)) {
 		return;
 	}

@@ -8,8 +8,12 @@
 /**
  * Implementation of the ST[23] file management service (ECSS 6.23 and 8.23).
  *
- * The service reads paths as length-prefixed octet strings. A zero-length repository path selects the root.
- * Reports use normalized path fields. The filesystem receives absolute paths.
+ * Each path in a request is a length-prefixed octet string. A repository path of length zero selects the
+ * root directory. In TC[23,19-21], the root matches every active file copy.
+ *
+ * Even a request for the root must include the length field. If the service cannot read the length or
+ * the full path, it rejects the request before performing any operation (6.1.4.3f). With request
+ * verification enabled, ST[01] reports this failure in TM[1,2].
  *
  * @ingroup Services
  */
@@ -18,7 +22,7 @@ public:
 	inline static constexpr uint8_t ServiceType = 23;
 
 	/**
-	 * The wildcard character accepted by the service
+	 * TC[23,1-15] allow this wildcard only in the search pattern of TC[23,7].
 	 */
 	inline static constexpr char Wildcard = '*';
 
@@ -134,7 +138,8 @@ public:
 		FileCopyOperation() : sourcePath(""), targetPath("") {}
 
 		/**
-		 * Initializes a pending file copy operation. Direct registrations use the same path separators as TC[23,14-15].
+		 * Initializes a pending copy or move. Collapsing repeated slashes in both paths lets TC[23,19-21]
+		 * match the operation by repository even when the caller registered it directly.
 		 */
 		void initialize(const FileCopyOperationId id, const Filesystem::Path& srcPath,
 			const Filesystem::Path& dstPath, const Type opType, const Message& message) {
@@ -310,142 +315,104 @@ public:
 	void notifyOperationFailure(FileCopyOperationId operationId, Filesystem::Error errorType);
 
 	/**
-	 * TC[23,1] Create an empty file in an existing repository.
-	 * The repository path must name a directory. Neither path may contain a wildcard.
-	 * The file must not exist.
+	 * TC[23,1] Create an empty file in an existing directory. The file name must be unused in that directory.
 	 *
-	 * @note This file system supports unbounded files. The maximum size field must be zero (8.23.2.1c).
+	 * @note The maximum size field must be zero because this filesystem supports only unbounded files (8.23.2.1c).
 	 */
 	void createFile(Message& message);
 
 	/**
-	 * TC[23,2] Delete an unlocked file in an existing repository.
-	 * The repository path must name a directory. Neither path may contain a wildcard.
+	 * TC[23,2] Delete an unlocked file from the specified directory.
 	 */
 	void deleteFile(Message& message);
 
 	/**
-	 * TC[23,3] Request the attributes of an existing file.
-	 * Neither the repository path nor the file name may contain a wildcard.
+	 * TC[23,3] Request the size and lock status of an existing file in a TM[23,4] report.
 	 */
 	void reportAttributes(Message& message);
 
 	/**
-	 * TM[23,4] Report the size and lock status of a file.
-	 * @param repositoryPath The normalized repository path of the TC[23,3] request.
-	 * @param fileName The normalized file name of the TC[23,3] request.
+	 * TM[23,4] Report the size and lock status of the file specified in TC[23,3].
+	 * @param repositoryPath The normalized path of the repository containing the file.
+	 * @param fileName The normalized name of the file within that repository.
 	 * @param attributes The file attributes returned by the filesystem.
 	 */
 	void fileAttributeReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& fileName,
 	                         const Filesystem::Attributes& attributes);
 
 	/**
-	 * TC[23,5] Lock a file at the provided repository path and file name.
-	 * Checks done prior to locking a file:
-	 * - The path is valid, meaning it leads to an existing file
-	 * - The repository's path and file's name do not contain a wildcard
+	 * TC[23,5] Lock an existing file to prevent changes to its contents.
 	 */
 	void lockFile(Message& message);
 
 	/**
-	 * TC[23,6] Unlock a file at the provided repository path and file name.
-	 * Checks done prior to unlocking a file:
-	 * - The path is valid, meaning it leads to an existing file
-	 * - The repository's path and file's name do not contain a wildcard
+	 * TC[23,6] Unlock a file to allow changes to its contents.
 	 */
 	void unlockFile(Message& message);
 
 	/**
-	 * TC[23,7] Find a file at the provided repository and directory path,
-	 * that matches the provided search pattern.
-	 * Checks done prior to finding a file:
-	 * - The repository's path does not contain a wildcard
-	 * - The repository's path leads to a directory
-	 * - The search pattern is valid
-	 * The search covers the files directly in the repository, as Filesystem::findFiles() declares.
-	 * A search that finds more files than Filesystem::MaxFoundFiles, or more than one TM[23,8] of ECSSMaxMessageSize
-	 * holds, is rejected. ECSS 5.4.11.3.2b rejects only responses longer than the largest CCSDS packet.
-	 * @param message A TC[23,7] message containing the repository path and the search pattern
+	 * TC[23,7] Find matching files directly inside the specified directory.
+	 * The pattern applies only to file names. It must contain at least one character and no slashes.
+	 *
+	 * All matches must fit in one TM[23,8] report. The service rejects the request if it finds more than
+	 * Filesystem::MaxFoundFiles matches or if the report size reaches ECSSMaxMessageSize.
+	 * This size limit is stricter than the CCSDS packet size limit in ECSS 5.4.11.3.2b.
+	 * @param message The request containing the repository path and the search pattern.
 	 */
 	void findFiles(Message& message);
 
 	/**
-	 * TM[23,8] Create a report containing the full paths of all files found by TC[23,7] find a file.
-	 * @param repositoryPath The normalized repository path of the TC[23,7] request.
-	 * @param searchPattern The search pattern of the TC[23,7] request.
-	 * @param foundFiles Collection of absolute paths for every file that matched the search pattern.
+	 * TM[23,8] Report the absolute paths of the files found by TC[23,7].
+	 * @param repositoryPath The normalized path of the repository searched.
+	 * @param searchPattern The original search pattern from the request.
+	 * @param foundFiles The matching files returned by Filesystem::findFiles().
 	 */
 	void foundFilesReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& searchPattern,
 	                      const Filesystem::FoundFiles& foundFiles);
 
 	/**
-	 * TC[23,9] Create a directory on the filesystem.
-	 *
-	 * Reads the repository path and directory path from the telecommand, concatenates them into a full directory path,
-	 * and validates that:
-	 * - No wildcard characters are present in the resulting object path.
-	 * - The repository path exists and refers to a directory.
-	 * If the checks pass, attempts to create the directory; if a directory with the same path already exists or another
-	 * error occurs, an appropriate execution-completion error is reported.
+	 * TC[23,9] Create a subdirectory in an existing directory. The new name must be unused in that directory.
 	 */
 	void createDirectory(Message& message);
 
 	/**
-	 * TC[23,10] Delete a directory from the filesystem.
-	 *
-	 * Reads the repository path and directory path from the telecommand, concatenates them into a full directory path,
-	 * and validates that:
-	 * - No wildcard characters are present in the resulting object path.
-	 * - The repository path exists and refers to a directory.
-	 * If the directory deletion fails because the directory does not exist, is not empty, or for another reason,
-	 * an appropriate execution-completion error is reported.
+	 * TC[23,10] Delete an empty directory from the specified repository.
 	 */
 	void deleteDirectory(Message& message);
 
 	/**
-	 * TC[23,11] Rename a directory
-	 * Checks done prior to renaming a directory:
-	 * - The repository's path and the directory names do not contain a wildcard
-	 * - The repository's path leads to a directory
-	 * - The old directory name is a valid object name that leads to a directory in the repository
-	 * - The new directory name is a valid object name that no object in the repository has
+	 * TC[23,11] Rename a directory within the same repository. Both names must be valid object names.
+	 * The new name must be unused in that repository.
+	 *
+	 * The service rejects the rename if the directory or any of its subdirectories contains a locked file.
 	 */
 	void renameDirectory(Message& message);
 
 	/**
-	 * TC[23,12] Summary-report the content of a repository/directory.
-	 * Only reports direct children.
-	 * A repository with more objects than Filesystem::MaxDirectoryNotifications, or more than one TM[23,13] of
-	 * ECSSMaxMessageSize holds, is rejected. ECSS 5.4.11.3.2b rejects only responses longer than the largest CCSDS
-	 * packet.
+	 * TC[23,12] Request a summary of the files and directories directly inside a repository.
+	 * The entire summary must fit in one TM[23,13] report. The service rejects the request if the summary
+	 * exceeds Filesystem::MaxDirectoryNotifications entries or if the report size reaches ECSSMaxMessageSize.
+	 * As in TC[23,7], this size limit is stricter than the one in ECSS 5.4.11.3.2b.
 	 */
 	void reportSummaryDirectory(Message& message);
 
 	/**
-	 * TM[23,13] Create a report with the content of a repository/directory.
-	 * @param repositoryPath The normalized repository path of the TC[23,12] request.
-	 * @param summary The objects that the filesystem found in the repository.
+	 * TM[23,13] List the files and directories directly inside the repository specified in TC[23,12].
+	 * @param repositoryPath The normalized path of the repository.
+	 * @param summary The name and type of each object in that repository.
 	 */
 	void summaryDirectoryReport(const Filesystem::ObjectPath& repositoryPath,
 	                            const Filesystem::DirectoryContentSummary& summary);
 
 	/**
-	 * TC[23,14] Copy a file in the requested path.
-	 *
-	 * Parses a file-copy request from the telecommand, including operation identifier, source path and target path,
-	 * and validates that the copy operation can be registered and started.
-	 * If validation succeeds, registers the file copy operation and instructs the filesystem to start copying the file
-	 * associated with the given operation ID; on validation failure, a suitable error is reported.
+	 * TC[23,14] Copy a file to the target path. The filesystem starts the copy only if the service
+	 * registers the operation under the requested identifier.
 	 */
 	void copyFile(Message& message);
 
 	/**
-	 * TC[23,15] Move a file to the requested path.
-	 *
-	 * Parses a file-move request from the telecommand, including operation identifier, source path and target path,
-	 * and validates that the move operation can be registered and started.
-	 * If validation succeeds, registers the file move operation and instructs the filesystem to start moving the file
-	 * associated with the given operation ID; on validation failure, a suitable error is reported.
+	 * TC[23,15] Move an unlocked file to the target path. The service registers the move in the same
+	 * way as a copy (TC[23,14]).
 	 */
 	void moveFile(Message& message);
 
@@ -481,30 +448,31 @@ public:
 	void abortFileCopyOperations(Message& message);
 
 	/**
-	 * TC[23,19] Suspend all file copy operations involving a repository path.
-	 *
-	 * Reads a repository path from the telecommand and scans all registered file copy operations, transitioning any
-	 * operation that is PENDING or IN_PROGRESS and involves this repository path into the ON_HOLD state.
+	 * TC[23,19] Suspend copies whose source or target lies in the specified repository.
+	 * Each matching operation in PENDING or IN_PROGRESS moves to ON_HOLD.
 	 */
 	void suspendFileCopyOperationsInPath(Message& message);
 
 	/**
-	 * TC[23,20] Resume all file copy operations involving a repository path.
+	 * TC[23,20] Resume suspended copies whose source or target lies in the specified repository.
+	 * Each matching operation moves from ON_HOLD to PENDING.
 	 *
-	 * Reads a repository path from the telecommand and scans all registered file copy operations, transitioning any
-	 * operation that is ON_HOLD and involves this repository path back into the PENDING state.
-	 * ECSS 6.23.5.3.4d leaves out the repository path condition, which the request's title and 6.23.5.3.4c imply.
+	 * @note The repository condition follows the request title and ECSS 6.23.5.3.4c.
+	 * ECSS 6.23.5.3.4d omits this condition.
 	 */
 	void resumeFileCopyOperationsInPath(Message& message);
 
 	/**
-	 * TC[23,21] Abort all file copy operations involving a repository path.
+	 * TC[23,21] Abort active copies whose source or target lies in the specified repository.
+	 * For each match, the service reports a failed completion of the original copy or move request
+	 * before removing the operation from the registry.
 	 *
-	 * Reads a repository path from the telecommand and, for each on-going operation involving the repository path,
-	 * reports a failed completion of execution for its copy or move request and removes the operation from the
-	 * internal registry.
-	 * If no file copy operations are on-going, an execution-start error is reported, as ECSS 6.23.5.4.2d requires.
-	 * ECSS 6.23.5.4.2f leaves out the repository path condition, which the request's title and 6.23.5.4.2c imply.
+	 * The service reports a failed start of execution only if there are no active copies in any
+	 * repository (ECSS 6.23.5.4.2d). If copies are active only in other repositories, the request succeeds
+	 * without aborting any of them.
+	 *
+	 * @note The repository condition follows the request title and ECSS 6.23.5.4.2c.
+	 * ECSS 6.23.5.4.2f omits this condition.
 	 */
 	void abortFileCopyOperationsInPath(Message& message);
 
@@ -587,22 +555,23 @@ private:
 	using Path = Filesystem::Path;
 
 	/**
-	 * Replaces repeated slashes in @p path with a single slash. Preserves the leading slash of a filesystem path.
+	 * Collapses consecutive slashes in @p path without removing the leading slash of an absolute path.
 	 */
 	static void collapseRepeatedSlashes(etl::istring& path);
 
 	/**
-	 * Reads a path field without its leading and trailing slashes. Repeated slashes become a single slash.
-	 * @param message The request at the start of the path field.
-	 * @param path The normalized path used in reports.
-	 * @return true if the field was read, including a zero-length field.
-	 * @return false if the field failed acceptance. The service must stop processing the request (6.1.4.3f).
+	 * Converts the next path field in @p message to the form used in reports.
+	 * For example, "/logs//today/" becomes "logs/today".
+	 * @param message The request positioned at the length of the path field.
+	 * @param path The path without leading or trailing slashes and with one slash between components.
+	 * @return true if the entire field was read, even if its length was zero.
+	 * @return false if the field is incomplete or too long for @p path.
 	 */
 	[[nodiscard]] static bool readAndNormalizePath(Message& message, ObjectPath& path);
 
 	/**
-	 * Reads the two path fields of a file or directory.
-	 * @param message The request at the start of the repository path.
+	 * Reads the repository path followed by the name of the file or directory within it.
+	 * @param message The request positioned at the repository path field.
 	 * @param repositoryPath The normalized repository path.
 	 * @param objectName The normalized file or directory name.
 	 * @return true if both fields were read, false otherwise.
@@ -612,9 +581,9 @@ private:
 	}
 
 	/**
-	 * Returns the filesystem path of a repository.
+	 * Converts a repository path from a request to an absolute filesystem path.
 	 * @param repositoryPath The normalized repository path.
-	 * @return The repository path with a leading slash, or "/" for the root repository.
+	 * @return The path prefixed with a slash, or "/" if @p repositoryPath is empty.
 	 */
 	static Path getRepositoryPath(const ObjectPath& repositoryPath) {
 		Path path("/");
@@ -623,10 +592,10 @@ private:
 	}
 
 	/**
-	 * Returns the filesystem path of a file or directory.
+	 * Combines the two path fields of a request into an absolute filesystem path.
 	 * @param repositoryPath The normalized repository path.
 	 * @param objectName The normalized file or directory name.
-	 * @return The absolute path with a single slash between the repository path and the object name.
+	 * @return The path to @p objectName within @p repositoryPath, with a single slash between components.
 	 */
 	static Path getFullPath(const ObjectPath& repositoryPath, const ObjectPath& objectName) {
 		Path path = getRepositoryPath(repositoryPath);
@@ -638,8 +607,8 @@ private:
 	}
 
 	/**
-	 * Reads a TC[23,14] or TC[23,15] request. Starts the transfer only if registration succeeds.
-	 * @param message The request with its read position at the operation identifier.
+	 * Starts the transfer requested by TC[23,14] or TC[23,15] only if registration succeeds.
+	 * @param message The request positioned at the operation identifier.
 	 * @param operationType Whether to copy or move the file.
 	 */
 	void startFileCopy(Message& message, FileCopyOperation::Type operationType);
