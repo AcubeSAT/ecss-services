@@ -2,11 +2,14 @@
 #define ECSS_SERVICES_TESTS_SERVICES_SERVICETESTS_HPP
 
 #include <vector>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
+#include <Helpers/CRCHelper.hpp>
 #include <Message.hpp>
 #include <ServicePool.hpp>
+#include <Services/RequestVerificationService.hpp>
 #include <Time/UTCTimestamp.hpp>
 
 /**
@@ -231,6 +234,32 @@ public:
 		}
 
 		return errors;
+	}
+
+	/**
+	 * Checks that the request ID of the TM[1,x] verification report @p report identifies @p request
+	 */
+	static bool isVerificationReportOf(Message report, const Message& request) {
+		return (report.serviceType == RequestVerificationService::ServiceType) and
+		       (report.readEnumerated(RequestVerificationService::CCSDSPacketVersionBits) == CCSDSPacketVersion) and
+		       (report.readEnumerated(RequestVerificationService::PacketTypeBits) == request.packetType) and
+		       (report.readBits(RequestVerificationService::SecondaryHeaderFlagBits) == RequestVerificationService::SecondaryHeaderFlag) and
+		       (report.readEnumerated(RequestVerificationService::ApplicationIdBits) == request.applicationId) and
+		       (report.readEnumerated(RequestVerificationService::ECSSSequenceFlagsBits) == ECSSSequenceFlags) and
+		       (report.readBits(RequestVerificationService::PacketSequenceCountBits) == request.packetSequenceCount);
+	}
+
+	/**
+	 * Recalculates the CRC at the end of @p packet, for a test that changed a byte of the packet. It does nothing if
+	 * packets have no CRC (@ref ECSSCRCIncluded).
+	 */
+	static void updateCRC(String<CCSDSMaxMessageSize>& packet) {
+		if constexpr (ECSSCRCIncluded) {
+			packet.resize(packet.size() - CRCHelper::CRCField);
+			const uint16_t CRC = CRCHelper::calculateCRC(reinterpret_cast<const uint8_t*>(packet.data()), packet.size());
+			packet.push_back(static_cast<char>(CRC >> std::numeric_limits<uint8_t>::digits));
+			packet.push_back(static_cast<char>(CRC));
+		}
 	}
 };
 

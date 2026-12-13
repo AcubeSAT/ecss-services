@@ -210,7 +210,7 @@ public:
 	 * identified by the source ID, application process ID and sequence count of its request (ECSS 6.11.4.2b).
 	 *
 	 * The checks performed on the request of each instruction (ECSS 6.11.4.5f) are:
-	 * - the request is a TC packet that @ref MessageParser::parse accepts,
+	 * - the request is a TC packet that @ref MessageParser::parseNested accepts,
 	 * - the request is addressed to @ref ApplicationId,
 	 * - the request is at most @ref MaxRequestSize bytes long.
 	 * @param request Provide the received message as a parameter
