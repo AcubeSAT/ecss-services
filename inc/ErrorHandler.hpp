@@ -10,7 +10,7 @@ class Message;
 
 namespace Filesystem {
 	enum class Error : uint8_t;
-}
+} // namespace Filesystem
 
 /**
  * A class that handles unexpected software errors, including internal errors or errors due to

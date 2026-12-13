@@ -288,7 +288,7 @@ etl::optional<etl::span<const uint8_t>> Message::readOctetStringView(size_t maxi
 		return etl::nullopt;
 	}
 
-	const etl::span<const uint8_t> bytes(data.data() + readPosition, length);
+	etl::span<const uint8_t> bytes(data.data() + readPosition, length);
 	readPosition += length;
 	return bytes;
 }
