@@ -808,24 +808,43 @@ TEST_CASE("Execute a TC[8,1] action", "[service][st19]") {
 	CHECK(actionFunctionArgument == Argument);
 }
 
-TEST_CASE("A stored action with a damaged CRC is not dispatched", "[service][st19]") {
-	if constexpr (ECSSCRCIncluded) {
-		constexpr EventDefinitionId DefinitionID = 1;
-		constexpr char FlippedBit = 1;
-		const Message Action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-		addEventAction(DefinitionID, Action);
-		enableEventAction(DefinitionID);
+TEST_CASE("An invalid stored action is reported without dispatch", "[service][st19]") {
+	Services.reset();
+	constexpr EventDefinitionId DefinitionID = 1;
+	const Message Action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	addEventAction(DefinitionID, Action);
+	enableEventAction(DefinitionID);
 
-		auto& definitions = Services.eventAction.eventActionDefinitionMap;
-		const auto definition = definitions.find(DefinitionID);
-		REQUIRE(definition != definitions.end());
-		REQUIRE(definition->second.enabled);
-		REQUIRE(not definition->second.request.empty());
-		definition->second.request.back() ^= FlippedBit;
+	auto& definitions = Services.eventAction.eventActionDefinitionMap;
+	const auto definition = definitions.find(DefinitionID);
+	REQUIRE(definition != definitions.end());
+	REQUIRE(definition->second.enabled);
+	auto& request = definition->second.request;
+
+	SECTION("The stored request is a telemetry packet") {
+		const Message Telemetry(TestService::ServiceType, TestService::MessageType::AreYouAliveTestReport, Message::TM, ApplicationId);
+		const auto Packet = MessageParser::compose(Telemetry);
+		REQUIRE(Packet.size() <= request.capacity());
+		request.assign(Packet.begin(), Packet.end());
 		Services.eventAction.executeAction(DefinitionID);
 
-		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidCRC));
+		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidStoredEventAction));
 		CHECK(ServiceTests::countErrors() == SingleError);
 		CHECK(ServiceTests::count() == 0);
+	}
+
+	if constexpr (ECSSCRCIncluded) {
+		SECTION("The stored request has a damaged CRC") {
+			constexpr char FlippedBit = 1;
+			constexpr uint64_t ErrorCount = 2;
+			REQUIRE(not request.empty());
+			request.back() ^= FlippedBit;
+			Services.eventAction.executeAction(DefinitionID);
+
+			CHECK(ServiceTests::thrownError(ErrorHandler::InvalidCRC));
+			CHECK(ServiceTests::thrownError(ErrorHandler::InvalidStoredEventAction));
+			CHECK(ServiceTests::countErrors() == ErrorCount);
+			CHECK(ServiceTests::count() == 0);
+		}
 	}
 }

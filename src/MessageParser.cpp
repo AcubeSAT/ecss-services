@@ -96,6 +96,7 @@ void MessageParser::execute(Message& message) { //cppcheck-suppress[constParamet
 }
 
 etl::optional<uint32_t> MessageParser::readPacketSize(const etl::span<const uint8_t>& packet) {
+	static_assert(CCSDSPrimaryHeaderSize >= 6U, "The CCSDS primary header must include the packet data length field");
 	if (packet.size() < CCSDSPrimaryHeaderSize) {
 		return etl::nullopt;
 	}

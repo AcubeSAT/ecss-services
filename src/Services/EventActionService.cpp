@@ -171,6 +171,8 @@ void EventActionService::executeAction(EventDefinitionId eventDefinitionID) { //
 			Message message = MessageParser::parse(etl::span<const uint8_t>(reinterpret_cast<const uint8_t*>(request.data()), request.size()));
 			if (message.packetType == Message::TC) {
 				MessageParser::execute(message);
+			} else {
+				ErrorHandler::reportInternalError(ErrorHandler::InvalidStoredEventAction);
 			}
 		}
 	}
