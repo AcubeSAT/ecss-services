@@ -8,6 +8,13 @@
 #include "MessageParser.hpp"
 #include "Services/ServiceTests.hpp"
 
+/**
+ * Returns the bytes of @p string as a span
+ */
+static etl::span<const uint8_t> viewBytes(const etl::istring& string) {
+	return {reinterpret_cast<const uint8_t*>(string.data()), string.size()};
+}
+
 TEST_CASE("TC message parsing", "[MessageParser]") {
 	const char expectedData[] = "hello";
 
@@ -64,6 +71,26 @@ TEST_CASE("TC Message parsing into a string", "[MessageParser]") {
 		CHECK(createdPacket.size() == sizeof(wantedPacket));
 		CHECK(memcmp(createdPacket.data(), wantedPacket, sizeof(wantedPacket)) == 0);
 	}
+}
+
+TEST_CASE("TC parsing from its secondary header and data", "[MessageParser]") {
+	constexpr ApplicationProcessUserId SourceId = 7;
+	const String<ECSSTCRequestStringSize> RequestData("hello");
+	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, SourceId);
+	request.appendString(RequestData);
+	const String<CCSDSMaxMessageSize> ECSSRequest = MessageParser::composeECSS(request, ECSSTCRequestStringSize);
+
+	const Message ParsedRequest = MessageParser::parseECSSTC(viewBytes(ECSSRequest));
+
+	CHECK(ParsedRequest.packetType == Message::TC);
+	CHECK(ParsedRequest.serviceType == TestService::ServiceType);
+	CHECK(ParsedRequest.messageType == TestService::MessageType::AreYouAliveTest);
+	CHECK(ParsedRequest.sourceId == SourceId);
+	CHECK(ParsedRequest.dataSize == ECSSTCRequestStringSize - ECSSSecondaryTCHeaderSize);
+	CHECK(memcmp(ParsedRequest.data.begin(), RequestData.data(), RequestData.size()) == 0);
+
+	const String<CCSDSMaxMessageSize> UnpaddedRequest = MessageParser::composeECSS(request);
+	CHECK(MessageParser::parseECSSTC(viewBytes(UnpaddedRequest)).dataSize == RequestData.size());
 }
 
 TEST_CASE("TM message parsing", "[MessageParser]") {
@@ -341,6 +368,65 @@ TEST_CASE("Packet whose data does not fit in a message returns empty message", "
 			CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
 			ServiceTests::resetErrors();
 		}
+	}
+}
+
+TEST_CASE("Nested packet parsing reports no failed acceptance", "[MessageParser]") {
+	constexpr uint32_t MissingBytes = 1;
+	for (auto packetType: {Message::TC, Message::TM}) {
+		uint32_t otherFields = (packetType == Message::TC) ? ECSSSecondaryTCHeaderSize : ECSSSecondaryTMHeaderSize;
+		if constexpr (ECSSCRCIncluded) {
+			otherFields += CRCHelper::CRCField;
+		}
+
+		const std::vector<uint8_t> Packet = createPacket(packetType, otherFields);
+		CHECK(MessageParser::parseNested(Packet) == MessageParser::parse(Packet.data(), Packet.size()));
+		CHECK(ServiceTests::hasNoErrors());
+
+		const std::vector<uint8_t> ShortPacket = createPacket(packetType, otherFields - MissingBytes);
+		CHECK(MessageParser::parseNested(ShortPacket) == Message());
+		CHECK(ServiceTests::hasNoErrors());
+	}
+}
+
+TEST_CASE("TC secondary header that fails its checks is reported as a failed acceptance", "[MessageParser]") {
+	constexpr char UnsupportedPUSVersion = 0;
+	constexpr uint64_t SingleError = 1;
+
+	SECTION("In a TC packet") {
+		constexpr ApplicationProcessId RequestApplicationId = ApplicationId + 1;
+		constexpr SequenceCount RequestSequenceCount = 42;
+		Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, RequestApplicationId);
+		request.packetSequenceCount = RequestSequenceCount;
+		String<CCSDSMaxMessageSize> packet = MessageParser::compose(request);
+		packet[CCSDSPrimaryHeaderSize] = UnsupportedPUSVersion;
+		ServiceTests::updateCRC(packet);
+
+		CHECK(MessageParser::parse(reinterpret_cast<const uint8_t*>(packet.data()), packet.size()) == Message());
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(0), request));
+	}
+
+	SECTION("Without a primary header") {
+		const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		String<CCSDSMaxMessageSize> ecssRequest = MessageParser::composeECSS(Request, ECSSTCRequestStringSize);
+		ecssRequest.front() = UnsupportedPUSVersion;
+
+		CHECK(MessageParser::parseECSSTC(viewBytes(ecssRequest)) == Message());
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
+	}
+
+	SECTION("Shorter than a secondary header") {
+		constexpr size_t MissingBytes = 1;
+		const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		const String<CCSDSMaxMessageSize> ECSSRequest = MessageParser::composeECSS(Request);
+
+		CHECK(MessageParser::parseECSSTC(viewBytes(ECSSRequest).first(ECSSSecondaryTCHeaderSize - MissingBytes)) == Message());
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
 	}
 }
 

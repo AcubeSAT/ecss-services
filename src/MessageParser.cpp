@@ -100,6 +100,14 @@ uint32_t MessageParser::readPacketSize(const uint8_t* data) {
 }
 
 Message MessageParser::parse(const uint8_t* data, uint32_t length) {
+	return parsePacket(data, length, true);
+}
+
+Message MessageParser::parseNested(const etl::span<const uint8_t>& packet) {
+	return parsePacket(packet.data(), packet.size(), false);
+}
+
+Message MessageParser::parsePacket(const uint8_t* data, uint32_t length, bool reportFailedAcceptance) {
 	// TODO(#59): Proper error handling if assert fails
 	if (not ASSERT_INTERNAL(length >= CCSDSPrimaryHeaderSize, ErrorHandler::UnacceptablePacket)) {
 		return {};
@@ -148,21 +156,21 @@ Message MessageParser::parse(const uint8_t* data, uint32_t length) {
 		payloadLength -= CRCHelper::CRCField;
 	}
 
-	if (packetType == Message::TC) {
-		if (not parseECSSTCHeader(data + CCSDSPrimaryHeaderSize, payloadLength, message).has_value()) {
-			return {};
+	const etl::span<const uint8_t> SecondaryHeaderAndData(data + CCSDSPrimaryHeaderSize, payloadLength);
+	const auto SecondaryHeader = (packetType == Message::TC) ? parseECSSTCHeader(SecondaryHeaderAndData, message)
+	                                                         : parseECSSTMHeader(SecondaryHeaderAndData, message);
+	if (not SecondaryHeader.has_value()) {
+		if (reportFailedAcceptance) {
+			ErrorHandler::reportError(message, SecondaryHeader.error());
 		}
-	} else {
-		if (not parseECSSTMHeader(data + CCSDSPrimaryHeaderSize, payloadLength, message).has_value()) {
-			return {};
-		}
+		return {};
 	}
 
 	return message;
 }
 
-etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSSTCHeader(const uint8_t* data, uint16_t length, Message& message) {
-	if (not ErrorHandler::assertRequest((length >= ECSSSecondaryTCHeaderSize) and (length <= ECSSSecondaryTCHeaderSize + ECSSMaxMessageSize), message, ErrorHandler::UnacceptableMessage)) {
+etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSSTCHeader(const etl::span<const uint8_t>& data, Message& message) {
+	if ((data.size() < ECSSSecondaryTCHeaderSize) or (data.size() > (ECSSSecondaryTCHeaderSize + ECSSMaxMessageSize))) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
 
@@ -173,38 +181,27 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	MessageTypeNum const messageType = data[2];
 	ApplicationProcessUserId const sourceId = (data[3] << 8) + data[4];
 
-	if (not ErrorHandler::assertRequest(pusVersion == 2U, message, ErrorHandler::UnacceptableMessage)) {
+	if (pusVersion != ECSSPUSVersion) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
-
-	// Remove the length of the header
-	length -= ECSSSecondaryTCHeaderSize;
 
 	// Copy the data to the message
 	message.serviceType = serviceType;
 	message.messageType = messageType;
 	message.sourceId = sourceId;
 	message.acknowledgementFlags = AcknowledgementFlags;
-	std::copy(data + ECSSSecondaryTCHeaderSize, data + ECSSSecondaryTCHeaderSize + length, message.data.begin());
-	message.dataSize = length;
+	etl::copy(data.begin() + ECSSSecondaryTCHeaderSize, data.end(), message.data.begin());
+	message.dataSize = data.size() - ECSSSecondaryTCHeaderSize;
 
 	return {};
 }
 
-Message MessageParser::parseECSSTC(String<ECSSTCRequestStringSize> data) {
-	Message message;
-	const auto* dataInt = reinterpret_cast<uint8_t*>(data.data());
-	message.packetType = Message::TC;
-	if (not parseECSSTCHeader(dataInt, ECSSTCRequestStringSize, message).has_value()) {
-		return {};
-	}
-	return message;
-}
-
-Message MessageParser::parseECSSTC(const uint8_t* data) {
+Message MessageParser::parseECSSTC(const etl::span<const uint8_t>& data) {
 	Message message;
 	message.packetType = Message::TC;
-	if (not parseECSSTCHeader(data, ECSSTCRequestStringSize, message).has_value()) {
+	const auto SecondaryHeader = parseECSSTCHeader(data, message);
+	if (not SecondaryHeader.has_value()) {
+		ErrorHandler::reportError(message, SecondaryHeader.error());
 		return {};
 	}
 	return message;
@@ -215,14 +212,14 @@ String<CCSDSMaxMessageSize> MessageParser::composeECSS(const Message& message, u
 	etl::array<uint8_t, ECSSSecondaryTMHeaderSize> header = {};
 
 	if (message.packetType == Message::TC) {
-		header[0] = ECSSPUSVersion << 4U; // Assign the pusVersion = 2
+		header[0] = ECSSPUSVersion << 4U;
 		header[0] |= (message.acknowledgementFlags & 0x0FU);
 		header[1] = message.serviceType;
 		header[2] = message.messageType;
 		header[3] = message.sourceId >> 8U;
 		header[4] = message.sourceId;
 	} else {
-		header[0] = ECSSPUSVersion << 4U; // Assign the pusVersion = 2
+		header[0] = ECSSPUSVersion << 4U;
 		header[0] |= (message.timeReferenceStatus & 0x0FU); // Spacecraft time reference status
 		header[1] = message.serviceType;
 		header[2] = message.messageType;
@@ -305,8 +302,8 @@ String<CCSDSMaxMessageSize> MessageParser::compose(const Message& message) {
 	return ccsdsMessage;
 }
 
-etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSSTMHeader(const uint8_t* data, uint16_t length, Message& message) {
-	if (not ErrorHandler::assertRequest((length >= ECSSSecondaryTMHeaderSize) and (length <= ECSSSecondaryTMHeaderSize + ECSSMaxMessageSize), message, ErrorHandler::UnacceptableMessage)) {
+etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSSTMHeader(const etl::span<const uint8_t>& data, Message& message) {
+	if ((data.size() < ECSSSecondaryTMHeaderSize) or (data.size() > (ECSSSecondaryTMHeaderSize + ECSSMaxMessageSize))) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
 
@@ -320,12 +317,9 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	uint32_t const timeTagTicks = (static_cast<uint32_t>(data[7]) << 24U) | (static_cast<uint32_t>(data[8]) << 16U) |
 	                              (static_cast<uint32_t>(data[9]) << 8U) | data[10];
 
-	if (not ErrorHandler::assertRequest(pusVersion == 2U, message, ErrorHandler::UnacceptableMessage)) {
+	if (pusVersion != ECSSPUSVersion) {
 		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
 	}
-
-	// Remove the length of the header
-	length -= ECSSSecondaryTMHeaderSize;
 
 	// Copy the data to the message
 	message.serviceType = serviceType;
@@ -334,8 +328,8 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	message.timeReferenceStatus = timeReferenceStatus;
 	message.destinationId = destinationId;
 	message.timeTag = Time::DefaultCUC(std::chrono::duration<uint32_t, Time::DefaultCUC::Ratio>(timeTagTicks));
-	std::copy(data + ECSSSecondaryTMHeaderSize, data + ECSSSecondaryTMHeaderSize + length, message.data.begin());
-	message.dataSize = length;
+	etl::copy(data.begin() + ECSSSecondaryTMHeaderSize, data.end(), message.data.begin());
+	message.dataSize = data.size() - ECSSSecondaryTMHeaderSize;
 
 	return {};
 }

@@ -531,6 +531,18 @@ public:
 		 * (ST[11])
 		 */
 		ActivityForOtherApplicationProcess = 90,
+		/**
+		 * Attempt to add an event-action definition whose request is larger than ECSSTCRequestStringSize (ST[19])
+		 */
+		EventActionRequestTooLarge = 91,
+		/**
+		 * Attempt to add an event-action definition whose request cannot be parsed as a TC packet (ST[19])
+		 */
+		InvalidEventActionRequest = 92,
+		/**
+		 * Attempt to add an event-action definition whose request is addressed to another application process (ST[19])
+		 */
+		EventActionRequestForOtherApplicationProcess = 93,
 	};
 
 	/**
