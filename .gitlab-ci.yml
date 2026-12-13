@@ -226,7 +226,8 @@ ikos:
      - ikos-scan cmake . -DCMAKE_TOOLCHAIN_FILE=conan-build/Debug/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
      # Decline the automatic whole-program run. Analyze each function independently.
      - echo n | ikos-scan make x86_services
-     - ikos --proc=intra -o ikos-report/output.db x86_services.bc
+     # Skip the costly pointer prepass specific to intra mode. Keep all default checkers.
+     - ikos --proc=intra --no-pointer -o ikos-report/output.db x86_services.bc
      - if [ -r /sys/fs/cgroup/memory.peak ]; then grep -H . /sys/fs/cgroup/memory.peak; fi
      - ikos-report -o=ikos-report/ikos-report.txt ikos-report/output.db
    artifacts:
