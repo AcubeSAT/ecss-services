@@ -608,8 +608,9 @@ static Message requestEventActionStatus() {
 }
 
 TEST_CASE("Request event-action definition status TC[19,6]", "[service][st19]") {
+	constexpr uint16_t ExpectedDefinitionCount = 0;
 	Message report = requestEventActionStatus();
-	CHECK(report.readUint16() == 0);
+	CHECK(report.readUint16() == ExpectedDefinitionCount);
 }
 
 TEST_CASE("Event-action status report TM[19,7]", "[service][st19]") {
