@@ -213,8 +213,6 @@ ikos:
    interruptible: true
    image: spacedot/ikos:3.0
    stage: analyze
-   tags:
-     - saas-linux-xlarge-amd64
    before_script:
      - mkdir ikos-report
    script:
@@ -226,16 +224,11 @@ ikos:
      - conan remote login -p $CONAN_PASSWORD conan $CONAN_USER
      - conan install . --output-folder conan-build --build=missing -pr conan-profile
      - ikos-scan cmake . -DCMAKE_TOOLCHAIN_FILE=conan-build/Debug/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
-     # ikos-scan already analyzes the executable in CI.
-     - ikos-scan make x86_services
-     - mv x86_services.db ikos-report/output.db
+     # Decline the automatic whole-program run. Analyze each function independently.
+     - echo n | ikos-scan make x86_services
+     - ikos --proc=intra -o ikos-report/output.db x86_services.bc
+     - if [ -r /sys/fs/cgroup/memory.peak ]; then grep -H . /sys/fs/cgroup/memory.peak; fi
      - ikos-report -o=ikos-report/ikos-report.txt ikos-report/output.db
-   after_script:
-     - grep MemTotal /proc/meminfo
-     - |
-       for metric in /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory/memory.max_usage_in_bytes; do
-         if [ -r "$metric" ]; then grep -H . "$metric"; fi
-       done
    artifacts:
      paths:
        - ./ikos-report
