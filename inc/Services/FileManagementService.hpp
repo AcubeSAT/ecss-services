@@ -6,27 +6,20 @@
 #include "Service.hpp"
 
 /**
- * Implementation of ST[23] file management service
+ * Implementation of the ST[23] file management service (ECSS 6.23 and 8.23).
  *
- * ECSS 6.23 & 8.23
+ * The service reads paths as length-prefixed octet strings. A zero-length repository path selects the root.
+ * Reports use normalized path fields. The filesystem receives absolute paths.
  *
  * @ingroup Services
- *
- * The filesystem of the satellite will be structured, meaning files are stored in within directories. For more info
- * check DDJF_OBSW.
- * @note The wildcard character is set to be '*'.
- * @note The "null terminator" between two variables with dynamic length is '0'
- *
- * @ingroup services
- *
  */
 class FileManagementService : public Service {
 public:
 	inline static constexpr uint8_t ServiceType = 23;
 
 	/**
-     * The wildcard character accepted by the service
-     */
+	 * The wildcard character accepted by the service
+	 */
 	inline static constexpr char Wildcard = '*';
 
 	/**
@@ -141,13 +134,15 @@ public:
 		FileCopyOperation() : sourcePath(""), targetPath("") {}
 
 		/**
-		 * Initializes the FileCopyOperation, so it can be picked up by the file transfer handler layer.
+		 * Initializes a pending file copy operation. Direct registrations use the same path separators as TC[23,14-15].
 		 */
 		void initialize(const FileCopyOperationId id, const Filesystem::Path& srcPath,
 			const Filesystem::Path& dstPath, const Type opType, const Message& message) {
 			operationId = id;
 			sourcePath = srcPath;
 			targetPath = dstPath;
+			collapseRepeatedSlashes(sourcePath);
+			collapseRepeatedSlashes(targetPath);
 			type = opType;
 			state = State::PENDING;
 			bytesTransferred = 0;
@@ -315,42 +310,34 @@ public:
 	void notifyOperationFailure(FileCopyOperationId operationId, Filesystem::Error errorType);
 
 	/**
-     * TC[23,1] Create an empty file in an existing repository.
-     * The repository path must name a directory. Neither path may contain a wildcard.
-     * The file must not exist.
-     *
-     * @note This file system supports unbounded files. The maximum size field must be zero (8.23.2.1c).
-     */
+	 * TC[23,1] Create an empty file in an existing repository.
+	 * The repository path must name a directory. Neither path may contain a wildcard.
+	 * The file must not exist.
+	 *
+	 * @note This file system supports unbounded files. The maximum size field must be zero (8.23.2.1c).
+	 */
 	void createFile(Message& message);
 
 	/**
-     * TC[23,2] Delete the file at the provided repository path, with the provided file name
-     * Checks done prior to deleting a file:
-     * - The path is valid, meaning it leads to an existing file
-     * - The repository's path and file's name do not contain a wildcard
-     * - The object type at the repository path is nothing but a directory (LFS_TYPE_REG)
-     * - The object path size is less than ECSSMaxStringSize
-     */
+	 * TC[23,2] Delete an unlocked file in an existing repository.
+	 * The repository path must name a directory. Neither path may contain a wildcard.
+	 */
 	void deleteFile(Message& message);
 
 	/**
-     * TC[23,3] Report attributes of a file at the provided repository path and file name
-     * Checks done prior to reporting a file:
-     * - The path is valid, meaning it leads to an existing file
-     * - The repository's path and file's name do not contain a wildcard
-     * - The object type at the repository path is nothing but a directory (LFS_TYPE_REG)
-     * - The object path size is less than ECSSMaxStringSize
-     */
+	 * TC[23,3] Request the attributes of an existing file.
+	 * Neither the repository path nor the file name may contain a wildcard.
+	 */
 	void reportAttributes(Message& message);
 
 	/**
-	 * TM[23,4] Create a report with the attributes from a file at the provided object path.
-	 *
-	 * Builds and stores a telemetry packet that carries the attributes of the given file,
-	 * including its repository path, file name, size in bytes, and lock status, for later
-	 * transmission to ground.
+	 * TM[23,4] Report the size and lock status of a file.
+	 * @param repositoryPath The normalized repository path of the TC[23,3] request.
+	 * @param fileName The normalized file name of the TC[23,3] request.
+	 * @param attributes The file attributes returned by the filesystem.
 	 */
-	void fileAttributeReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& fileName, const Filesystem::Attributes& attributes);
+	void fileAttributeReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& fileName,
+	                         const Filesystem::Attributes& attributes);
 
 	/**
 	 * TC[23,5] Lock a file at the provided repository path and file name.
@@ -388,7 +375,8 @@ public:
 	 * @param searchPattern The search pattern of the TC[23,7] request.
 	 * @param foundFiles Collection of absolute paths for every file that matched the search pattern.
 	 */
-	void foundFilesReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& searchPattern, const Filesystem::FoundFiles& foundFiles);
+	void foundFilesReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::ObjectPath& searchPattern,
+	                      const Filesystem::FoundFiles& foundFiles);
 
 	/**
 	 * TC[23,9] Create a directory on the filesystem.
@@ -438,7 +426,8 @@ public:
 	 * @param repositoryPath The normalized repository path of the TC[23,12] request.
 	 * @param summary The objects that the filesystem found in the repository.
 	 */
-	void summaryDirectoryReport(const Filesystem::ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary);
+	void summaryDirectoryReport(const Filesystem::ObjectPath& repositoryPath,
+	                            const Filesystem::DirectoryContentSummary& summary);
 
 	/**
 	 * TC[23,14] Copy a file in the requested path.
@@ -598,22 +587,34 @@ private:
 	using Path = Filesystem::Path;
 
 	/**
-	 * Reads one path field into @p path and normalizes it in place. The result has no outer slashes and one slash
-	 * between components. A successfully read empty repository selects the root.
-	 * @return False on failed acceptance. The caller must stop processing the request.
+	 * Replaces repeated slashes in @p path with a single slash. Preserves the leading slash of a filesystem path.
+	 */
+	static void collapseRepeatedSlashes(etl::istring& path);
+
+	/**
+	 * Reads a path field without its leading and trailing slashes. Repeated slashes become a single slash.
+	 * @param message The request at the start of the path field.
+	 * @param path The normalized path used in reports.
+	 * @return true if the field was read, including a zero-length field.
+	 * @return false if the field failed acceptance. The service must stop processing the request (6.1.4.3f).
 	 */
 	[[nodiscard]] static bool readAndNormalizePath(Message& message, ObjectPath& path);
 
 	/**
-	 * Reads and normalizes the repository and object name fields of a file or directory path.
-	 * @return False if either field failed acceptance.
+	 * Reads the two path fields of a file or directory.
+	 * @param message The request at the start of the repository path.
+	 * @param repositoryPath The normalized repository path.
+	 * @param objectName The normalized file or directory name.
+	 * @return true if both fields were read, false otherwise.
 	 */
 	[[nodiscard]] static bool readObjectPath(Message& message, ObjectPath& repositoryPath, ObjectPath& objectName) {
 		return readAndNormalizePath(message, repositoryPath) && readAndNormalizePath(message, objectName);
 	}
 
 	/**
-	 * Converts a normalized repository field to a filesystem path. The empty field maps to "/".
+	 * Returns the filesystem path of a repository.
+	 * @param repositoryPath The normalized repository path.
+	 * @return The repository path with a leading slash, or "/" for the root repository.
 	 */
 	static Path getRepositoryPath(const ObjectPath& repositoryPath) {
 		Path path("/");
@@ -622,8 +623,10 @@ private:
 	}
 
 	/**
-	 * Returns the absolute filesystem path for the normalized repository and object name. For example, "logs"
-	 * and "today" give "/logs/today".
+	 * Returns the filesystem path of a file or directory.
+	 * @param repositoryPath The normalized repository path.
+	 * @param objectName The normalized file or directory name.
+	 * @return The absolute path with a single slash between the repository path and the object name.
 	 */
 	static Path getFullPath(const ObjectPath& repositoryPath, const ObjectPath& objectName) {
 		Path path = getRepositoryPath(repositoryPath);
@@ -633,6 +636,13 @@ private:
 		path.append(objectName);
 		return path;
 	}
+
+	/**
+	 * Reads a TC[23,14] or TC[23,15] request. Starts the transfer only if registration succeeds.
+	 * @param message The request with its read position at the operation identifier.
+	 * @param operationType Whether to copy or move the file.
+	 */
+	void startFileCopy(Message& message, FileCopyOperation::Type operationType);
 
 	/**
 	 * @brief Validate and register a new file copy operation.
@@ -665,11 +675,6 @@ private:
 		const Filesystem::Path& sourceFullPath,
 		const Filesystem::Path& targetFullPath,
 		FileCopyOperation::Type operationType);
-
-	/**
-	 * Reads the source and target of TC[23,14] or TC[23,15] before registering the transfer.
-	 */
-	void startFileCopy(Message& message, FileCopyOperation::Type operationType);
 
 	/**
 	 * Reports a failed completion of execution with @p error for the request of @p operation, and frees its slot.

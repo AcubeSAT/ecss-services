@@ -1,6 +1,7 @@
 #include "Services/FileManagementService.hpp"
-#include <numeric>
 #include <algorithm>
+#include <etl/string_utilities.h>
+#include <numeric>
 #include "ErrorHandler.hpp"
 #include "Helpers/FilepathValidators.hpp"
 #include "Helpers/Filesystem.hpp"
@@ -8,29 +9,6 @@
 #include "ServicePool.hpp"
 
 using namespace FilepathValidators;
-
-bool FileManagementService::readAndNormalizePath(Message& message, ObjectPath& path) {
-	if (not message.readOctetString(path)) {
-		return false;
-	}
-
-	// Emit a separator only when another component follows it.
-	size_t length = 0;
-	bool pendingSlash = false;
-	for (const char character: path) {
-		if (character == '/') {
-			pendingSlash = length != 0;
-			continue;
-		}
-		if (pendingSlash) {
-			path[length++] = '/';
-			pendingSlash = false;
-		}
-		path[length++] = character;
-	}
-	path.resize(length);
-	return true;
-}
 
 void FileManagementService::createFile(Message& message) {
 	ObjectPath repositoryPath("");
@@ -165,7 +143,8 @@ void FileManagementService::reportAttributes(Message& message) {
 	}
 }
 
-void FileManagementService::fileAttributeReport(const ObjectPath& repositoryPath, const ObjectPath& fileName, const Filesystem::Attributes& attributes) {
+void FileManagementService::fileAttributeReport(const ObjectPath& repositoryPath, const ObjectPath& fileName,
+                                                const Filesystem::Attributes& attributes) {
 	Message report = createTM(MessageType::CreateAttributesReport);
 
 	report.appendOctetString(repositoryPath);
@@ -247,10 +226,13 @@ void FileManagementService::unlockFile(Message& message) {
 void FileManagementService::findFiles(Message& message) {
 	ObjectPath repositoryPath("");
 	ObjectPath searchPattern("");
+
+	// A slash is invalid even at the start or end of the search pattern.
 	if (not message.assertTC(ServiceType, FindFiles) || not readAndNormalizePath(message, repositoryPath) ||
 	    not message.readOctetString(searchPattern)) {
 		return;
 	}
+
 	const auto repositoryFullPath = getRepositoryPath(repositoryPath);
 
 	if (findWildcardPosition(repositoryFullPath)) {
@@ -300,7 +282,8 @@ void FileManagementService::findFiles(Message& message) {
 	foundFilesReport(repositoryPath, searchPattern, foundFiles);
 }
 
-void FileManagementService::foundFilesReport(const ObjectPath& repositoryPath, const ObjectPath& searchPattern, const Filesystem::FoundFiles& foundFiles) {
+void FileManagementService::foundFilesReport(const ObjectPath& repositoryPath, const ObjectPath& searchPattern,
+                                             const Filesystem::FoundFiles& foundFiles) {
 	Message report = createTM(FoundFilesReport);
 	report.appendOctetString(repositoryPath);
 	report.appendOctetString(searchPattern);
@@ -315,7 +298,8 @@ void FileManagementService::foundFilesReport(const ObjectPath& repositoryPath, c
 void FileManagementService::createDirectory(Message& message) {
 	ObjectPath repositoryPath("");
 	ObjectPath directoryPath("");
-	if (not message.assertTC(ServiceType, CreateDirectory) || not readObjectPath(message, repositoryPath, directoryPath)) {
+	if (not message.assertTC(ServiceType, CreateDirectory) ||
+	    not readObjectPath(message, repositoryPath, directoryPath)) {
 		return;
 	}
 
@@ -357,7 +341,8 @@ void FileManagementService::createDirectory(Message& message) {
 void FileManagementService::deleteDirectory(Message& message) {
 	ObjectPath repositoryPath("");
 	ObjectPath directoryPath("");
-	if (not message.assertTC(ServiceType, DeleteDirectory) || not readObjectPath(message, repositoryPath, directoryPath)) {
+	if (not message.assertTC(ServiceType, DeleteDirectory) ||
+	    not readObjectPath(message, repositoryPath, directoryPath)) {
 		return;
 	}
 
@@ -456,7 +441,8 @@ void FileManagementService::renameDirectory(Message& message) {
 
 void FileManagementService::reportSummaryDirectory(Message& message) {
 	ObjectPath repositoryPath("");
-	if (not message.assertTC(ServiceType, ReportSummaryDirectory) || not readAndNormalizePath(message, repositoryPath)) {
+	if (not message.assertTC(ServiceType, ReportSummaryDirectory) ||
+	    not readAndNormalizePath(message, repositoryPath)) {
 		return;
 	}
 
@@ -508,7 +494,8 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 	summaryDirectoryReport(repositoryPath, summary);
 }
 
-void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryPath, const Filesystem::DirectoryContentSummary& summary) {
+void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryPath,
+                                                   const Filesystem::DirectoryContentSummary& summary) {
 	Message report = createTM(SummaryDirectoryReport);
 	report.appendOctetString(repositoryPath);
 	report.appendUint8(static_cast<uint8_t>(summary.notifications.size()));
@@ -521,15 +508,17 @@ void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryP
 }
 
 void FileManagementService::copyFile(Message& message) {
-	if (message.assertTC(ServiceType, CopyFile)) {
-		startFileCopy(message, FileCopyOperation::Type::COPY);
+	if (not message.assertTC(ServiceType, CopyFile)) {
+		return;
 	}
+	startFileCopy(message, FileCopyOperation::Type::COPY);
 }
 
 void FileManagementService::moveFile(Message& message) {
-	if (message.assertTC(ServiceType, MoveFile)) {
-		startFileCopy(message, FileCopyOperation::Type::MOVE);
+	if (not message.assertTC(ServiceType, MoveFile)) {
+		return;
 	}
+	startFileCopy(message, FileCopyOperation::Type::MOVE);
 }
 
 void FileManagementService::suspendFileCopyOperations(Message& message) {
@@ -653,11 +642,41 @@ void FileManagementService::disablePeriodicFileCopyStatusReporting(const Message
 	periodicFileCopyReportingEnabled = false;
 }
 
-void FileManagementService::startFileCopy(Message& message, FileCopyOperation::Type operationType) {
+void FileManagementService::collapseRepeatedSlashes(etl::istring& path) {
+	if (path.find("//") == etl::istring::npos) {
+		return;
+	}
+
+	size_t length = 0;
+	bool previousWasSlash = false;
+	for (const char character: path) {
+		const bool isSlash = character == '/';
+		if (not isSlash || not previousWasSlash) {
+			path[length] = character;
+			length++;
+		}
+		previousWasSlash = isSlash;
+	}
+	path.resize(length);
+}
+
+bool FileManagementService::readAndNormalizePath(Message& message, ObjectPath& path) {
+	// TC[23,19-21] use an empty repository path to select all active file copies.
+	if (not message.readOctetString(path)) {
+		return false;
+	}
+
+	etl::trim_from(path, "/");
+	collapseRepeatedSlashes(path);
+	return true;
+}
+
+void FileManagementService::startFileCopy(Message& message, const FileCopyOperation::Type operationType) {
 	if (not ErrorHandler::assertRequest(message.readPosition + sizeof(FileCopyOperationId) <= message.dataSize,
 	                                    message, ErrorHandler::MessageTooShort)) {
 		return;
 	}
+
 	const auto operationId = message.read<FileCopyOperationId>();
 	ObjectPath repositoryPath("");
 	ObjectPath fileName("");
@@ -666,6 +685,7 @@ void FileManagementService::startFileCopy(Message& message, FileCopyOperation::T
 	}
 	const auto sourceFullPath = getFullPath(repositoryPath, fileName);
 
+	// Reuse the field buffers for the target to limit stack use.
 	if (not readObjectPath(message, repositoryPath, fileName)) {
 		return;
 	}

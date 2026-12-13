@@ -10,10 +10,13 @@ like Memory Management and File Management to work with files in a platform-inde
 The following sections list and explain the functions that need to be implemented. Place the function implementations inside 
 your platform-specific directory (e.g., `src/Platform/x86/Filesystem.cpp`).
 
-The filesystem receives absolute paths such as `/` or `/logs/file1`. ST[23] normalizes paths when it reads a request.
-For a repository field of `/logs//today/`, reports use `logs/today`. The filesystem receives `/logs/today`.
+The services pass absolute paths to the filesystem. The root repository is `/`.
 
-An empty repository field selects the root. A missing or unreadable field fails acceptance before any file operation.
+ST[23] removes leading and trailing slashes from path fields. It replaces repeated slashes with a single slash.
+For example, ST[23] reports the repository `/logs//today/` as `logs/today`. The filesystem receives `/logs/today`.
+
+A zero-length repository field selects the root. A missing, truncated or oversized path field fails acceptance.
+In that case, ST[23] returns TM[1,2] before any file operation. Active copies keep their current state.
 
 ### Basic File Operations
 
