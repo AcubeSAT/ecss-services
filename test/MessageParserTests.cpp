@@ -8,12 +8,19 @@
 #include "MessageParser.hpp"
 #include "Services/ServiceTests.hpp"
 
+/**
+ * Returns the bytes of @p string as a span
+ */
+static etl::span<const uint8_t> viewBytes(const etl::istring& string) {
+	return {reinterpret_cast<const uint8_t*>(string.data()), string.size()};
+}
+
 TEST_CASE("TC message parsing", "[MessageParser]") {
 	const char expectedData[] = "hello";
 
 	if constexpr (ECSSCRCIncluded) {
         uint8_t packet[] = {0x18, 0x07, 0xe0, 0x07, 0x00, 0x0b, 0x20, 0x81, 0x1f, 0x00, 0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x9b, 0xe8};
-        Message message = MessageParser::parse(packet, sizeof(packet));
+        Message message = MessageParser::parse(packet);
 
 		CHECK(message.packetType == Message::TC);
 		CHECK(message.applicationId == 7);
@@ -25,7 +32,7 @@ TEST_CASE("TC message parsing", "[MessageParser]") {
 		CHECK(memcmp(message.data.begin(), expectedData, message.dataSize) == 0);
     } else {
         uint8_t packet[] = {0x18, 0x07, 0xe0, 0x07, 0x00, 0x09, 0x20, 0x81, 0x1f, 0x00, 0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f};
-        Message message = MessageParser::parse(packet, sizeof(packet));
+        Message message = MessageParser::parse(packet);
 
 		CHECK(message.packetType == Message::TC);
 		CHECK(message.applicationId == 7);
@@ -66,6 +73,26 @@ TEST_CASE("TC Message parsing into a string", "[MessageParser]") {
 	}
 }
 
+TEST_CASE("TC parsing from its secondary header and data", "[MessageParser]") {
+	constexpr ApplicationProcessUserId SourceId = 7;
+	const String<ECSSTCRequestStringSize> RequestData("hello");
+	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, SourceId);
+	request.appendString(RequestData);
+	const String<CCSDSMaxMessageSize> ECSSRequest = MessageParser::composeECSS(request, ECSSTCRequestStringSize);
+
+	const Message ParsedRequest = MessageParser::parseECSSTC(viewBytes(ECSSRequest));
+
+	CHECK(ParsedRequest.packetType == Message::TC);
+	CHECK(ParsedRequest.serviceType == TestService::ServiceType);
+	CHECK(ParsedRequest.messageType == TestService::MessageType::AreYouAliveTest);
+	CHECK(ParsedRequest.sourceId == SourceId);
+	CHECK(ParsedRequest.dataSize == ECSSTCRequestStringSize - ECSSSecondaryTCHeaderSize);
+	CHECK(memcmp(ParsedRequest.data.begin(), RequestData.data(), RequestData.size()) == 0);
+
+	const String<CCSDSMaxMessageSize> UnpaddedRequest = MessageParser::composeECSS(request);
+	CHECK(MessageParser::parseECSSTC(viewBytes(UnpaddedRequest)).dataSize == RequestData.size());
+}
+
 TEST_CASE("TM message parsing", "[MessageParser]") {
 	const char expectedData[] = "hellohi";
 
@@ -85,7 +112,7 @@ TEST_CASE("TM message parsing", "[MessageParser]") {
 		std::memcpy(packetCRC, packet, sizeof(packet));
 		packetCRC[24] = static_cast<uint8_t>(crc >> 8);
 		packetCRC[25] = static_cast<uint8_t>(crc & 0xFF);
-		Message message = MessageParser::parse(packetCRC, sizeof(packetCRC));
+		Message message = MessageParser::parse(packetCRC);
 
 		CHECK(message.packetType == Message::TM);
 		CHECK(message.applicationId == 2);
@@ -112,7 +139,7 @@ TEST_CASE("TM message parsing", "[MessageParser]") {
 		packet[15] = (time.formatAsBytes() >> 8) & 0xFF;
 		packet[16] = (time.formatAsBytes()) & 0xFF;
 
-		Message message = MessageParser::parse(packet, sizeof(packet));
+		Message message = MessageParser::parse(packet);
 
 		CHECK(message.packetType == Message::TM);
 		CHECK(message.applicationId == 2);
@@ -189,8 +216,7 @@ TEST_CASE("TM time field holds the time tag of the report", "[MessageParser]") {
 	compositionTime += CompositionDelay;
 	ServiceTests::setMockTime(compositionTime);
 	String<CCSDSMaxMessageSize> createdPacket = MessageParser::compose(message);
-	const Message ParsedMessage =
-	    MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket.data()), createdPacket.size());
+	const Message ParsedMessage = MessageParser::parse(viewBytes(createdPacket));
 
 	CHECK(ParsedMessage.timeTag == GenerationTime);
 	CHECK(ParsedMessage.timeTag != TimeGetter::getCurrentTimeDefaultCUC());
@@ -214,10 +240,10 @@ TEST_CASE("TM compose and parse consistency", "[MessageParser]") {
 	CHECK(message.dataSize == sourceString.size());
 
 	String<CCSDSMaxMessageSize> createdPacket1 = MessageParser::compose(message);
-	Message parsedMessage1 = MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket1.data()), createdPacket1.size());
+	Message parsedMessage1 = MessageParser::parse(viewBytes(createdPacket1));
 
 	String<CCSDSMaxMessageSize> createdPacket2 = MessageParser::compose(parsedMessage1);
-	Message parsedMessage2 = MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket2.data()), createdPacket2.size());
+	Message parsedMessage2 = MessageParser::parse(viewBytes(createdPacket2));
 
 	CHECK(createdPacket1 == createdPacket2);
 	CHECK(parsedMessage2.packetType == message.packetType);
@@ -248,7 +274,7 @@ TEST_CASE("TM spacecraft time reference status round trip", "[MessageParser]") {
 	String<CCSDSMaxMessageSize> createdPacket = MessageParser::compose(message);
 	CHECK(static_cast<uint8_t>(createdPacket[6]) == 0x2FU);
 
-	Message parsedMessage = MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket.data()), createdPacket.size());
+	Message parsedMessage = MessageParser::parse(viewBytes(createdPacket));
 	CHECK(parsedMessage.timeReferenceStatus == 0x0FU);
 	CHECK(parsedMessage.messageTypeCounter == 11);
 	CHECK(memcmp(parsedMessage.data.begin(), message.data.begin(), message.dataSize) == 0);
@@ -258,9 +284,34 @@ TEST_CASE("TM spacecraft time reference status round trip", "[MessageParser]") {
 	CHECK_FALSE(message == messageWithDifferentStatus);
 }
 
+TEST_CASE("TC acknowledgement flags round trip", "[MessageParser]") {
+	constexpr ApplicationProcessUserId SourceId = 5;
+	constexpr SequenceCount PacketSequenceCount = 22;
+	constexpr uint8_t AllAcknowledgementFlags = 0x0FU;
+	constexpr uint8_t OtherAcknowledgementFlags = 0x01U;
+	constexpr uint8_t PUSVersionAndAllAcknowledgementFlags = 0x2FU;
+	Message message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, SourceId);
+	message.packetSequenceCount = PacketSequenceCount;
+	message.acknowledgementFlags = AllAcknowledgementFlags;
+
+	String<CCSDSMaxMessageSize> createdPacket = MessageParser::compose(message);
+	CHECK(static_cast<uint8_t>(createdPacket[CCSDSPrimaryHeaderSize]) == PUSVersionAndAllAcknowledgementFlags);
+
+	Message parsedMessage = MessageParser::parse(viewBytes(createdPacket));
+	CHECK(parsedMessage.acknowledgementFlags == AllAcknowledgementFlags);
+
+	String<CCSDSMaxMessageSize> recomposedPacket = MessageParser::compose(parsedMessage);
+	CHECK(recomposedPacket.size() == createdPacket.size());
+	CHECK(memcmp(recomposedPacket.data(), createdPacket.data(), createdPacket.size()) == 0);
+
+	Message messageWithOtherFlags = parsedMessage;
+	messageWithOtherFlags.acknowledgementFlags = OtherAcknowledgementFlags;
+	CHECK_FALSE(parsedMessage == messageWithOtherFlags);
+}
+
 TEST_CASE("TC packet too short returns empty message", "[MessageParser]") {
     uint8_t packet[] = {0x18, 0x07, 0xe0};
-    Message message = MessageParser::parse(packet, sizeof(packet));
+    Message message = MessageParser::parse(packet);
 
 	// Verify it's a default constructed message
     CHECK(message.serviceType == 0);
@@ -301,7 +352,7 @@ TEST_CASE("Packet whose data does not fit in a message returns empty message", "
 		}
 
 		auto packetThatFits = createPacket(packetType, otherFields + ECSSMaxMessageSize);
-		Message message = MessageParser::parse(packetThatFits.data(), packetThatFits.size());
+		Message message = MessageParser::parse(packetThatFits);
 		CHECK(message.serviceType == TestService::ServiceType);
 		CHECK(message.dataSize == ECSSMaxMessageSize);
 		CHECK(ServiceTests::hasNoErrors());
@@ -309,13 +360,72 @@ TEST_CASE("Packet whose data does not fit in a message returns empty message", "
 		uint32_t const largestPacketDataFieldSize = std::numeric_limits<uint16_t>::max() + 1;
 		for (uint32_t packetDataFieldSize: {otherFields + ECSSMaxMessageSize + 1U, largestPacketDataFieldSize}) {
 			auto packet = createPacket(packetType, packetDataFieldSize);
-			Message rejectedMessage = MessageParser::parse(packet.data(), packet.size());
+			Message rejectedMessage = MessageParser::parse(packet);
 
 			CHECK(rejectedMessage.serviceType == 0);
 			CHECK(rejectedMessage.dataSize == 0);
 			CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
 			ServiceTests::resetErrors();
 		}
+	}
+}
+
+TEST_CASE("Nested packet parsing reports no failed acceptance", "[MessageParser]") {
+	constexpr uint32_t MissingBytes = 1;
+	for (auto packetType: {Message::TC, Message::TM}) {
+		uint32_t otherFields = (packetType == Message::TC) ? ECSSSecondaryTCHeaderSize : ECSSSecondaryTMHeaderSize;
+		if constexpr (ECSSCRCIncluded) {
+			otherFields += CRCHelper::CRCField;
+		}
+
+		const std::vector<uint8_t> Packet = createPacket(packetType, otherFields);
+		CHECK(MessageParser::parseNested(Packet) == MessageParser::parse(Packet));
+		CHECK(ServiceTests::hasNoErrors());
+
+		const std::vector<uint8_t> ShortPacket = createPacket(packetType, otherFields - MissingBytes);
+		CHECK(MessageParser::parseNested(ShortPacket) == Message());
+		CHECK(ServiceTests::hasNoErrors());
+	}
+}
+
+TEST_CASE("TC secondary header that fails its checks is reported as a failed acceptance", "[MessageParser]") {
+	constexpr char UnsupportedPUSVersion = 0;
+	constexpr uint64_t SingleError = 1;
+
+	SECTION("In a TC packet") {
+		constexpr ApplicationProcessId RequestApplicationId = ApplicationId + 1;
+		constexpr SequenceCount RequestSequenceCount = 42;
+		Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, RequestApplicationId);
+		request.packetSequenceCount = RequestSequenceCount;
+		String<CCSDSMaxMessageSize> packet = MessageParser::compose(request);
+		packet[CCSDSPrimaryHeaderSize] = UnsupportedPUSVersion;
+		ServiceTests::updateCRC(packet);
+
+		CHECK(MessageParser::parse(viewBytes(packet)) == Message());
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(0), request));
+	}
+
+	SECTION("Without a primary header") {
+		const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		String<CCSDSMaxMessageSize> ecssRequest = MessageParser::composeECSS(Request, ECSSTCRequestStringSize);
+		ecssRequest.front() = UnsupportedPUSVersion;
+
+		CHECK(MessageParser::parseECSSTC(viewBytes(ecssRequest)) == Message());
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
+	}
+
+	SECTION("Shorter than a secondary header") {
+		constexpr size_t MissingBytes = 1;
+		const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		const String<CCSDSMaxMessageSize> ECSSRequest = MessageParser::composeECSS(Request);
+
+		CHECK(MessageParser::parseECSSTC(viewBytes(ECSSRequest).first(ECSSSecondaryTCHeaderSize - MissingBytes)) == Message());
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
 	}
 }
 
@@ -326,7 +436,7 @@ TEST_CASE("TC message parsing detects a bit flip by CRC", "[MessageParser]") {
 		const char expectedData[] = "hello";
 
         // Verify it parses correctly before flipping
-        Message validMessage = MessageParser::parse(packet, sizeof(packet));
+        Message validMessage = MessageParser::parse(packet);
         CHECK(validMessage.packetType == Message::TC);
         CHECK(validMessage.applicationId == 7);
         CHECK(validMessage.packetSequenceCount == 8199);
@@ -338,7 +448,7 @@ TEST_CASE("TC message parsing detects a bit flip by CRC", "[MessageParser]") {
 
         // Flip a bit in the payload and verify CRC catches it (returning a default constructed message)
         packet[11] ^= 0x01;
-        Message corruptedMessage = MessageParser::parse(packet, sizeof(packet));
+        Message corruptedMessage = MessageParser::parse(packet);
 
         CHECK(corruptedMessage.serviceType == 0);
         CHECK(corruptedMessage.messageType == 0);
@@ -364,7 +474,7 @@ TEST_CASE("TC message initialization and consistency explicit constructor", "[Me
 	CHECK(static_cast<uint8_t>(createdPacket[9]) == (55 >> 8));
 	CHECK(static_cast<uint8_t>(createdPacket[10]) == (55 & 0xFF));
 
-	Message parsedMessage = MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket.data()), createdPacket.size());
+	Message parsedMessage = MessageParser::parse(viewBytes(createdPacket));
 
 	CHECK(parsedMessage.packetType == message.packetType);
 	CHECK(parsedMessage.applicationId == message.applicationId);
@@ -393,7 +503,7 @@ TEST_CASE("TM message initialization and consistency explicit constructor", "[Me
 	CHECK(static_cast<uint8_t>(createdPacket[11]) == (42 >> 8));
 	CHECK(static_cast<uint8_t>(createdPacket[12]) == (42 & 0xFF));
 
-	Message parsedMessage = MessageParser::parse(reinterpret_cast<const uint8_t*>(createdPacket.data()), createdPacket.size());
+	Message parsedMessage = MessageParser::parse(viewBytes(createdPacket));
 
 	CHECK(parsedMessage.packetType == message.packetType);
 	CHECK(parsedMessage.applicationId == message.applicationId);
@@ -404,4 +514,53 @@ TEST_CASE("TM message initialization and consistency explicit constructor", "[Me
 	CHECK(parsedMessage.destinationId == 42);
 	CHECK(parsedMessage.dataSize == message.dataSize);
 	CHECK(memcmp(parsedMessage.data.begin(), message.data.begin(), message.dataSize) == 0);
+}
+
+TEST_CASE("Packet size from the primary header", "[MessageParser]") {
+	SECTION("An incomplete primary header does not specify a size") {
+		const etl::array<uint8_t, CCSDSPrimaryHeaderSize> Header = {};
+		for (size_t length = 0; length < Header.size(); ++length) {
+			const etl::span<const uint8_t> PartialHeader(Header.data(), length);
+			CHECK(not MessageParser::readPacketSize(PartialHeader).has_value());
+		}
+		CHECK(ServiceTests::hasNoErrors());
+	}
+
+	SECTION("Composed packet") {
+		const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+		const String<CCSDSMaxMessageSize> Packet = MessageParser::compose(Request);
+
+		CHECK(MessageParser::readPacketSize(viewBytes(Packet).first(CCSDSPrimaryHeaderSize)) == Packet.size());
+		CHECK(MessageParser::readPacketSize(viewBytes(Packet)) == Packet.size());
+	}
+
+	SECTION("Largest packet data length") {
+		constexpr uint32_t LargestPacketDataFieldSize = std::numeric_limits<uint16_t>::max() + 1;
+		const std::vector<uint8_t> Packet = createPacket(Message::TC, LargestPacketDataFieldSize);
+
+		CHECK(MessageParser::readPacketSize(Packet) == Packet.size());
+	}
+}
+
+TEST_CASE("An embedded packet must fit in the received data", "[MessageParser]") {
+	const Message Action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	const auto Packet = MessageParser::compose(Action);
+	Message message(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, ApplicationId);
+	message.appendUint8(1);
+	const auto Position = message.dataSize;
+	CHECK(MessageParser::packetAt(message, Position).empty());
+	CHECK(MessageParser::packetAt(message, Position + 1).empty());
+
+	message.appendString(Packet);
+	message.appendString(Packet);
+	const auto First = MessageParser::packetAt(message, Position);
+	REQUIRE(First.size() == Packet.size());
+	CHECK(MessageParser::parseNested(First) == Action);
+	CHECK(MessageParser::packetAt(message, Position + First.size()).size() == Packet.size());
+
+	--message.dataSize;
+	CHECK(MessageParser::packetAt(message, Position + First.size()).empty());
+	message.dataSize = message.data.size() + 1;
+	CHECK(MessageParser::packetAt(message, Position).empty());
+	CHECK(ServiceTests::hasNoErrors());
 }
