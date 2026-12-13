@@ -8,6 +8,10 @@
 // Forward declaration of the class, since its header file depends on the ErrorHandler
 class Message;
 
+namespace Filesystem {
+	enum class Error : uint8_t;
+}
+
 /**
  * A class that handles unexpected software errors, including internal errors or errors due to
  * invalid & incorrect input data.
@@ -690,6 +694,13 @@ public:
 		ExecutionCompletion,
 		Routing,
 	};
+
+	/**
+	 * Maps a filesystem failure to an execution completion error for ST[06] or ST[23].
+	 * @param error The failure reported by the filesystem
+	 * @param operationError The error for the operation if no common mapping applies
+	 */
+	static ExecutionCompletionErrorType fileAccessError(Filesystem::Error error, ExecutionCompletionErrorType operationError);
 
 	/**
 	 * Report a failure and, if applicable, store a failure report message

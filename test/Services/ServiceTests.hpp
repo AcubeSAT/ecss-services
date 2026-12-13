@@ -244,6 +244,19 @@ public:
 	}
 
 	/**
+	 * Checks the verification stage and error code of a failure report without auxiliary data.
+	 */
+	static bool isFailureReport(Message report, RequestVerificationService::MessageType type, ErrorCode error) {
+		constexpr size_t RequestIdSize = sizeof(uint32_t);
+		if (report.packetType != Message::TM || report.serviceType != RequestVerificationService::ServiceType ||
+		    report.messageType != type || report.dataSize != RequestIdSize + sizeof(ErrorCode)) {
+			return false;
+		}
+		report.skipBytes(RequestIdSize);
+		return report.read<ErrorCode>() == error;
+	}
+
+	/**
 	 * Checks that the request ID of the TM[1,x] verification report @p report identifies @p request
 	 */
 	static bool isVerificationReportOf(Message report, const Message& request) {

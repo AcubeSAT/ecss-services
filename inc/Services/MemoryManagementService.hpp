@@ -4,12 +4,15 @@
 #include <etl/expected.h>
 #include <etl/functional.h>
 #include <etl/optional.h>
-#include <etl/unordered_map.h>
-#include <memory>
+#include <etl/span.h>
+#include <etl/vector.h>
+#include "ECSS_Configuration.hpp"
 #include "ECSS_Definitions.hpp"
 #include "ErrorHandler.hpp"
 #include "Helpers/CRCHelper.hpp"
+#ifdef SERVICE_MEMORY_OBJECTS
 #include "Helpers/Filesystem.hpp"
+#endif
 #include "Helpers/Memory/Memory.hpp"
 #include "Helpers/TypeDefinitions.hpp"
 #include "Service.hpp"
@@ -78,130 +81,84 @@ public:
 		 * @todo (#222) Only allow aligned memory address to be start addresses
 		 */
 		void checkRawData(Message& request);
-	} rawDataMemorySubservice;
+	} rawDataMemorySubservice{*this};
 
+#ifdef SERVICE_MEMORY_OBJECTS
 	/**
-	 * Structured data memory management subservice class. This class offers the capability of handling structured data
-	 * in a memory. For example, it can handle the transfer of a stored file from a Memory to the Ground Station.
-	 * @attention This service is using octet strings for base - meaning that we append the length of the base string
-	 * before the base section in the data array.
-	 * @note In the "Base plus offset" scheme, as defined by 6.6.4.3, the base is the full path of a file of the file
-	 * management service (see clause 6.23). The bases are dynamic, and their identifier type is the memory object
-	 * identifier (6.6.4.3b, 6.6.4.3d).
-	 * @note We assume that only one memory is managed by the current subservice. That means that we don't read the first byte(s) in any of the TC/TMs to get the memory ID.
-	 * @note The subservice has write access to the memory (6.6.4.2c). A locked file is write protected.
-	 * @note Loads and dumps carry no checksum (6.6.4.1a). The memory access alignment is 1 byte. A request can contain
-	 * several instructions (8.6.1b).
-	 * @note The subservice can check object memory data (6.6.4.6a). The checksums of TM[6,8] are the CRC16 that
-	 * CRCHelper calculates.
-	 * @note A file has no maximum size. A load can start at any offset up to the end of the file, and the file grows
-	 * when the data goes past its end.
-	 * @note A request without instructions is rejected (6.6.4.4b, 6.6.4.5b, 6.6.4.6b).
+	 * Structured data memory management subservice (6.6.4).
+	 *
+	 * The base is the full path of a file in a single memory. The request omits the memory ID.
+	 * Each offset counts bytes from the start of the file. Loads and dumps carry no checksum.
+	 * TC[6,7] requests a CRC16 for each area.
 	 */
-	class StructuredDataMemoryManagementSubService {
+	class StructuredDataMemoryManagement {
+	private:
 		MemoryManagementService& mainService;
 
-	public:
-		explicit StructuredDataMemoryManagementSubService(MemoryManagementService& parent)
-			: mainService(parent) {
-		}
-
 		/**
-		 * TC[6,1] load object memory data
-		 *
-		 * @details Writes the data of each instruction to the file, at the offset of the instruction. The request is
-		 * rejected before anything is written if the file does not exist or is locked, or if an instruction starts
-		 * past the end of the file (6.6.4.4e). A failed write stops the request with a failed completion of execution
-		 * (6.6.4.4i).
-		 * @param request The TC[6,1] request message
+		 * A TC[6,1] instruction refers to the data in the request until the write completes.
 		 */
-		static void loadObjectMemoryData(Message& request);
-
-		/**
-		 * TC[6,3] dump object memory data
-		 *
-		 * @details Reads the area of each instruction from the file and sends all of them in one TM[6,4] report. An
-		 * instruction whose area goes past the end of the file is rejected and left out of the report (6.6.4.5f-j).
-		 * The request is rejected if the file does not exist or if the report does not fit in one message (6.6.4.5c).
-		 * A failed read stops the request with a failed completion of execution, and no report is sent.
-		 * @param request The TC[6,3] request message
-		 */
-		void dumpObjectMemoryData(Message& request) const;
-
-		/**
-		 * TC[6,7] check object memory data
-		 *
-		 * @details Calculates the checksum of the area of each instruction and sends all of them in one TM[6,8]
-		 * report. An instruction whose area goes past the end of the file is rejected and left out of the report
-		 * (6.6.4.6f-j). The request is rejected if the file does not exist (6.6.4.6c) or if the report does not fit
-		 * in one message. A failed read stops the request with a failed completion of execution, and no report is
-		 * sent.
-		 * @param request The TC[6,7] request message
-		 */
-		void checkObjectMemoryData(Message& request) const;
-
-	private:
-		/**
-		 * The size of the offset and the data length that start each instruction of TC[6,1] and each notification of
-		 * TM[6,4] (8.6.2.1, 8.6.2.4)
-		 */
-		static constexpr uint16_t DataHeaderSize = sizeof(FileOffset) + sizeof(MemoryDataLength);
-
-		/**
-		 * The size of the offset and the length of each instruction of TC[6,3] and TC[6,7] (8.6.2.3, 8.6.2.7)
-		 */
-		static constexpr uint16_t AreaInstructionSize = sizeof(FileOffset) + sizeof(FileDataLength);
-
-		/**
-		 * The object request header and initial file attributes.
-		 */
-		struct ObjectRequest {
-			Filesystem::Path fullPath = "";
-			InstructionType numberOfInstructions = 0;
-			Filesystem::Attributes attributes{};
+		struct LoadInstruction {
+			FileOffset offset;
+			etl::span<const uint8_t> data;
 		};
 
 		/**
-		 * Reads the common object header and validates the base. Reports a single failure on error.
+		 * A file area in a TC[6,3] or TC[6,7] request.
 		 */
-		static bool readObjectRequest(Message& request, ObjectRequest& object);
+		struct ObjectArea {
+			FileOffset offset;
+			FileDataLength length;
+		};
+
+		static constexpr size_t DataHeaderSize = sizeof(FileOffset) + sizeof(MemoryDataLength);
+		static constexpr size_t AreaInstructionSize = sizeof(FileOffset) + sizeof(FileDataLength);
 
 		/**
-		 * Checks all the instructions of a TC[6,1] request before any of them is executed (6.6.4.4e, 6.6.4.4g). An
-		 * instruction can start at any offset up to the end of the file, including the data that the instructions
-		 * before it load.
-		 * @param request The TC[6,1] request, with its read position at the first instruction
-		 * @param numberOfInstructions The number of instructions in the request
-		 * @param objectSize The size of the file before the request
-		 * @return True if every instruction is valid. Otherwise, it reports the error and returns false.
+		 * Retrieves the attributes of the requested file or reports the failed start of execution.
 		 */
-		static bool checkLoadInstructions(Message& request, InstructionType numberOfInstructions, size_t objectSize);
+		static etl::optional<Filesystem::Attributes> objectAttributes(const Message& request, const Filesystem::Path& path);
 
 		/**
-		 * Executes a TC[6,3] or TC[6,7] request, after its message type is checked. It sends one report with a
-		 * notification for each area that lies inside the file (6.6.4.5, 6.6.4.6).
-		 * @param request The TC[6,3] or TC[6,7] request message
-		 * @param reportType DumpedObjectMemoryDataReport or CheckedObjectMemoryDataReport
+		 * Reads one TC[6,1] instruction. The data view is valid while the request is unchanged.
 		 */
-		void reportObjectMemoryData(Message& request, MessageType reportType) const;
+		static etl::optional<LoadInstruction> readLoadInstruction(Message& request);
 
 		/**
-		 * Checks that the response fits before any read or instruction failure (6.6.4.5c, 6.6.4.6g).
-		 * @return The number of areas to report, or zero for a rejected request or no valid areas.
+		 * TC[6,1] Load object memory data (6.6.4.4).
+		 * An offset beyond all earlier writes must be within the original file. Check this condition for the
+		 * whole request before writing. An instruction may overwrite data appended by an earlier instruction.
 		 */
-		static InstructionType countValidInstructions(Message& request, const ObjectRequest& object, MessageType reportType);
+		void loadObjectMemoryData(Message& request, const Filesystem::Path& path, InstructionType count) const;
 
 		/**
-		 * Appends one offset and the corresponding data or checksum. Propagates the file access error on failure.
+		 * TC[6,3] Dump object memory data or TC[6,7] check object memory data (6.6.4.5 and 6.6.4.6).
+		 * Check the report size before reading file data or reporting individual invalid areas.
 		 */
-		static etl::expected<void, Filesystem::Error> appendObjectArea(Message& report, const Filesystem::Path& fullPath,
-		                                                               FileOffset offset, FileDataLength length);
-	};
+		void reportObjectMemoryData(Message& request, const Filesystem::Path& path, InstructionType count) const;
 
-	/**
-	 * The instance of the structured data memory management subservice, used to access its functions.
-	 */
-	StructuredDataMemoryManagementSubService structuredDataMemoryManagementSubService;
+		/**
+		 * Appends an area to TM[6,4] or its length and CRC16 to TM[6,8].
+		 * @return The access error if the area could not be read
+		 */
+		static etl::expected<void, Filesystem::Error> appendObjectArea(Message& report, const Filesystem::Path& path,
+		                                                               const ObjectArea& area);
+
+	public:
+		explicit StructuredDataMemoryManagement(MemoryManagementService& parent);
+
+		/**
+		 * Hands an object request to the platform. A platform with a file task must queue a copy of the request
+		 * and call execute() on that task. The host executes the request directly.
+		 */
+		void startRequest(Message& request) const;
+
+		/**
+		 * Executes an object request on the task that owns the file access.
+		 */
+		void execute(Message& request) const;
+	} structuredDataMemorySubservice{*this};
+#endif
 
 	/**
 	 * TC[6,2] load raw values to memory

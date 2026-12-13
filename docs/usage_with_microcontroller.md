@@ -45,9 +45,9 @@ documentation.
 
 ### Filesystem
 
-The filesystem interface needs to be implemented to support file operations on your platform. This includes file 
-creation, reading, writing, and management functions. See the [Filesystem Implementation](filesystem.md) guide for 
-detailed requirements.
+Define `SERVICE_MEMORY_OBJECTS` with `SERVICE_MEMORY` for ST[06] file transfers. Leave it undefined for
+raw memory access only. Define `SERVICE_FILE_MANAGEMENT` separately for ST[23].
+See [Filesystem Implementation](filesystem.md) for the required platform functions.
 
 ### Logger
 

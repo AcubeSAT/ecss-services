@@ -369,8 +369,12 @@ int main() {
 	String<ECSSTCRequestStringSize> file = "created_file";
 	createFileMessage.appendOctetString(fullPathToDirectory);
 	createFileMessage.appendOctetString(file);
+	createFileMessage.appendUint32(0);
+	createFileMessage.appendBoolean(false);
 	MessageParser::execute(createFileMessage);
-	std::cout << "Created file.\n";
+	if (fs::is_regular_file("st23/created_directory/created_file")) {
+		std::cout << "Created file.\n";
+	}
 	std::cout << "fs::exists(\"st23/created_directory/created_file\") -> " << fs::exists("st23/created_directory/created_file") << "\n";
 	std::cout << "fs::is_regular_file(\"st23/created_directory/created_file\") -> " << fs::is_regular_file("st23/created_directory/created_file") << "\n\n";
 

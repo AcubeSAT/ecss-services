@@ -269,17 +269,26 @@ etl::span<uint8_t> Message::reserveOctetString(size_t length) {
 }
 
 bool Message::readOctetString(etl::istring& string) {
+	const auto bytes = readOctetStringView(string.max_size());
+	if (not bytes) {
+		return false;
+	}
+	string.assign(bytes->begin(), bytes->end());
+	return true;
+}
+
+etl::optional<etl::span<const uint8_t>> Message::readOctetStringView(size_t maximumLength) {
 	if (not ASSERT_REQUEST(dataSize <= data.size() && readPosition + sizeof(uint16_t) <= dataSize,
 	                        ErrorHandler::MessageTooShort)) {
-		return false;
+		return etl::nullopt;
 	}
 	const uint16_t length = readUint16();
-	if (not ASSERT_REQUEST(length <= string.max_size(), ErrorHandler::StringTooShort) ||
+	if (not ASSERT_REQUEST(length <= maximumLength, ErrorHandler::StringTooShort) ||
 	    not ASSERT_REQUEST(readPosition + length <= dataSize, ErrorHandler::MessageTooShort)) {
-		return false;
+		return etl::nullopt;
 	}
 
-	string.assign(data.begin() + readPosition, data.begin() + readPosition + length);
+	const etl::span<const uint8_t> bytes(data.data() + readPosition, length);
 	readPosition += length;
-	return true;
+	return bytes;
 }

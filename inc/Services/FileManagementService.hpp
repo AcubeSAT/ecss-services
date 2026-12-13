@@ -599,6 +599,14 @@ private:
 	using Path = Filesystem::Path;
 
 	/**
+	 * Reads the repository path and the object name from the request.
+	 * @return True if both fields are complete and fit their destination strings
+	 */
+	[[nodiscard]] static bool readObjectPath(Message& message, ObjectPath& repositoryPath, ObjectPath& objectName) {
+		return message.readOctetString(repositoryPath) && message.readOctetString(objectName);
+	}
+
+	/**
 	 * Returns the full filesystem path for an object given the repository path and the file path
 	 * @param repositoryPath The repository path
 	 * @param filePath The file path
@@ -633,13 +641,11 @@ private:
 	}
 
 	/**
-	 * The operation identifier and the full source and target paths of a TC[23,14] or TC[23,15] request
+	 * Starts the transfer requested by TC[23,14] or TC[23,15] only if registration succeeds.
+	 * @param message The request positioned at the operation identifier.
+	 * @param operationType Whether to copy or move the file.
 	 */
-	struct FileCopyRequest {
-		FileCopyOperationId operationId = 0;
-		Filesystem::Path sourceFullPath = "";
-		Filesystem::Path targetFullPath = "";
-	};
+	void startFileCopy(Message& message, FileCopyOperation::Type operationType);
 
 	/**
 	 * @brief Validate and register a new file copy operation.
@@ -672,11 +678,6 @@ private:
 		const Filesystem::Path& sourceFullPath,
 		const Filesystem::Path& targetFullPath,
 		FileCopyOperation::Type operationType);
-
-	/**
-	 * Reads a TC[23,14] or TC[23,15] request.
-	 */
-	static FileCopyRequest parseFileCopyRequest(Message& message);
 
 	/**
 	 * Reports a failed completion of execution with @p error for the request of @p operation, and frees its slot.

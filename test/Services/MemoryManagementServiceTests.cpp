@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -272,9 +273,6 @@ constexpr InstructionType ThreeInstructions = 3;
  */
 const size_t ReportHeaderSize = sizeof(uint16_t) + MemoryObjectPath.size() + sizeof(InstructionType);
 
-/**
- * Replaces the contents of the memory object
- */
 static void writeObject(std::string_view contents) {
 	std::ofstream file(MemoryObjectHostPath, std::ios::binary);
 	file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
@@ -287,9 +285,6 @@ static void initializeObject() {
 	writeObject(InitialObjectContents);
 }
 
-/**
- * Put nonzero bytes on both sides of the nulls to detect truncation.
- */
 static std::string binaryContents(size_t size) {
 	std::string contents(size, '\0');
 	contents.front() = 'A';
@@ -298,18 +293,12 @@ static std::string binaryContents(size_t size) {
 	return contents;
 }
 
-/**
- * Reads the whole memory object
- */
 static std::string readObject() {
 	std::ifstream file(MemoryObjectHostPath, std::ios::binary);
 	REQUIRE(file.is_open());
 	return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
-/**
- * Creates an ST[06] object request with its base and its number of instructions
- */
 static Message createObjectRequest(MemoryManagementService::MessageType messageType, const Path& base,
                                    InstructionType numberOfInstructions) {
 	Message request(MemoryManagementService::ServiceType, messageType, Message::TC, ApplicationId);
@@ -318,41 +307,24 @@ static Message createObjectRequest(MemoryManagementService::MessageType messageT
 	return request;
 }
 
-/**
- * Appends a TC[6,1] instruction that loads @p data at @p offset
- */
 static void appendLoadInstruction(Message& request, FileOffset offset, std::string_view data) {
-	REQUIRE(request.dataSize + sizeof(offset) + sizeof(MemoryDataLength) + data.size() <= request.data.size());
 	request.append<FileOffset>(offset);
-	request.append<MemoryDataLength>(data.size());
-	for (const char byte : data) {
-		request.appendUint8(static_cast<uint8_t>(byte));
-	}
+	const auto bytes = request.reserveOctetString(data.size());
+	REQUIRE(bytes.size() == data.size());
+	std::copy(data.begin(), data.end(), bytes.begin());
 }
 
-/**
- * Appends a TC[6,3] or TC[6,7] instruction for the @p length bytes from @p offset
- */
 static void appendAreaInstruction(Message& request, FileOffset offset, FileDataLength length) {
 	request.append<FileOffset>(offset);
 	request.append<FileDataLength>(length);
 }
 
-/**
- * Checks the verification stage and the error code sent to the operator.
- */
 template <typename ErrorType>
 static void checkObjectFailure(ErrorType error, RequestVerificationService::MessageType type,
                                size_t messageCount = 1, size_t index = 0) {
-	constexpr size_t RequestIdSize = 4;
 	CHECK(ServiceTests::thrownError(error));
 	REQUIRE(ServiceTests::count() == messageCount);
-	Message report = ServiceTests::get(index);
-	CHECK(report.serviceType == RequestVerificationService::ServiceType);
-	CHECK(report.messageType == type);
-	report.skipBytes(RequestIdSize);
-	CHECK(report.read<ErrorCode>() == error);
-	CHECK(report.readPosition == report.dataSize);
+	CHECK(ServiceTests::isFailureReport(ServiceTests::get(index), type, error));
 }
 
 struct ExpectedArea {
@@ -360,9 +332,6 @@ struct ExpectedArea {
 	std::string_view data;
 };
 
-/**
- * Checks each notification in a TM[6,4] or TM[6,8] report in request order.
- */
 static void checkObjectReport(MemoryManagementService::MessageType type, const std::vector<ExpectedArea>& areas,
                               size_t index = 0) {
 	REQUIRE(ServiceTests::count() == index + 1);
@@ -412,6 +381,31 @@ TEST_CASE("Reject an invalid object path before accessing the file", "[service][
 	}
 }
 
+TEST_CASE("Reject a truncated object request before looking up its file", "[service][st06]") {
+	const auto type = GENERATE(MemoryManagementService::LoadObjectMemoryData, MemoryManagementService::DumpObjectMemoryData,
+	                           MemoryManagementService::CheckObjectMemoryData);
+	Message request = createObjectRequest(type, MissingObjectPath, OneInstruction);
+	request.sourceId = 0x1234;
+	MessageParser::execute(request);
+
+	checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+	CHECK(ServiceTests::get(0).destinationId == request.sourceId);
+}
+
+TEST_CASE("Address object data reports to the requester", "[service][st06]") {
+	initializeObject();
+	const auto type = GENERATE(MemoryManagementService::DumpObjectMemoryData, MemoryManagementService::CheckObjectMemoryData);
+	Message request = createObjectRequest(type, MemoryObjectPath, OneInstruction);
+	request.sourceId = 0x1234;
+	appendAreaInstruction(request, StartOfObject, OneByte);
+	MessageParser::execute(request);
+
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::get(0).serviceType == MemoryManagementService::ServiceType);
+	CHECK(ServiceTests::get(0).destinationId == request.sourceId);
+	fs::remove_all(ObjectDirectory);
+}
+
 TEST_CASE("Report each invalid object area without sending an empty report", "[service][st06]") {
 	initializeObject();
 	const auto type = GENERATE(MemoryManagementService::DumpObjectMemoryData, MemoryManagementService::CheckObjectMemoryData);
@@ -425,6 +419,31 @@ TEST_CASE("Report each invalid object area without sending an empty report", "[s
 		checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution,
 		                   TwoInstructions, i);
 	}
+	fs::remove_all(ObjectDirectory);
+}
+
+TEST_CASE("TC[6,1] reports the requested execution stages", "[service][st06]") {
+	initializeObject();
+	const auto [flags, start, completion] = GENERATE(table<uint8_t, bool, bool>({
+	    {0x00, false, false}, {0x01, false, true}, {0x04, true, false}, {0x05, true, true}}));
+	Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+	request.sourceId = 0x1234;
+	request.acknowledgementFlags = flags;
+	appendLoadInstruction(request, StartOfObject, LoadedData);
+	MessageParser::execute(request);
+
+	REQUIRE(ServiceTests::count() == static_cast<size_t>(start) + static_cast<size_t>(completion));
+	if (start) {
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::SuccessfulStartOfExecution);
+	}
+	if (completion) {
+		CHECK(ServiceTests::get(start ? 1 : 0).messageType == RequestVerificationService::SuccessfulCompletionOfExecution);
+	}
+	for (size_t i = 0; i < ServiceTests::count(); i++) {
+		CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(i), request));
+		CHECK(ServiceTests::get(i).destinationId == request.sourceId);
+	}
+	CHECK(readObject() == "abc3456789");
 	fs::remove_all(ObjectDirectory);
 }
 
@@ -477,6 +496,27 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 
 		CHECK(ServiceTests::hasNoErrors());
 		CHECK(readObject() == data);
+	}
+
+	SECTION("Reject a short payload even if the file does not exist") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MissingObjectPath, OneInstruction);
+		request.append<FileOffset>(StartOfObject);
+		request.append<MemoryDataLength>(OneByte);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+	}
+
+	SECTION("A later write cannot bridge a gap left by an earlier instruction") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, ThreeInstructions);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		appendLoadInstruction(request, InitialObjectContents.size() + OneByte, LoadedData);
+		appendLoadInstruction(request, InitialObjectContents.size(), LoadedData);
+		request.acknowledgementFlags = 0x05;
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
 	SECTION("Reject data that is shorter than its length") {
@@ -560,6 +600,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 
 		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendLoadInstruction(request, StartOfObject, LoadedData);
+		request.acknowledgementFlags = Message::CompletionOfExecutionFlag;
 		MessageParser::execute(request);
 
 		checkObjectFailure(ErrorHandler::MemoryWriteError, RequestVerificationService::FailedCompletionOfExecution);

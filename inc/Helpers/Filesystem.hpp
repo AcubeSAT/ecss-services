@@ -161,14 +161,12 @@ namespace Filesystem {
 	etl::optional<Error> renameDirectory(const Path& oldPath, const Path& newPath);
 
 	/**
-	 * Lists the objects directly in a directory, with the name and the type (file or directory) of each, using platform
-	 * specific filesystem functions. The "." and ".." entries aren't objects of the directory.
-	 * If an object name is longer than ObjectPathSize, it returns UnknownError.
-	 * @param path A String representing the path of the directory on the filesystem
-	 * @param summary Receives the objects of the directory
-	 * @return Optionally, a directory summary error. If no errors occur, returns etl::nullopt
+	 * Lists the immediate children of a directory without the "." and ".." entries.
+	 * @param path The directory to list
+	 * @return The directory summary or the filesystem error. The summary sets isTruncated when more than
+	 * MaxDirectoryNotifications entries exist.
 	 */
-	etl::optional<Error> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary);
+	etl::expected<DirectoryContentSummary, Error> reportDirectorySummary(const Path& path);
 
 	/**
 	 * Retrieves metadata for a file at the given filesystem path.

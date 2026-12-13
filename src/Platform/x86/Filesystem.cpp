@@ -24,10 +24,7 @@
 namespace Filesystem {
 	namespace fs = std::filesystem;
 
-	/**
-	 * Returns the host path of a path of this file system, relative to the working directory of the process
-	 */
-	fs::path toHostPath(const etl::istring& path) {
+	static fs::path toHostPath(const etl::istring& path) {
 		const fs::path relativePath = fs::path(path.data()).relative_path();
 		return relativePath.empty() ? fs::path(".") : relativePath;
 	}
@@ -184,9 +181,6 @@ namespace Filesystem {
 		queuedOperations.push(operationId);
 	}
 
-	/**
-	 * Read the attributes and access permissions from the same host file status.
-	 */
 	static etl::expected<Attributes, Error> readAttributes(const fs::path& path, fs::perms& permissions) {
 		std::error_code ec;
 		const auto status = fs::status(path, ec);
@@ -245,9 +239,6 @@ namespace Filesystem {
 		}
 	}
 
-	/**
-	 * Opens a readable file and seeks to the start of a complete area.
-	 */
 	static etl::optional<Error> openFileForReading(const Path& path, FileOffset offset, size_t length, std::ifstream& file) {
 		const auto hostPath = toHostPath(path);
 		fs::perms permissions{};
@@ -323,7 +314,7 @@ namespace Filesystem {
 		}
 
 		file.seekp(offset);
-		file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+		file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
 		file.flush();
 		if (not file) {
 			return etl::unexpected(Error::WriteFailure);
@@ -360,28 +351,32 @@ namespace Filesystem {
 		return {};
 	}
 
-	etl::optional<Error> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary) {
-		if (not getNodeType(path)) {
-			return Error::DirectoryDoesNotExist;
+	etl::expected<DirectoryContentSummary, Error> reportDirectorySummary(const Path& path) {
+		etl::expected<DirectoryContentSummary, Error> summary;
+		std::error_code ec;
+		fs::directory_iterator entry(toHostPath(path), ec);
+		if (ec == std::errc::no_such_file_or_directory || ec == std::errc::not_a_directory) {
+			summary = etl::unexpected(Error::DirectoryDoesNotExist);
+			return summary;
 		}
 
-		try {
-			for (const auto& entry : fs::directory_iterator(toHostPath(path))) {
-				if (summary.notifications.full()) {
-					summary.isTruncated = true;
-					break;
-				}
-				const std::string objectName = entry.path().filename().string();
-				if (objectName.size() > ObjectPathSize) {
-					return Error::UnknownError;
-				}
-				summary.notifications.push_back({(entry.is_directory() ? NodeType::Directory : NodeType::File), objectName.c_str()});
+		for (; entry != fs::directory_iterator(); entry.increment(ec)) {
+			if (summary.value().notifications.full()) {
+				summary.value().isTruncated = true;
+				break;
 			}
-		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
-			return Error::UnknownError;
+			const auto objectName = entry->path().filename().string();
+			const auto nodeType = entry->is_directory(ec) ? NodeType::Directory : NodeType::File;
+			if (ec || objectName.size() > ObjectPathSize) {
+				summary = etl::unexpected(Error::UnknownError);
+				return summary;
+			}
+			summary.value().notifications.push_back({nodeType, objectName.c_str()});
 		}
-
-		return {};
+		if (ec) {
+			summary = etl::unexpected(Error::UnknownError);
+		}
+		return summary;
 	}
 
 	uint32_t getUnallocatedMemory() {

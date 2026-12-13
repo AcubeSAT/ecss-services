@@ -16,9 +16,38 @@ namespace fs = std::filesystem;
 // @todo (#277): Add more tests covering cases where the repository and/or the object path is too long.
 // For more information check https://gitlab.com/acubesat/obc/ecss-services/-/merge_requests/80#note_1610840164
 
-/**
- * Builds a TC[23,1] request up to the maximum file size field.
- */
+static void checkFailedAcceptance(ErrorHandler::AcceptanceErrorType error) {
+	CHECK(ServiceTests::thrownError(error));
+	CHECK(ServiceTests::countErrors() == 1);
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::isFailureReport(ServiceTests::get(0), RequestVerificationService::FailedAcceptanceReport, error));
+}
+
+static void checkTruncatedRequest(Message& request) {
+	const uint16_t size = request.dataSize;
+	request.dataSize = GENERATE_COPY(range(uint16_t{0}, size));
+	CAPTURE(request.messageType, request.dataSize);
+	MessageParser::execute(request);
+	checkFailedAcceptance(ErrorHandler::MessageTooShort);
+}
+
+TEST_CASE("Reject a truncated path in TC[23,1-12]", "[service][st23]") {
+	using Type = FileManagementService::MessageType;
+	const auto type = GENERATE(Type::CreateFile, Type::DeleteFile, Type::ReportAttributes, Type::LockFile,
+	                           Type::UnlockFile, Type::FindFiles, Type::CreateDirectory, Type::DeleteDirectory,
+	                           Type::RenameDirectory, Type::ReportSummaryDirectory);
+	Message request(FileManagementService::ServiceType, type, Message::TC, 0);
+	request.appendOctetString(Filesystem::ObjectPath("st23"));
+	if (type != Type::ReportSummaryDirectory) {
+		request.appendOctetString(Filesystem::ObjectPath("object"));
+	}
+	if (type == Type::RenameDirectory) {
+		request.appendOctetString(Filesystem::ObjectPath("new"));
+	}
+
+	checkTruncatedRequest(request);
+}
+
 static Message createFileRequest(const char* repository, const char* fileName) {
 	Message request(FileManagementService::ServiceType, FileManagementService::CreateFile, Message::TC, 0);
 	request.appendOctetString(Filesystem::ObjectPath(repository));
@@ -66,9 +95,7 @@ TEST_CASE("Create a file TC[23,1]", "[service][st23]") {
 		}
 		MessageParser::execute(message);
 
-		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
-		REQUIRE(ServiceTests::hasOneMessage());
-		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
+		checkFailedAcceptance(ErrorHandler::MessageTooShort);
 		CHECK_FALSE(fs::exists("st23/create_file_1"));
 	}
 
@@ -1147,6 +1174,27 @@ TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
 	fs::remove_all("st23");
 }
 
+TEST_CASE("A directory summary returns the listing or a filesystem error", "[service][st23]") {
+	const Filesystem::Path path("/st23/directory");
+	fs::create_directories("st23/directory");
+
+	SECTION("An empty directory returns an empty summary") {
+		const auto result = Filesystem::reportDirectorySummary(path);
+		REQUIRE(result.has_value());
+		CHECK(result.value().notifications.empty());
+		CHECK_FALSE(result.value().isTruncated);
+	}
+
+	SECTION("A missing directory returns an error") {
+		fs::remove("st23/directory");
+		const auto result = Filesystem::reportDirectorySummary(path);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error() == Filesystem::Error::DirectoryDoesNotExist);
+	}
+
+	fs::remove_all("st23");
+}
+
 TEST_CASE("Summary-report beyond the report limits TC[23,12]", "[service][st23]") {
 	constexpr int expectedErrors = 1;
 	const String<ECSSTCRequestStringSize> repo = "st23/directory";
@@ -1260,18 +1308,25 @@ static void createCopiedFile(const std::string& contents = CopiedFileContents) {
 	std::ofstream(SourceFilePath) << contents;
 }
 
-/**
- * Executes a TC[23,14] copy a file or TC[23,15] move a file request
- */
-static void requestFileCopyOperation(FileManagementService::MessageType messageType, FileCopyOperationId operationId,
-                                     const char* sourceRepository = SourceRepository, const char* sourceFileName = CopiedFileName,
-                                     const char* targetRepository = TargetRepository, const char* targetFileName = CopiedFileName) {
+static Message createFileCopyRequest(FileManagementService::MessageType messageType, FileCopyOperationId operationId,
+                                     const char* sourceRepository, const char* sourceFileName,
+                                     const char* targetRepository, const char* targetFileName) {
 	Message request(FileManagementService::ServiceType, messageType, Message::TC, CopyRequestApplicationId);
 	request.append<FileCopyOperationId>(operationId);
 	request.appendOctetString(Filesystem::ObjectPath(sourceRepository));
 	request.appendOctetString(Filesystem::ObjectPath(sourceFileName));
 	request.appendOctetString(Filesystem::ObjectPath(targetRepository));
 	request.appendOctetString(Filesystem::ObjectPath(targetFileName));
+	return request;
+}
+
+static void requestFileCopyOperation(FileManagementService::MessageType messageType, FileCopyOperationId operationId,
+                                     const char* sourceRepository = SourceRepository,
+                                     const char* sourceFileName = CopiedFileName,
+                                     const char* targetRepository = TargetRepository,
+                                     const char* targetFileName = CopiedFileName) {
+	Message request = createFileCopyRequest(messageType, operationId, sourceRepository, sourceFileName,
+	                                        targetRepository, targetFileName);
 	MessageParser::execute(request);
 }
 
@@ -1320,6 +1375,22 @@ static FileManagementService::FileCopyOperation& registerFileCopyOperation(FileC
 		REQUIRE(operation->setState(state));
 	}
 	return *operation;
+}
+
+TEST_CASE("Reject a truncated TC[23,14] or TC[23,15] before registering the operation", "[service][st23]") {
+	using Type = FileManagementService::MessageType;
+	ServiceTests::reset();
+	createCopiedFile();
+
+	const auto type = GENERATE(Type::CopyFile, Type::MoveFile);
+	Message request = createFileCopyRequest(type, OperationId, SourceRepository, CopiedFileName,
+	                                        TargetRepository, CopiedFileName);
+
+	checkTruncatedRequest(request);
+	CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
+	CHECK(fs::exists(SourceFilePath));
+	CHECK_FALSE(fs::exists(TargetFilePath));
+	fs::remove_all("st23");
 }
 
 TEST_CASE("Copy a file TC[23,14]", "[service][st23]") {
@@ -1749,6 +1820,36 @@ TEST_CASE("Abort file copy operations TC[23,18]", "[service][st23]") {
 	}
 }
 
+TEST_CASE("An invalid repository field in TC[23,19-21] leaves active copies unchanged", "[service][st23]") {
+	using State = FileManagementService::FileCopyOperation::State;
+	using Type = FileManagementService::MessageType;
+	const auto type = GENERATE(Type::SuspendFileCopyOperationInPath, Type::ResumeFileCopyOperationInPath,
+	                           Type::AbortFileCopyOperationInPath);
+	ServiceTests::reset();
+
+	// Choose a state that would change if the service mistook the invalid field for the root.
+	const auto initialState = type == Type::ResumeFileCopyOperationInPath ? State::ON_HOLD : State::IN_PROGRESS;
+	const auto& first = registerFileCopyOperation(OperationId, initialState);
+	const auto& second = registerFileCopyOperation(SecondOperationId, initialState, "other/source", "other/target");
+	Message request(FileManagementService::ServiceType, type, Message::TC, 0);
+
+	SECTION("The repository field is missing or incomplete") {
+		request.appendOctetString(Filesystem::ObjectPath("st23"));
+		checkTruncatedRequest(request);
+	}
+
+	SECTION("The repository path is too long") {
+		constexpr size_t Length = Filesystem::ObjectPathSize + 1;
+		const std::string path(Length, 's');
+		request.appendOctetString(String<Length>(path.c_str()));
+		MessageParser::execute(request);
+		checkFailedAcceptance(ErrorHandler::StringTooShort);
+	}
+
+	CHECK(first.state == initialState);
+	CHECK(second.state == initialState);
+}
+
 TEST_CASE("Suspend/Resume/Abort operations in path TC[23,19-21]", "[service][st23]") {
 	using State = FileManagementService::FileCopyOperation::State;
 	constexpr const char* otherSourcePath = "other/source/file";
@@ -2018,6 +2119,7 @@ TEST_CASE("Reports from the file transfer handler", "[service][st23]") {
 		using Filesystem::Error;
 		using CompletionError = ErrorHandler::ExecutionCompletionErrorType;
 		const auto [copyError, completionError] = GENERATE(table<Error, CompletionError>({
+		    {Error::FileDoesNotExist, CompletionError::ObjectDoesNotExist},
 		    {Error::FileAlreadyExists, CompletionError::DestinationFileAlreadyExists},
 		    {Error::ReadFailure, CompletionError::FileSystemReadFailure},
 		    {Error::WriteFailure, CompletionError::FileSystemWriteFailure},
