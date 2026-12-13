@@ -15,7 +15,8 @@
  * the full path, it rejects the request before performing any operation (6.1.4.3f). With request
  * verification enabled, ST[01] reports this failure in TM[1,2].
  *
- * TC[23,16-18] report each unknown operation ID and continue with the next ID.
+ * TC[23,16-18] reject incomplete lists of operation IDs. For a complete list, the service reports
+ * each unknown ID and continues with the next ID.
  *
  * @ingroup Services
  */
@@ -611,7 +612,7 @@ private:
 		FileCopyOperation::Type operationType);
 
 	/**
-	 * Applies TC[23,16-18] to the listed copies.
+	 * Checks the length of the ID list before applying TC[23,16-18] to the listed copies.
 	 */
 	void updateFileCopyOperations(Message& message, MessageType type);
 

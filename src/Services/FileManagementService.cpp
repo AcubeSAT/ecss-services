@@ -381,10 +381,13 @@ void FileManagementService::abortFileCopyOperationsInPath(Message& message) {
 }
 
 void FileManagementService::updateFileCopyOperations(Message& message, MessageType type) {
-	if (not message.assertTC(ServiceType, type)) {
+	if (not message.assertTC(ServiceType, type) || not checkRemainingBytes(message, sizeof(uint8_t))) {
 		return;
 	}
 	const uint8_t operationCount = message.readUint8();
+	if (not checkRemainingBytes(message, operationCount * sizeof(FileCopyOperationId))) {
+		return;
+	}
 
 	for (uint8_t i = 0; i < operationCount; i++) {
 		const auto operationId = message.read<FileCopyOperationId>();

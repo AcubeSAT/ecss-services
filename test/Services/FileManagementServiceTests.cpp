@@ -1304,12 +1304,19 @@ static uint32_t readRequestApplicationId(Message report) {
 	return report.readEnumerated(RequestVerificationService::ApplicationIdBits);
 }
 
-static void requestFileCopyOperations(FileManagementService::MessageType messageType, std::initializer_list<FileCopyOperationId> operationIds) {
+static Message createOperationIdRequest(FileManagementService::MessageType messageType,
+                                        std::initializer_list<FileCopyOperationId> operationIds) {
 	Message request(FileManagementService::ServiceType, messageType, Message::TC, 0);
 	request.appendUint8(static_cast<uint8_t>(operationIds.size()));
 	for (const FileCopyOperationId operationId: operationIds) {
 		request.append<FileCopyOperationId>(operationId);
 	}
+	return request;
+}
+
+static void requestFileCopyOperations(FileManagementService::MessageType messageType,
+                                      std::initializer_list<FileCopyOperationId> operationIds) {
+	Message request = createOperationIdRequest(messageType, operationIds);
 	MessageParser::execute(request);
 }
 
@@ -1596,6 +1603,23 @@ TEST_CASE("Move a file TC[23,15]", "[service][st23]") {
 	}
 
 	fs::remove_all("st23");
+}
+
+TEST_CASE("A truncated list of operation IDs leaves active copies unchanged TC[23,16-18]", "[service][st23]") {
+	using State = FileManagementService::FileCopyOperation::State;
+	using Type = FileManagementService::MessageType;
+	const auto type = GENERATE(Type::SuspendFileCopyOperation, Type::ResumeFileCopyOperation, Type::AbortFileCopyOperation);
+	ServiceTests::reset();
+
+	const auto initialState = type == Type::ResumeFileCopyOperation ? State::ON_HOLD : State::IN_PROGRESS;
+	constexpr FileCopyOperationId ZeroId = 0;
+	const auto& first = registerFileCopyOperation(OperationId, initialState);
+	const auto& second = registerFileCopyOperation(ZeroId, initialState);
+	Message request = createOperationIdRequest(type, {OperationId, ZeroId});
+
+	checkTruncatedRequest(request);
+	CHECK(first.state == initialState);
+	CHECK(second.state == initialState);
 }
 
 TEST_CASE("Suspend file copy operations TC[23,16]", "[service][st23]") {
