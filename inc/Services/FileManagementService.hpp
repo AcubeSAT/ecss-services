@@ -15,6 +15,8 @@
  * the full path, it rejects the request before performing any operation (6.1.4.3f). With request
  * verification enabled, ST[01] reports this failure in TM[1,2].
  *
+ * TC[23,16-18] report each unknown operation ID and continue with the next ID.
+ *
  * @ingroup Services
  */
 class FileManagementService : public Service {
@@ -53,8 +55,7 @@ public:
 	inline static constexpr bool InitialPeriodicReportingState = false;
 
 	/**
-	 * The operation identifier of a file copy operation slot that holds no operation. Lookups skip free slots, and a
-	 * request can use this identifier too.
+	 * Free slots use zero. An active copy may also use zero because lookups skip free slots.
 	 */
 	inline static constexpr FileCopyOperationId InvalidOperationId = 0;
 
@@ -156,7 +157,7 @@ public:
 		}
 
 		/**
-		 * Used to clear everything regarding a FileCopyOperation, so it can be removed safely.
+		 * Marks the slot as idle for the next copy or move.
 		 */
 		void reset() {
 			operationId = InvalidOperationId;
@@ -200,8 +201,7 @@ public:
 		}
 
 		/**
-		 * Checks whether the source or the target of the operation lies within a repository path, as
-		 * Filesystem::isInRepository() matches them
+		 * Checks whether @p repositoryPath contains the source or target file.
 		 */
 		[[nodiscard]] bool involvesRepositoryPath(const etl::istring& repositoryPath) const {
 			return Filesystem::isInRepository(sourcePath, repositoryPath) ||
@@ -226,34 +226,18 @@ public:
 	};
 
 	/**
-	 * @brief Find an existing file copy operation by its identifier.
-	 *
-	 * Performs a linear search over the internal array of file copy operations
-	 * and returns a pointer to the matching entry if it exists.
-	 *
-	 * @param operationId Unique identifier of the file copy operation to search for.
-	 * @return Pointer to the matching FileCopyOperation if found, or nullptr if no such operation is currently registered.
-	 *
+	 * @return The active copy with ID @p operationId, or nullptr if no copy has this ID.
 	 */
 	FileCopyOperation* findFileCopyOperation(FileCopyOperationId operationId);
 
 	/**
-	 * @brief Register and initialize a new file copy operation.
-	 *
-	 * Initializes an idle slot of the internal file copy operation table with the provided operation identifier, source
-	 * path, target path, operation type, and associated request message. If another operation uses the operation
-	 * identifier, or if no slot is idle, the function returns an appropriate registration error.
-	 *
-	 * @param operationId Unique identifier to associate with the new file copy operation.
-	 * @param sourcePath  Full path of the file to be copied or moved.
-	 * @param targetPath  Full path of the copied or moved file.
-	 * @param type        Type of copy operation (e.g. copy or move).
-	 * @param message     Request message associated with this operation, used for later
-	 *                    completion or error reporting.
-	 *
-	 * @return etl::expected<void, FileCopyOperation::OperationRegistrationError>
-	 *         An engaged expected on successful registration, or an error indicating why
-	 *         the operation could not be registered.
+	 * Registers a pending copy or move. The operation keeps @p message for its completion report.
+	 * @param operationId An ID unused by any active copy or move.
+	 * @param sourcePath Absolute path of the source file.
+	 * @param targetPath Absolute path of the destination file.
+	 * @param type Copy or move.
+	 * @param message Request that started the operation.
+	 * @return An error if the ID is in use or no slot is free.
 	 */
 	etl::expected<void, FileCopyOperation::OperationRegistrationError> addFileCopyOperation(FileCopyOperationId operationId,
 							 const Filesystem::Path& sourcePath,
@@ -262,17 +246,8 @@ public:
 							 const Message& message);
 
 	/**
-	 * @brief Change the state of an existing file copy operation.
-	 *
-	 * Finds the operation associated with the given identifier and updates its internal state to the provided value.
-	 * If the operation cannot be found, or FileCopyOperation::isValidStateTransition() forbids the change, the state
-	 * remains unchanged.
-	 *
-	 * @param operationId Identifier of the operation whose state is to be updated.
-	 * @param newState    New state to assign to the file copy operation.
-	 *
-	 * @return true  If the operation was found and its state was updated.
-	 * @return false If no operation with the given identifier exists, or the state can't change to @p newState.
+	 * Requests a state change for the active copy with ID @p operationId.
+	 * @return false if the ID is unknown or the transition is invalid.
 	 */
 	bool setOperationState(FileCopyOperationId operationId, FileCopyOperation::State newState);
 
@@ -303,14 +278,8 @@ public:
 	void notifyOperationSuccess(FileCopyOperationId operationId);
 
 	/**
-	 * @brief Report a failed file copy operation with a specific error.
-	 *
-	 * Maps the low-level filesystem copy error to a higher-level execution completion error type, reports it via
-	 * the error handler using the original request message, and finally removes the operation from the registry.
-	 * Returns if the operation is not found.
-	 *
-	 * @param operationId Identifier of the failed file copy operation.
-	 * @param errorType   Reason for the failure as reported by the filesystem layer.
+	 * Reports @p errorType against the original copy or move request before freeing its slot.
+	 * An unknown @p operationId has no effect.
 	 */
 	void notifyOperationFailure(FileCopyOperationId operationId, Filesystem::Error errorType);
 
@@ -417,33 +386,17 @@ public:
 	void moveFile(Message& message);
 
 	/**
-	 * TC[23,16] Suspend file copy operations.
-	 *
-	 * Reads a list of file copy operation identifiers from the telecommand and, for each one that exists, attempts to
-	 * transition the operation state from PENDING or IN_PROGRESS to ON_HOLD.
-	 * If an operation ID cannot be found, an execution-start error is reported for that ID, while processing of the
-	 * remaining IDs continues.
+	 * TC[23,16] Suspend the listed copies that are pending or in progress.
 	 */
 	void suspendFileCopyOperations(Message& message);
 
 	/**
-	 * TC[23,17] Resume file copy operations.
-	 *
-	 * Reads a list of file copy operation identifiers from the telecommand and, for each one that exists, attempts to
-	 * transition the operation state from ON_HOLD back to PENDING, until the file transfer handler continues it.
-	 * If an operation ID cannot be found, an execution-start error is reported for that ID, while processing of the
-	 * remaining IDs continues.
+	 * TC[23,17] Return the listed suspended copies to the pending state.
 	 */
 	void resumeFileCopyOperations(Message& message);
 
 	/**
-	 * TC[23,18] Abort file copy operations.
-	 *
-	 * Reads a list of file copy operation identifiers from the telecommand and removes each operation among them from
-	 * the internal registry. Each aborted operation gets a failed completion of execution report for its copy or move
-	 * request.
-	 * If an operation ID is not found, an execution-start error is reported for that ID, while processing of the
-	 * remaining IDs continues.
+	 * TC[23,18] Abort the listed copies. Report failed completion for each original copy or move request.
 	 */
 	void abortFileCopyOperations(Message& message);
 
@@ -555,6 +508,37 @@ private:
 	using Path = Filesystem::Path;
 
 	/**
+	 * Reports a directory read failure for TC[23,7] or TC[23,12].
+	 */
+	static void reportDirectoryReadError(const Message& message, Filesystem::Error error);
+
+	/**
+	 * Reports MessageTooShort if @p message has fewer than @p size bytes left to read.
+	 */
+	[[nodiscard]] static bool checkRemainingBytes(const Message& message, size_t size);
+
+	/**
+	 * Reports UnexpectedWildcard if @p path contains a wildcard.
+	 */
+	[[nodiscard]] static bool checkNoWildcard(const Message& message, const Path& path);
+
+	/**
+	 * Checks that @p path names a directory. The request determines the error for a missing repository.
+	 */
+	template <typename ErrorType>
+	[[nodiscard]] static bool checkRepository(const Message& message, const Path& path, ErrorType missingError) {
+		const auto type = Filesystem::getNodeType(path);
+		return ErrorHandler::assertRequest(type.has_value(), message, missingError) &&
+		       ErrorHandler::assertRequest(*type == Filesystem::NodeType::Directory, message,
+		                                   ErrorHandler::RepositoryPathLeadsToFile);
+	}
+
+	/**
+	 * Locks the file for TC[23,5] or unlocks it for TC[23,6].
+	 */
+	static void setFileLock(Message& message, MessageType type);
+
+	/**
 	 * Collapses consecutive slashes in @p path without removing the leading slash of an absolute path.
 	 */
 	static void collapseRepeatedSlashes(etl::istring& path);
@@ -614,29 +598,10 @@ private:
 	void startFileCopy(Message& message, FileCopyOperation::Type operationType);
 
 	/**
-	 * @brief Validate and register a new file copy operation.
-	 *
-	 * Performs a series of checks on the requested file copy operation before registering it in the internal operation table.
-	 * The function verifies that:
-	 * - The source and target paths do not contain wildcard characters.
-	 * - The source path refers to an existing regular file (not a directory). A platform with remote file systems
-	 *   answers Filesystem::getNodeType() for their paths too, or it can't copy from them.
-	 * - At least one of the paths involves the local repository.
-	 * - For a move, the source file is not locked.
-	 *
-	 * If any of these checks fail, an appropriate execution-start error is reported using the provided @p message and
-	 * the function returns false. If all checks pass, it attempts to register the operation via addFileCopyOperation(),
-	 * which rejects an operation identifier that another operation uses, or a full operation table; any registration
-	 * error is translated to a corresponding execution-start error and also causes the function to return false.
-	 *
-	 * @param message        Telecommand message used for error reporting.
-	 * @param operationId    Identifier requested for the new file copy operation.
-	 * @param sourceFullPath Fully qualified source path of the file to be copied.
-	 * @param targetFullPath Fully qualified target path where the file will be copied.
-	 * @param operationType  Type of copy operation being requested.
-	 *
-	 * @return true  If all validation checks pass and the operation is successfully registered.
-	 * @return false If validation fails or the operation cannot be registered.
+	 * Registers the copy or move if the source is a file and at least one path is local.
+	 * Neither path may contain a wildcard. A move also requires an unlocked source.
+	 * Platforms that support remote sources must implement Filesystem::getNodeType() for remote paths.
+	 * @return true on registration. On failure, reports the execution start error for @p message and returns false.
 	 */
 	bool validateFileCopyOperationRegistration(
 		const Message& message,
@@ -646,7 +611,22 @@ private:
 		FileCopyOperation::Type operationType);
 
 	/**
-	 * Reports a failed completion of execution with @p error for the request of @p operation, and frees its slot.
+	 * Applies TC[23,16-18] to the listed copies.
+	 */
+	void updateFileCopyOperations(Message& message, MessageType type);
+
+	/**
+	 * TC[23,19-21] Select active copies by source or target repository.
+	 */
+	void updateFileCopyOperationsInPath(Message& message, MessageType type);
+
+	/**
+	 * Applies the requested action to a copy selected by ID or repository.
+	 */
+	static void applyFileCopyCommand(FileCopyOperation& operation, MessageType type);
+
+	/**
+	 * Reports @p error for the original request before freeing the operation slot.
 	 */
 	static void failFileCopyOperation(FileCopyOperation& operation, ErrorHandler::ExecutionCompletionErrorType error);
 
@@ -671,4 +651,4 @@ private:
 	uint16_t fileCopyReportingIntervalMs = DefaultFileCopyReportingIntervalMs;
 };
 
-#endif //ECSS_SERVICES_FILEMANAGEMENTSERVICE_HPP
+#endif

@@ -13,9 +13,6 @@
 
 namespace fs = std::filesystem;
 
-// @todo (#277): Add more tests covering cases where the repository and/or the object path is too long.
-// For more information check https://gitlab.com/acubesat/obc/ecss-services/-/merge_requests/80#note_1610840164
-
 static void checkFailedAcceptance(ErrorHandler::AcceptanceErrorType error) {
 	CHECK(ServiceTests::thrownError(error));
 	CHECK(ServiceTests::countErrors() == 1);
@@ -451,9 +448,6 @@ TEST_CASE("Unlock a file TC[23,6]", "[service][st23]") {
 	fs::remove_all("st23");
 }
 
-/**
- * Executes a TC[23,7] find files request
- */
 static void requestFindFiles(const char* repositoryPath, const char* searchPattern) {
 	Message request(FileManagementService::ServiceType, FileManagementService::MessageType::FindFiles, Message::TC, 0);
 	request.appendOctetString(Filesystem::ObjectPath(repositoryPath));
@@ -461,9 +455,6 @@ static void requestFindFiles(const char* repositoryPath, const char* searchPatte
 	MessageParser::execute(request);
 }
 
-/**
- * Skips the repository path and the search pattern of a TM[23,8] report and reads the number of found files
- */
 static uint8_t readFileCount(Message& report) {
 	report.readOctetString<Filesystem::ObjectPathSize>();
 	report.readOctetString<Filesystem::ObjectPathSize>();
@@ -903,9 +894,6 @@ TEST_CASE("Delete a directory TC[23,10]", "[service][st23]") {
 	fs::remove_all("st23");
 }
 
-/**
- * Executes a TC[23,11] rename a directory request
- */
 static void requestRenameDirectory(const char* repositoryPath, const char* directoryName, const char* newDirectoryName) {
 	Message request(FileManagementService::ServiceType, FileManagementService::MessageType::RenameDirectory, Message::TC, 0);
 	request.appendOctetString(Filesystem::ObjectPath(repositoryPath));
@@ -1063,9 +1051,6 @@ TEST_CASE("Rename a directory TC[23,11]", "[service][st23]") {
 	fs::remove_all("st23");
 }
 
-/**
- * Executes a TC[23,12] summary-report the content of a repository request
- */
 static void requestRepositorySummary(const char* repositoryPath) {
 	Message request(FileManagementService::ServiceType, FileManagementService::MessageType::ReportSummaryDirectory, Message::TC, 0);
 	request.appendOctetString(Filesystem::ObjectPath(repositoryPath));
@@ -1269,9 +1254,6 @@ TEST_CASE("Summary-report beyond the report limits TC[23,12]", "[service][st23]"
 	fs::remove_all("st23");
 }
 
-/**
- * The repositories, file and contents that the file copy subservice tests copy
- */
 static constexpr const char* SourceRepository = "st23/source";
 static constexpr const char* TargetRepository = "st23/destination";
 static constexpr const char* CopiedFileName = "file";
@@ -1279,23 +1261,13 @@ static constexpr const char* SourceFilePath = "st23/source/file";
 static constexpr const char* TargetFilePath = "st23/destination/file";
 static constexpr const char* CopiedFileContents = "data";
 
-/**
- * The identifiers of the file copy operations in the tests. Each section starts with no operation.
- */
 static constexpr FileCopyOperationId OperationId = 1;
 static constexpr FileCopyOperationId SecondOperationId = 2;
 static constexpr FileCopyOperationId ThirdOperationId = 3;
 static constexpr FileCopyOperationId UnknownOperationId = 4;
 
-/**
- * The application process ID of the TC[23,14] and TC[23,15] requests in the tests. The other requests use 0, so a
- * TM[1,7] or TM[1,8] shows which request it refers to.
- */
 static constexpr ApplicationProcessId CopyRequestApplicationId = 5;
 
-/**
- * Creates the source and target repositories of the file copy tests, and the source file with @p contents
- */
 static void createCopiedFile(const std::string& contents = CopiedFileContents) {
 	fs::remove_all("st23");
 	fs::remove_all("remote");
@@ -1326,18 +1298,12 @@ static void requestFileCopyOperation(FileManagementService::MessageType messageT
 	MessageParser::execute(request);
 }
 
-/**
- * Reads the application process ID of the request that a TM[1,x] verification report refers to
- */
 static uint32_t readRequestApplicationId(Message report) {
 	report.readBits(RequestVerificationService::CCSDSPacketVersionBits + RequestVerificationService::PacketTypeBits +
 	                RequestVerificationService::SecondaryHeaderFlagBits);
 	return report.readEnumerated(RequestVerificationService::ApplicationIdBits);
 }
 
-/**
- * Executes a TC[23,16] suspend, TC[23,17] resume or TC[23,18] abort file copy operations request
- */
 static void requestFileCopyOperations(FileManagementService::MessageType messageType, std::initializer_list<FileCopyOperationId> operationIds) {
 	Message request(FileManagementService::ServiceType, messageType, Message::TC, 0);
 	request.appendUint8(static_cast<uint8_t>(operationIds.size()));
@@ -1347,18 +1313,12 @@ static void requestFileCopyOperations(FileManagementService::MessageType message
 	MessageParser::execute(request);
 }
 
-/**
- * Executes a TC[23,19], TC[23,20] or TC[23,21] request for the file copy operations involving @p repositoryPath
- */
 static void requestFileCopyOperationsInPath(FileManagementService::MessageType messageType, const char* repositoryPath) {
 	Message request(FileManagementService::ServiceType, messageType, Message::TC, 0);
 	request.appendOctetString(Filesystem::ObjectPath(repositoryPath));
 	MessageParser::execute(request);
 }
 
-/**
- * Registers a copy operation without a request or a file, and moves it to @p state
- */
 static FileManagementService::FileCopyOperation& registerFileCopyOperation(FileCopyOperationId operationId,
                                                                            FileManagementService::FileCopyOperation::State state,
                                                                            const char* sourcePath = SourceFilePath,
@@ -1831,7 +1791,6 @@ TEST_CASE("An invalid repository field in TC[23,19-21] leaves active copies unch
 	                           Type::AbortFileCopyOperationInPath);
 	ServiceTests::reset();
 
-	// Choose a state that would change if the service mistook the invalid field for the root.
 	const auto initialState = type == Type::ResumeFileCopyOperationInPath ? State::ON_HOLD : State::IN_PROGRESS;
 	const auto& first = registerFileCopyOperation(OperationId, initialState);
 	const auto& second = registerFileCopyOperation(SecondOperationId, initialState, "other/source", "other/target");
