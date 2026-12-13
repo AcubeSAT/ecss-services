@@ -95,32 +95,48 @@ void MessageParser::execute(Message& message) { //cppcheck-suppress[constParamet
 	}
 }
 
-uint32_t MessageParser::readPacketSize(const uint8_t* data) {
-	return CCSDSPrimaryHeaderSize + ((static_cast<uint32_t>(data[4]) << 8U) | data[5]) + 1U;
+etl::optional<uint32_t> MessageParser::readPacketSize(const etl::span<const uint8_t>& packet) {
+	static_assert(CCSDSPrimaryHeaderSize >= 6U, "The CCSDS primary header must include the packet data length field");
+	if (packet.size() < CCSDSPrimaryHeaderSize) {
+		return etl::nullopt;
+	}
+	return CCSDSPrimaryHeaderSize + ((static_cast<uint32_t>(packet[4]) << 8U) | packet[5]) + 1U;
 }
 
-Message MessageParser::parse(const uint8_t* data, uint32_t length) {
-	return parsePacket(data, length, true);
+etl::span<const uint8_t> MessageParser::packetAt(const Message& message, uint32_t position) {
+	if (message.dataSize > message.data.size() or position >= message.dataSize) {
+		return {};
+	}
+	const etl::span<const uint8_t> Remaining(message.data.data() + position, message.dataSize - position);
+	const auto PacketSize = readPacketSize(Remaining);
+	if (not PacketSize or *PacketSize > Remaining.size()) {
+		return {};
+	}
+	return Remaining.first(*PacketSize);
+}
+
+Message MessageParser::parse(const etl::span<const uint8_t>& packet) {
+	return parsePacket(packet, true);
 }
 
 Message MessageParser::parseNested(const etl::span<const uint8_t>& packet) {
-	return parsePacket(packet.data(), packet.size(), false);
+	return parsePacket(packet, false);
 }
 
-Message MessageParser::parsePacket(const uint8_t* data, uint32_t length, bool reportFailedAcceptance) {
-	// TODO(#59): Proper error handling if assert fails
-	if (not ASSERT_INTERNAL(length >= CCSDSPrimaryHeaderSize, ErrorHandler::UnacceptablePacket)) {
+Message MessageParser::parsePacket(const etl::span<const uint8_t>& packet, bool reportFailedAcceptance) {
+	const auto PacketSize = readPacketSize(packet);
+	if (not ASSERT_INTERNAL(PacketSize and *PacketSize == packet.size(), ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
 
-	uint16_t const packetHeaderIdentification = (data[0] << 8) | data[1];
-	uint16_t const packetSequenceControl = (data[2] << 8) | data[3];
-	uint32_t const PacketDataLength = readPacketSize(data) - CCSDSPrimaryHeaderSize;
+	uint16_t const packetHeaderIdentification = (packet[0] << 8) | packet[1];
+	uint16_t const packetSequenceControl = (packet[2] << 8) | packet[3];
+	uint32_t const PacketDataLength = *PacketSize - CCSDSPrimaryHeaderSize;
 
 	// Individual fields of the CCSDS Space Packet primary header
-	uint8_t const versionNumber = data[0] >> 5;
-	Message::PacketType const packetType = ((data[0] & 0x10) == 0) ? Message::TM : Message::TC;
-	bool const secondaryHeaderFlag = (data[0] & 0x08U) != 0U;
+	uint8_t const versionNumber = packet[0] >> 5;
+	Message::PacketType const packetType = ((packet[0] & 0x10) == 0) ? Message::TM : Message::TC;
+	bool const secondaryHeaderFlag = (packet[0] & 0x08U) != 0U;
 	ApplicationProcessId const APID = packetHeaderIdentification & static_cast<ApplicationProcessId>(0x07ff);
 	auto sequenceFlags = static_cast<uint8_t>(packetSequenceControl >> 14);
 	SequenceCount const packetSequenceCount = packetSequenceControl & (~0xc000U); // keep last 14 bits
@@ -136,27 +152,24 @@ Message MessageParser::parsePacket(const uint8_t* data, uint32_t length, bool re
 	if (not ASSERT_INTERNAL(sequenceFlags == 0x3U, ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
-	if (not ASSERT_INTERNAL(PacketDataLength == (length - CCSDSPrimaryHeaderSize), ErrorHandler::UnacceptablePacket)) {
-		return {};
-	}
 
 	Message message(0, 0, packetType, APID);
 	message.packetSequenceCount = packetSequenceCount;
 
-	uint16_t payloadLength = PacketDataLength;
+	uint32_t payloadLength = PacketDataLength;
 	if constexpr (ECSSCRCIncluded) {
 		if (not ASSERT_INTERNAL(PacketDataLength >= CRCHelper::CRCField, ErrorHandler::UnacceptablePacket)) {
 			return {};
 		}
 
-		if (not ASSERT_INTERNAL(CRCHelper::validateCRC(data, length), ErrorHandler::InvalidCRC)) {
+		if (not ASSERT_INTERNAL(CRCHelper::validateCRC(packet.data(), packet.size()), ErrorHandler::InvalidCRC)) {
 			return {};
 		}
 
 		payloadLength -= CRCHelper::CRCField;
 	}
 
-	const etl::span<const uint8_t> SecondaryHeaderAndData(data + CCSDSPrimaryHeaderSize, payloadLength);
+	const etl::span<const uint8_t> SecondaryHeaderAndData = packet.subspan(CCSDSPrimaryHeaderSize, payloadLength);
 	const auto SecondaryHeader = (packetType == Message::TC) ? parseECSSTCHeader(SecondaryHeaderAndData, message)
 	                                                         : parseECSSTMHeader(SecondaryHeaderAndData, message);
 	if (not SecondaryHeader.has_value()) {

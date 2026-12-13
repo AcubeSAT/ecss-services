@@ -148,6 +148,10 @@ public:
 		 * PMON Check transition cannot be stored because the internal buffer is full
 		 */
 		PMONCheckTransitionsFull = 26,
+		/**
+		 * A stored event-action request is no longer a valid TC packet (ST[19])
+		 */
+		InvalidStoredEventAction = 27,
 	};
 
 	/**

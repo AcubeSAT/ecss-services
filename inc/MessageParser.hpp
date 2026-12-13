@@ -7,6 +7,7 @@
 #include "etl/array.h"
 #include "etl/span.h"
 #include <etl/expected.h>
+#include <etl/optional.h>
 
 /**
  * The size of a TC packet without application data. It counts the primary header, the secondary header and the CRC
@@ -53,10 +54,16 @@ public:
 	/**
 	 * Reads the size of a CCSDS packet from the packet data length field of its primary header
 	 *
-	 * @param data The packet, of at least @ref CCSDSPrimaryHeaderSize bytes
-	 * @return The size of the packet, including its primary header
+	 * @param packet The available bytes at the start of a packet
+	 * @return The declared size including the primary header, or no value if the header is incomplete
 	 */
-	static uint32_t readPacketSize(const uint8_t* data);
+	static etl::optional<uint32_t> readPacketSize(const etl::span<const uint8_t>& packet);
+
+	/**
+	 * Returns the complete CCSDS packet at byte @p position in the data of @p message.
+	 * Returns an empty span if the header or the declared packet extends past the data.
+	 */
+	static etl::span<const uint8_t> packetAt(const Message& message, uint32_t position);
 
 	/**
 	 * Parse a message that contains the CCSDS and ECSS packet headers, as well as the data
@@ -65,11 +72,10 @@ public:
 	 *
 	 * A secondary header that fails its checks is reported as a failed acceptance of the message.
 	 *
-	 * @param data The data of the message (not null-terminated)
-	 * @param length The size of the message
+	 * @param packet The packet
 	 * @return A new object that represents the parsed message
 	 */
-	static Message parse(const uint8_t* data, uint32_t length);
+	static Message parse(const etl::span<const uint8_t>& packet);
 
 	/**
 	 * Parse a packet that another request carries, without reporting a failed acceptance
@@ -113,7 +119,7 @@ private:
 	 *
 	 * @param reportFailedAcceptance Whether a secondary header that fails its checks is reported as a failed acceptance
 	 */
-	static Message parsePacket(const uint8_t* data, uint32_t length, bool reportFailedAcceptance);
+	static Message parsePacket(const etl::span<const uint8_t>& packet, bool reportFailedAcceptance);
 
 	/**
 	 * Parse the ECSS Telecommand packet secondary header
