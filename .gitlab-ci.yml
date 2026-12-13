@@ -213,8 +213,7 @@ ikos:
    interruptible: true
    image: spacedot/ikos:3.0
    stage: analyze
-   before_script:
-     - mkdir ikos-report
+   timeout: 10 minutes
    script:
      - cd $CI_PROJECT_DIR
      - conan profile detect --force
@@ -224,13 +223,12 @@ ikos:
      - conan remote login -p $CONAN_PASSWORD conan $CONAN_USER
      - conan install . --output-folder conan-build --build=missing -pr conan-profile
      - ikos-scan cmake . -DCMAKE_TOOLCHAIN_FILE=conan-build/Debug/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
-     # Decline the automatic whole-program run. Analyze each function independently.
-     - echo n | ikos-scan make x86_services
-     # Skip the costly pointer prepass specific to intra mode. Keep all default checkers.
-     - ikos --proc=intra --no-pointer -o ikos-report/output.db x86_services.bc
-     - if [ -r /sys/fs/cgroup/memory.peak ]; then grep -H . /sys/fs/cgroup/memory.peak; fi
-     - ikos-report -o=ikos-report/ikos-report.txt ikos-report/output.db
+     # Decline the automatic whole-program run. Reuse the bitcode for all checks.
+     - echo n | ikos-scan make -j$(nproc) x86_services
+     - ulimit -v 4194304 # 4 GiB per process
+     - python3 ci/run_ikos.py
    artifacts:
+     when: always
      paths:
        - ./ikos-report
 tests:
