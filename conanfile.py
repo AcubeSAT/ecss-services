@@ -48,10 +48,15 @@ class ECSSServicesRecipe(ConanFile):
         cmake_layout(self, build_folder=".")
         self.cpp.source.includedirs = ["inc"]
 
+    @property
+    def _build_tests(self):
+        return self.settings.arch != 'armv7' and not self.conf.get("tools.build:skip_test", check_type=bool)
+
     def generate(self):
         tc = CMakeToolchain(self)
         if self.settings.arch != 'armv7':
             tc.variables["X86_BUILD"] = True
+            tc.variables["CMAKE_DISABLE_FIND_PACKAGE_Catch2"] = not self._build_tests
         tc.variables["PLATFORM_DEFINITIONS_PATH"] = self.options.platform_definitions_path
 
         # Instead of prefixing all cmake presets with "conan", we prefix them with the selected build directory by the
@@ -84,5 +89,7 @@ class ECSSServicesRecipe(ConanFile):
     def requirements(self):
         self.requires("etl/20.37.2", transitive_headers=True)
         self.requires("logger/[~1.1]", transitive_headers=True)
-        if self.settings.arch != 'armv7':
-            self.requires("catch2/3.3.1")
+
+    def build_requirements(self):
+        if self._build_tests:
+            self.test_requires("catch2/3.3.1")
