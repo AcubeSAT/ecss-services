@@ -9,9 +9,6 @@ workflow:
     # Only branch and tag pipelines, as before: with workflow rules, jobs without rules would also run in MR pipelines
     - if: $CI_COMMIT_BRANCH || $CI_COMMIT_TAG
 
-variables:
-  GIT_SUBMODULE_STRATEGY: recursive
-
 stages:
   - build
   - analyze
@@ -19,8 +16,25 @@ stages:
   - deploy
 
 
-check-build:
+.host:
   interruptible: true
+  needs: []
+  variables:
+    CONAN_PROFILE: default
+    SKIP_TEST: "True"
+  before_script:
+    - conan profile detect --force
+    - mkdir -p conan-build
+    - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
+    - conan remote login -p "$CONAN_PASSWORD" conan "$CONAN_USER"
+    - |
+      if [ "$SKIP_TEST" = "False" ] && [ -f conan-build/catch2.tgz ]; then
+        conan cache restore conan-build/catch2.tgz || conan remove "catch2/*" -c
+      fi
+    - conan install . --output-folder conan-build --build=missing -pr "$CONAN_PROFILE" -c tools.build:skip_test="$SKIP_TEST"
+
+check-build:
+  extends: .host
   image: spacedot/build-base
   stage: build
   variables:
@@ -28,11 +42,6 @@ check-build:
     CLICOLOR_FORCE: 1 # Necessary for cmake to output colours
   script:
     - python3 ci/report_service_sizes.py --self-test
-    - conan profile detect --force
-    - mkdir conan-build
-    - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
-    - conan remote login -p $CONAN_PASSWORD conan $CONAN_USER
-    - conan install . --output-folder conan-build --build=missing
     - cmake . -DCMAKE_CXX_FLAGS="-Wall -Wextra -pedantic -fdiagnostics-color=always" -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release
     - make -j$(nproc)
 
@@ -127,7 +136,9 @@ service-sizes:
   interruptible: true
   image: spacedot/build-base
   stage: analyze
-  dependencies:
+  variables:
+    GIT_STRATEGY: empty
+  needs:
     - firmware-obc
     - firmware-adcs
     - firmware-su
@@ -142,14 +153,13 @@ service-sizes:
 
 cppcheck:
   interruptible: true
+  needs: []
   image: spacedot/cppcheck:2.8
   stage: analyze
   before_script:
     - cppcheck --version
   script:
-    - cd $CI_PROJECT_DIR
-    - cppcheck --enable=all --addon=misra --suppressions-list=./ci/suppressions.txt --force --inline-suppr --error-exitcode=1 \
-      -j $(nproc) --xml --xml-version=2 2>report.xml -I ./inc ./src -i ./src/Platform -i ./inc/Platform
+    - ci/cppcheck.sh "$(nproc)"
   after_script:
     - mkdir cppcheck-html-report
     - cppcheck-htmlreport --source-dir=. --title=html-report --file=report.xml --report-dir=cppcheck-html-report
@@ -158,19 +168,18 @@ cppcheck:
     paths:
       - ./cppcheck-html-report
 
-clang-tidy:
-  interruptible: true
+.clang-tools:
+  extends: .host
   image: spacedot/clang-tools:13.0.0-html-1.4.1
   stage: analyze
+
+clang-tidy:
+  extends: .clang-tools
+  tags:
+    - saas-linux-medium-amd64
   script:
-    - cd $CI_PROJECT_DIR
-    - conan profile detect --force
-    - mkdir conan-build
-    - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
-    - conan remote login -p $CONAN_PASSWORD conan $CONAN_USER
-    - conan install . --output-folder conan-build --build=missing
     - cmake -B ./build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release
-    - clang-tidy -p $CI_PROJECT_DIR/build/compile_commands.json --config-file=$CI_PROJECT_DIR/ci/.clang-tidy --use-color `find $CI_PROJECT_DIR/src $CI_PROJECT_DIR/inc -not -path "*/Platform/*" -type f -regextype posix-egrep -regex '.*\.(cpp|hpp|c|h)'` | tee clang-tidy-output.log
+    - ci/clang-tidy.sh ./build "$(nproc)"
   after_script:
     - sed -e 's/\x1b\[[0-9;]*m//g' -i clang-tidy-output.log
     - mkdir clang-tidy-html-report
@@ -182,25 +191,20 @@ clang-tidy:
       - ./clang-tidy-html-report
 
 clang-analyzer:
-   interruptible: true
-   image: spacedot/clang-tools:13.0.0-html-1.4.1
-   stage: analyze
-   before_script:
-     - mkdir scan-build-html-report
-   script:
-     - cd $CI_PROJECT_DIR
-     - conan profile detect --force
-     - mkdir conan-build
-     - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
-     - conan remote login -p $CONAN_PASSWORD conan $CONAN_USER
-     - conan install . --output-folder conan-build --build=missing
-     - scan-build cmake ./ -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release
-     - scan-build -o ./scan-build-html-report make
-   artifacts:
-     paths:
-       - ./scan-build-html-report
+  extends: .clang-tools
+  script:
+    - mkdir scan-build-html-report
+    - scan-build --use-cc=clang --use-c++=clang++ cmake . -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release
+    - scan-build --use-cc=clang --use-c++=clang++ -o ./scan-build-html-report make -j$(nproc)
+  artifacts:
+    paths:
+      - ./scan-build-html-report
+
 doxygen:
   interruptible: true
+  needs: []
+  variables:
+    GIT_SUBMODULE_STRATEGY: recursive
   image: spacedot/doxygen:1.9.4-4-awesomecss-1.6.0
   stage: analyze
   script:
@@ -209,80 +213,90 @@ doxygen:
   artifacts:
     paths:
       - ./docs/html
+
 ikos:
-   interruptible: true
-   image: spacedot/ikos:3.0
-   stage: analyze
-   timeout: 10 minutes
-   script:
-     - cd $CI_PROJECT_DIR
-     - conan profile detect --force
-     - cp conan-profile /root/.conan2/profiles/
-     - mkdir conan-build
-     - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
-     - conan remote login -p $CONAN_PASSWORD conan $CONAN_USER
-     - conan install . --output-folder conan-build --build=missing -pr conan-profile
-     - ikos-scan cmake . -DCMAKE_TOOLCHAIN_FILE=conan-build/Debug/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
-     # Decline the automatic whole-program run. Reuse the bitcode for all checks.
-     - echo n | ikos-scan make -j$(nproc) x86_services
-     - ulimit -v 4194304 # 4 GiB per process
-     - python3 ci/run_ikos.py
-   artifacts:
-     when: always
-     paths:
-       - ./ikos-report
-tests:
-  interruptible: true
+  extends: .host
+  image: spacedot/ikos:3.0
+  stage: analyze
+  timeout: 10 minutes
+  variables:
+    CONAN_PROFILE: ./conan-profile
+  script:
+    - ikos-scan cmake . -DCMAKE_TOOLCHAIN_FILE=conan-build/Debug/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
+    # Decline the automatic whole-program run. Reuse the bitcode for all checks.
+    - echo n | ikos-scan make -j$(nproc) x86_services
+    - ulimit -v 4194304 # 4 GiB per process
+    - python3 ci/run_ikos.py
+  artifacts:
+    when: always
+    paths:
+      - ./ikos-report
+
+.test:
+  extends: .host
   image: spacedot/coverage:gcovr-6.0-lcov-1.15.5a0
   stage: test
+  tags:
+    - saas-linux-medium-amd64
   when: always
-  before_script:
-    - mkdir gcovr
+  variables:
+    SKIP_TEST: "False"
+  cache:
+    key:
+      prefix: catch2
+      files:
+        - conanfile.py
+        - .gitlab-ci.yml
+    paths:
+      - conan-build/catch2.tgz
+    policy: pull
+
+tests:
+  extends: .test
+  cache:
+    policy: pull-push
   script:
-    - cd $CI_PROJECT_DIR
-    - conan profile detect --force
-    - mkdir conan-build
-    - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
-    - conan remote login -p $CONAN_PASSWORD conan $CONAN_USER
-    - conan install . --output-folder conan-build --build=missing
-    - cmake . -DCMAKE_CXX_FLAGS="-g -O0 --coverage" -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release && make tests -j$(nproc)
+    - conan cache save "catch2/*:*" --file conan-build/catch2.tgz
+    - mkdir gcovr
+    - cmake . -DCMAKE_CXX_FLAGS_RELEASE="-g -O0 -DNDEBUG -Wall -Wextra -pedantic --coverage" -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release
+    - make tests -j$(nproc)
     - lcov -q --capture --initial --directory . -o coverage_base
     - ./tests --colour-mode ansi
     - lcov -q --capture --directory . -o coverage_tests
     - lcov -q -a coverage_base -a coverage_tests -o coverage_total_unfiltered
     - lcov -q --remove coverage_total_unfiltered "${PWD}/lib/*" "${PWD}/CMakeFiles/*" "${PWD}/test/*" "${PWD}/src/main.cpp" -o coverage_total_filtered
-    - gcovr -s -p -e "^.*(test|lib|main.cpp|CMakeFiles)" --html --html-details --html-title "Code coverage ${CI_PROJECT_NAME}/${CI_COMMIT_REF_NAME}" -o ./gcovr/gcovr.html
-    - gcovr -e "^.*(test|lib|main.cpp|CMakeFiles)"
+    - gcovr -s -p -e "^.*(test|lib|main.cpp|CMakeFiles)" --html-details ./gcovr/gcovr.html --html-title "Code coverage ${CI_PROJECT_NAME}/${CI_COMMIT_REF_NAME}" --txt -
     - genhtml --demangle-cpp -t "${CI_COMMIT_REF_NAME}" --html-epilog ci/page_style/epilog.html -o ./gcovr coverage_total_filtered
   artifacts:
     paths:
       - ./gcovr
+
 ubsan:
-  image: spacedot/coverage:gcovr-6.0-lcov-1.15.5a0
-  stage: test
-  when: always
+  extends: .test
   variables:
     UBSAN_OPTIONS: print_stacktrace=1
   script:
-    - conan profile detect --force
-    - mkdir conan-build
-    - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
-    - conan remote login -p $CONAN_PASSWORD conan $CONAN_USER
-    - conan install . --output-folder conan-build --build=missing
-    - cmake . -DCMAKE_CXX_FLAGS="-g -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all" -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release
+    - cmake . -DCMAKE_CXX_FLAGS_RELEASE="-g -O0 -DNDEBUG -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all" -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release
     - make tests -j$(nproc)
     - ./tests --colour-mode ansi
+
 pages:
   interruptible: false
+  variables:
+    GIT_STRATEGY: empty
+  dependencies:
+    - tests
+    - ikos
+    - doxygen
+    - clang-analyzer
+    - clang-tidy
+    - cppcheck
   image: spacedot/build-base:latest
   stage: deploy
   script:
     - mkdir .public
     - cp -r ./docs/html ./.public/docs
     - cp -r ./{gcovr,ikos-report,scan-build-html-report,clang-tidy-html-report,cppcheck-html-report} ./.public/
-    - cp -r ./{gcovr,ikos-report,cppcheck-html-report} ./.public/
-    - ls ./.public
-    - find ./.public
     - mv .public public
   after_script:
     - "echo Artifacts for this build: ${CI_JOB_URL}/artifacts/browse"
@@ -295,6 +309,7 @@ pages:
 
 conan:
   interruptible: false
+  dependencies: []
   image: spacedot/build-base
   stage: deploy
   variables:
@@ -305,7 +320,7 @@ conan:
     - cp conan-profile /root/.conan2/profiles/
     - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
     - conan remote login -p $CONAN_PASSWORD conan $CONAN_USER
-    - conan create . --build=missing -pr conan-profile
+    - conan create . --build=missing -pr conan-profile -c tools.build:skip_test=True
     - conan upload "ecss-services/*" -r conan -c
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

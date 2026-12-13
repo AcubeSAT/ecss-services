@@ -80,6 +80,10 @@ IF (X86_BUILD)
                 ${test_main_SRC}
                 ${test_SRC})
         target_link_libraries(tests PRIVATE etl log_common common Catch2::Catch2WithMain)
+        target_precompile_headers(tests PRIVATE <catch2/catch_all.hpp>)
+        # Platform sources do not use Catch2. The test entry points define their own Catch2 macros.
+        set_source_files_properties(${test_x86_shared_SRC} test/tests.cpp test/TestPlatform.cpp
+                PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     ENDIF()
 ENDIF()
 if(MSVC)
