@@ -248,11 +248,14 @@ public:
 	 */
 	static bool isFailureReport(Message report, RequestVerificationService::MessageType type, ErrorCode error) {
 		constexpr size_t RequestIdSize = sizeof(uint32_t);
+		const size_t stepSize = (type == RequestVerificationService::FailedProgressOfExecution ? sizeof(StepId) : 0U);
+		const size_t errorOffset = RequestIdSize + stepSize;
 		if (report.packetType != Message::TM || report.serviceType != RequestVerificationService::ServiceType ||
-		    report.messageType != type || report.dataSize != RequestIdSize + sizeof(ErrorCode)) {
+		    report.messageType != type || report.dataSize != errorOffset + sizeof(ErrorCode)) {
 			return false;
 		}
-		report.skipBytes(RequestIdSize);
+		report.resetRead();
+		report.skipBytes(errorOffset);
 		return report.read<ErrorCode>() == error;
 	}
 
@@ -283,4 +286,4 @@ public:
 	}
 };
 
-#endif // ECSS_SERVICES_TESTS_SERVICES_SERVICETESTS_HPP
+#endif
