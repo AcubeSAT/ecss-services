@@ -1,6 +1,7 @@
 #ifndef ECSS_SERVICES_FILEMANAGEMENTSERVICE_HPP
 #define ECSS_SERVICES_FILEMANAGEMENTSERVICE_HPP
 
+#include <etl/optional.h>
 #include "ErrorHandler.hpp"
 #include "Helpers/Filesystem.hpp"
 #include "Service.hpp"
@@ -509,6 +510,14 @@ private:
 	using Path = Filesystem::Path;
 
 	/**
+	 * The two path fields that identify a file or directory in a request.
+	 */
+	struct ObjectLocation {
+		ObjectPath repository{""};
+		ObjectPath name{""};
+	};
+
+	/**
 	 * Reports a directory read failure for TC[23,7] or TC[23,12].
 	 */
 	static void reportDirectoryReadError(const Message& message, Filesystem::Error error);
@@ -548,22 +557,15 @@ private:
 	 * Converts the next path field in @p message to the form used in reports.
 	 * For example, "/logs//today/" becomes "logs/today".
 	 * @param message The request positioned at the length of the path field.
-	 * @param path The path without leading or trailing slashes and with one slash between components.
-	 * @return true if the entire field was read, even if its length was zero.
-	 * @return false if the field is incomplete or too long for @p path.
+	 * @return The normalized path, or etl::nullopt if the field is invalid. An empty repository selects the root.
 	 */
-	[[nodiscard]] static bool readAndNormalizePath(Message& message, ObjectPath& path);
+	[[nodiscard]] static etl::optional<ObjectPath> readAndNormalizePath(Message& message);
 
 	/**
-	 * Reads the repository path followed by the name of the file or directory within it.
-	 * @param message The request positioned at the repository path field.
-	 * @param repositoryPath The normalized repository path.
-	 * @param objectName The normalized file or directory name.
-	 * @return true if both fields were read, false otherwise.
+	 * Reads both path fields of a file or directory.
+	 * @return The normalized repository and object name, or etl::nullopt if either field is invalid.
 	 */
-	[[nodiscard]] static bool readObjectPath(Message& message, ObjectPath& repositoryPath, ObjectPath& objectName) {
-		return readAndNormalizePath(message, repositoryPath) && readAndNormalizePath(message, objectName);
-	}
+	[[nodiscard]] static etl::optional<ObjectLocation> readObjectPath(Message& message);
 
 	/**
 	 * Converts a repository path from a request to an absolute filesystem path.

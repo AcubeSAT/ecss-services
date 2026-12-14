@@ -302,7 +302,8 @@ TEST_CASE("File attributes report TM[23,4]", "[service][st23]") {
 	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "st23");
 	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "report");
 	CHECK(report.readUint32() == fileContents.size());
-	CHECK_FALSE(report.readBoolean());
+	const bool isLocked = report.readBoolean();
+	CHECK_FALSE(isLocked);
 	CHECK(report.readPosition == report.dataSize);
 
 	fs::remove_all("st23");
@@ -541,7 +542,10 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		const char* repositoryPath = GENERATE("/st23/sub/", "//st23///sub//");
 		const std::string foundFile = "st23/sub/file.txt";
 		fs::create_directories("st23/sub");
-		std::ofstream(foundFile).close();
+		{
+			std::ofstream file(foundFile);
+			REQUIRE(file.is_open());
+		}
 
 		requestFindFiles(repositoryPath, "*.txt");
 		CHECK(ServiceTests::hasNoErrors());
@@ -1825,6 +1829,14 @@ TEST_CASE("An invalid repository field in TC[23,19-21] leaves active copies unch
 		checkTruncatedRequest(request);
 	}
 
+	SECTION("Reject a null byte in the repository path") {
+		request.appendUint16(1);
+		request.appendUint8(0);
+		MessageParser::execute(request);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectPathIsInvalid));
+		CHECK(ServiceTests::countErrors() == 1);
+	}
+
 	SECTION("The repository path is too long") {
 		constexpr size_t Length = Filesystem::ObjectPathSize + 1;
 		const std::string path(Length, 's');
@@ -1899,8 +1911,9 @@ TEST_CASE("Suspend/Resume/Abort operations in path TC[23,19-21]", "[service][st2
 		using Type = FileManagementService::MessageType;
 		auto& operation = registerFileCopyOperation(OperationId, State::IN_PROGRESS,
 		                                           "st23//source/file", "st23///destination/file");
+		REQUIRE(operation.state == State::IN_PROGRESS);
 		requestFileCopyOperationsInPath(Type::SuspendFileCopyOperationInPath, "st23//source");
-		CHECK(operation.state == State::ON_HOLD);
+		REQUIRE(operation.state == State::ON_HOLD);
 		requestFileCopyOperationsInPath(Type::ResumeFileCopyOperationInPath, TargetRepository);
 		CHECK(operation.state == State::PENDING);
 		CHECK(ServiceTests::hasNoErrors());

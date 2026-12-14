@@ -11,16 +11,18 @@
 using namespace FilepathValidators;
 
 void FileManagementService::createFile(Message& message) {
-	ObjectPath repositoryPath("");
-	ObjectPath fileName("");
-	if (not message.assertTC(ServiceType, CreateFile) || not readObjectPath(message, repositoryPath, fileName) ||
-	    not checkRemainingBytes(message, sizeof(uint32_t) + sizeof(uint8_t))) {
+	if (not message.assertTC(ServiceType, CreateFile)) {
 		return;
 	}
 
-	const auto fullPath = getFullPath(repositoryPath, fileName);
+	const auto object = readObjectPath(message);
+	if (not object || not checkRemainingBytes(message, sizeof(uint32_t) + sizeof(uint8_t))) {
+		return;
+	}
+
+	const auto fullPath = getFullPath(object->repository, object->name);
 	if (not checkNoWildcard(message, fullPath) ||
-	    not checkRepository(message, getRepositoryPath(repositoryPath), ErrorHandler::ObjectDoesNotExist)) {
+	    not checkRepository(message, getRepositoryPath(object->repository), ErrorHandler::ObjectDoesNotExist)) {
 		return;
 	}
 
@@ -45,15 +47,18 @@ void FileManagementService::createFile(Message& message) {
 }
 
 void FileManagementService::deleteFile(Message& message) {
-	ObjectPath repositoryPath("");
-	ObjectPath fileName("");
-	if (not message.assertTC(ServiceType, DeleteFile) || not readObjectPath(message, repositoryPath, fileName)) {
+	if (not message.assertTC(ServiceType, DeleteFile)) {
 		return;
 	}
 
-	const auto fullPath = getFullPath(repositoryPath, fileName);
+	const auto object = readObjectPath(message);
+	if (not object) {
+		return;
+	}
+
+	const auto fullPath = getFullPath(object->repository, object->name);
 	if (not checkNoWildcard(message, fullPath) ||
-	    not checkRepository(message, getRepositoryPath(repositoryPath), ErrorHandler::ObjectPathIsInvalid)) {
+	    not checkRepository(message, getRepositoryPath(object->repository), ErrorHandler::ObjectPathIsInvalid)) {
 		return;
 	}
 
@@ -76,13 +81,16 @@ void FileManagementService::deleteFile(Message& message) {
 }
 
 void FileManagementService::reportAttributes(Message& message) {
-	ObjectPath repositoryPath("");
-	ObjectPath fileName("");
-	if (not message.assertTC(ServiceType, ReportAttributes) || not readObjectPath(message, repositoryPath, fileName)) {
+	if (not message.assertTC(ServiceType, ReportAttributes)) {
 		return;
 	}
 
-	const auto fullPath = getFullPath(repositoryPath, fileName);
+	const auto object = readObjectPath(message);
+	if (not object) {
+		return;
+	}
+
+	const auto fullPath = getFullPath(object->repository, object->name);
 	if (not checkNoWildcard(message, fullPath)) {
 		return;
 	}
@@ -90,7 +98,7 @@ void FileManagementService::reportAttributes(Message& message) {
 	using namespace Filesystem;
 	auto fileAttributeResult = getFileAttributes(fullPath);
 	if (fileAttributeResult.has_value()) {
-		fileAttributeReport(repositoryPath, fileName, fileAttributeResult.value());
+		fileAttributeReport(object->repository, object->name, fileAttributeResult.value());
 		return;
 	}
 
@@ -128,13 +136,16 @@ void FileManagementService::unlockFile(Message& message) {
 }
 
 void FileManagementService::setFileLock(Message& message, MessageType type) {
-	ObjectPath repositoryPath("");
-	ObjectPath fileName("");
-	if (not message.assertTC(ServiceType, type) || not readObjectPath(message, repositoryPath, fileName)) {
+	if (not message.assertTC(ServiceType, type)) {
 		return;
 	}
 
-	const auto fullPath = getFullPath(repositoryPath, fileName);
+	const auto object = readObjectPath(message);
+	if (not object) {
+		return;
+	}
+
+	const auto fullPath = getFullPath(object->repository, object->name);
 	if (not checkNoWildcard(message, fullPath)) {
 		return;
 	}
@@ -157,14 +168,17 @@ void FileManagementService::setFileLock(Message& message, MessageType type) {
 }
 
 void FileManagementService::findFiles(Message& message) {
-	ObjectPath repositoryPath("");
-	ObjectPath searchPattern("");
-	if (not message.assertTC(ServiceType, FindFiles) || not readAndNormalizePath(message, repositoryPath) ||
-	    not message.readOctetString(searchPattern)) {
+	if (not message.assertTC(ServiceType, FindFiles)) {
 		return;
 	}
 
-	const auto repositoryFullPath = getRepositoryPath(repositoryPath);
+	const auto repositoryPath = readAndNormalizePath(message);
+	ObjectPath searchPattern("");
+	if (not repositoryPath || not message.readOctetString(searchPattern)) {
+		return;
+	}
+
+	const auto repositoryFullPath = getRepositoryPath(*repositoryPath);
 	if (not checkNoWildcard(message, repositoryFullPath) ||
 	    not checkRepository(message, repositoryFullPath, ErrorHandler::ObjectPathIsInvalid)) {
 		return;
@@ -181,7 +195,7 @@ void FileManagementService::findFiles(Message& message) {
 		return;
 	}
 
-	const size_t headerSize = sizeof(uint16_t) + repositoryPath.size() + sizeof(uint16_t) + searchPattern.size() + sizeof(uint8_t);
+	const size_t headerSize = sizeof(uint16_t) + repositoryPath->size() + sizeof(uint16_t) + searchPattern.size() + sizeof(uint8_t);
 	const auto& paths = foundFiles.paths;
 	const size_t reportSize = std::accumulate(paths.begin(), paths.end(), headerSize, [](size_t size, const auto& path) {
 		return size + sizeof(uint16_t) + path.size();
@@ -191,7 +205,7 @@ void FileManagementService::findFiles(Message& message) {
 		return;
 	}
 
-	foundFilesReport(repositoryPath, searchPattern, foundFiles);
+	foundFilesReport(*repositoryPath, searchPattern, foundFiles);
 }
 
 void FileManagementService::foundFilesReport(const ObjectPath& repositoryPath, const ObjectPath& searchPattern,
@@ -208,16 +222,18 @@ void FileManagementService::foundFilesReport(const ObjectPath& repositoryPath, c
 }
 
 void FileManagementService::createDirectory(Message& message) {
-	ObjectPath repositoryPath("");
-	ObjectPath directoryPath("");
-	if (not message.assertTC(ServiceType, CreateDirectory) ||
-	    not readObjectPath(message, repositoryPath, directoryPath)) {
+	if (not message.assertTC(ServiceType, CreateDirectory)) {
 		return;
 	}
 
-	const auto fullPath = getFullPath(repositoryPath, directoryPath);
+	const auto object = readObjectPath(message);
+	if (not object) {
+		return;
+	}
+
+	const auto fullPath = getFullPath(object->repository, object->name);
 	if (not checkNoWildcard(message, fullPath) ||
-	    not checkRepository(message, getRepositoryPath(repositoryPath), ErrorHandler::ObjectDoesNotExist)) {
+	    not checkRepository(message, getRepositoryPath(object->repository), ErrorHandler::ObjectDoesNotExist)) {
 		return;
 	}
 
@@ -230,16 +246,18 @@ void FileManagementService::createDirectory(Message& message) {
 }
 
 void FileManagementService::deleteDirectory(Message& message) {
-	ObjectPath repositoryPath("");
-	ObjectPath directoryPath("");
-	if (not message.assertTC(ServiceType, DeleteDirectory) ||
-	    not readObjectPath(message, repositoryPath, directoryPath)) {
+	if (not message.assertTC(ServiceType, DeleteDirectory)) {
 		return;
 	}
 
-	const auto fullPath = getFullPath(repositoryPath, directoryPath);
+	const auto object = readObjectPath(message);
+	if (not object) {
+		return;
+	}
+
+	const auto fullPath = getFullPath(object->repository, object->name);
 	if (not checkNoWildcard(message, fullPath) ||
-	    not checkRepository(message, getRepositoryPath(repositoryPath), ErrorHandler::ObjectPathIsInvalid)) {
+	    not checkRepository(message, getRepositoryPath(object->repository), ErrorHandler::ObjectPathIsInvalid)) {
 		return;
 	}
 
@@ -259,28 +277,32 @@ void FileManagementService::deleteDirectory(Message& message) {
 }
 
 void FileManagementService::renameDirectory(Message& message) {
-	ObjectPath repositoryPath("");
-	ObjectPath oldDirectoryName("");
-	ObjectPath newDirectoryName("");
-	if (not message.assertTC(ServiceType, RenameDirectory) ||
-	    not readObjectPath(message, repositoryPath, oldDirectoryName) ||
-	    not readAndNormalizePath(message, newDirectoryName)) {
+	if (not message.assertTC(ServiceType, RenameDirectory)) {
 		return;
 	}
 
-	const auto oldFullPath = getFullPath(repositoryPath, oldDirectoryName);
-	const auto newFullPath = getFullPath(repositoryPath, newDirectoryName);
+	const auto object = readObjectPath(message);
+	if (not object) {
+		return;
+	}
+	const auto newDirectoryName = readAndNormalizePath(message);
+	if (not newDirectoryName) {
+		return;
+	}
+
+	const auto oldFullPath = getFullPath(object->repository, object->name);
+	const auto newFullPath = getFullPath(object->repository, *newDirectoryName);
 	if (not checkNoWildcard(message, oldFullPath) || not checkNoWildcard(message, newFullPath) ||
-	    not checkRepository(message, getRepositoryPath(repositoryPath), ErrorHandler::ObjectPathIsInvalid)) {
+	    not checkRepository(message, getRepositoryPath(object->repository), ErrorHandler::ObjectPathIsInvalid)) {
 		return;
 	}
 
-	if (not isValidObjectName(oldDirectoryName) || Filesystem::getNodeType(oldFullPath) != Filesystem::NodeType::Directory) {
+	if (not isValidObjectName(object->name) || Filesystem::getNodeType(oldFullPath) != Filesystem::NodeType::Directory) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
 	}
 
-	if (not isValidObjectName(newDirectoryName) || Filesystem::getNodeType(newFullPath)) {
+	if (not isValidObjectName(*newDirectoryName) || Filesystem::getNodeType(newFullPath)) {
 		ErrorHandler::reportError(message, ErrorHandler::ExecutionStartErrorType::ObjectPathIsInvalid);
 		return;
 	}
@@ -297,13 +319,16 @@ void FileManagementService::renameDirectory(Message& message) {
 }
 
 void FileManagementService::reportSummaryDirectory(Message& message) {
-	ObjectPath repositoryPath("");
-	if (not message.assertTC(ServiceType, ReportSummaryDirectory) ||
-	    not readAndNormalizePath(message, repositoryPath)) {
+	if (not message.assertTC(ServiceType, ReportSummaryDirectory)) {
 		return;
 	}
 
-	const auto fullPath = getRepositoryPath(repositoryPath);
+	const auto repositoryPath = readAndNormalizePath(message);
+	if (not repositoryPath) {
+		return;
+	}
+
+	const auto fullPath = getRepositoryPath(*repositoryPath);
 	if (not checkNoWildcard(message, fullPath) ||
 	    not checkRepository(message, fullPath, ErrorHandler::ObjectPathIsInvalid)) {
 		return;
@@ -316,7 +341,7 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 	}
 
 	const auto& summary = result.value();
-	const size_t headerSize = sizeof(uint16_t) + repositoryPath.size() + sizeof(uint8_t);
+	const size_t headerSize = sizeof(uint16_t) + repositoryPath->size() + sizeof(uint8_t);
 	const auto& notifications = summary.notifications;
 	const size_t reportSize = std::accumulate(notifications.begin(), notifications.end(), headerSize, [](size_t size, const auto& notification) {
 		return size + sizeof(notification.nodeType) + sizeof(uint16_t) + notification.objectName.size();
@@ -326,7 +351,7 @@ void FileManagementService::reportSummaryDirectory(Message& message) {
 		return;
 	}
 
-	summaryDirectoryReport(repositoryPath, summary);
+	summaryDirectoryReport(*repositoryPath, summary);
 }
 
 void FileManagementService::summaryDirectoryReport(const ObjectPath& repositoryPath,
@@ -401,12 +426,16 @@ void FileManagementService::updateFileCopyOperations(Message& message, MessageTy
 }
 
 void FileManagementService::updateFileCopyOperationsInPath(Message& message, MessageType type) {
-	ObjectPath requestedPath("");
-	if (not message.assertTC(ServiceType, type) || not readAndNormalizePath(message, requestedPath)) {
+	if (not message.assertTC(ServiceType, type)) {
 		return;
 	}
 
-	const auto repositoryPath = getRepositoryPath(requestedPath);
+	const auto requestedPath = readAndNormalizePath(message);
+	if (not requestedPath) {
+		return;
+	}
+
+	const auto repositoryPath = getRepositoryPath(*requestedPath);
 	bool foundActiveOperation = false;
 	for (auto& operation: fileCopyOperations) {
 		if (not operation.isActive()) {
@@ -488,14 +517,33 @@ void FileManagementService::collapseRepeatedSlashes(etl::istring& path) {
 	path.resize(length);
 }
 
-bool FileManagementService::readAndNormalizePath(Message& message, ObjectPath& path) {
-	if (not message.readOctetString(path)) {
-		return false;
+etl::optional<FileManagementService::ObjectPath> FileManagementService::readAndNormalizePath(Message& message) {
+	etl::optional<ObjectPath> path;
+	path.emplace("");
+	if (not message.readOctetString(*path) ||
+	    not ErrorHandler::assertRequest(path->find('\0') == ObjectPath::npos, message, ErrorHandler::ObjectPathIsInvalid)) {
+		path.reset();
+		return path;
 	}
 
-	etl::trim_from(path, "/");
-	collapseRepeatedSlashes(path);
-	return true;
+	etl::trim_from(*path, "/");
+	collapseRepeatedSlashes(*path);
+	return path;
+}
+
+etl::optional<FileManagementService::ObjectLocation> FileManagementService::readObjectPath(Message& message) {
+	etl::optional<ObjectLocation> object;
+	const auto repository = readAndNormalizePath(message);
+	if (not repository) {
+		return object;
+	}
+	const auto name = readAndNormalizePath(message);
+	if (name) {
+		object.emplace();
+		object->repository = *repository;
+		object->name = *name;
+	}
+	return object;
 }
 
 void FileManagementService::startFileCopy(Message& message, const FileCopyOperation::Type operationType) {
@@ -504,18 +552,17 @@ void FileManagementService::startFileCopy(Message& message, const FileCopyOperat
 	}
 
 	const auto operationId = message.read<FileCopyOperationId>();
-	ObjectPath repositoryPath("");
-	ObjectPath fileName("");
-	if (not readObjectPath(message, repositoryPath, fileName)) {
+	const auto source = readObjectPath(message);
+	if (not source) {
 		return;
 	}
-	const auto sourceFullPath = getFullPath(repositoryPath, fileName);
-
-	if (not readObjectPath(message, repositoryPath, fileName)) {
+	const auto target = readObjectPath(message);
+	if (not target) {
 		return;
 	}
-	const auto targetFullPath = getFullPath(repositoryPath, fileName);
 
+	const auto sourceFullPath = getFullPath(source->repository, source->name);
+	const auto targetFullPath = getFullPath(target->repository, target->name);
 	if (validateFileCopyOperationRegistration(message, operationId, sourceFullPath, targetFullPath, operationType)) {
 		Filesystem::startFileCopyOperation(operationId);
 	}
