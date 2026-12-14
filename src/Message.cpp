@@ -2,6 +2,7 @@
 #include <ErrorHandler.hpp>
 #include <MessageParser.hpp>
 #include <cstring>
+#include <limits>
 #include "Helpers/TimeGetter.hpp"
 #include "ServicePool.hpp"
 #include "macros.hpp"
@@ -105,7 +106,7 @@ void Message::setHalfword(uint16_t position, uint16_t value) {
 		return;
 	}
 
-	data[position] = static_cast<uint8_t>(value >> 8U);
+	data[position] = static_cast<uint8_t>(value >> std::numeric_limits<uint8_t>::digits);
 	data[position + 1] = static_cast<uint8_t>(value);
 }
 
