@@ -453,15 +453,15 @@ void FileManagementService::updateFileCopyOperationsInPath(Message& message, Mes
 
 void FileManagementService::applyFileCopyCommand(FileCopyOperation& operation, MessageType type) {
 	switch (type) {
-		case SuspendFileCopyOperation:
+		case SuspendFileCopyOperation:[[fallthrough]];
 		case SuspendFileCopyOperationInPath:
 			operation.setState(FileCopyOperation::State::ON_HOLD);
 			break;
-		case ResumeFileCopyOperation:
+		case ResumeFileCopyOperation:[[fallthrough]];
 		case ResumeFileCopyOperationInPath:
 			operation.setState(FileCopyOperation::State::PENDING);
 			break;
-		case AbortFileCopyOperation:
+		case AbortFileCopyOperation:[[fallthrough]];
 		case AbortFileCopyOperationInPath:
 			failFileCopyOperation(operation, ErrorHandler::FileCopyOperationAborted);
 			break;
