@@ -190,8 +190,9 @@ public:
 	 * declared for every application process
 	 * @todo (#245) check if we need to define the spare field for the telemetry and telecommand
 	 * secondary headers
+	 * @return false if the telemetry counter cannot be allocated. Do not release the message in that case.
 	 */
-	void finalize();
+	bool finalize();
 
 	/**
 	 * Appends 1 byte to the message
@@ -202,6 +203,13 @@ public:
 	 * Appends 2 bytes to the message
 	 */
 	void appendHalfword(uint16_t value);
+
+	/**
+	 * Replaces a 16-bit field without changing the message length.
+	 * @param position Byte position of the first byte of the field
+	 * @param value New value in host byte order
+	 */
+	void setHalfword(uint16_t position, uint16_t value);
 
 	/**
 	 * Appends 4 bytes to the message

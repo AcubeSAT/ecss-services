@@ -60,7 +60,7 @@ inline constexpr uint16_t ECSSMaxStringSize = 256U;
 inline constexpr uint16_t ECSSMaxFixedOctetStringSize = 256U;
 
 /**
- * The total number of different message types that can be handled by this project
+ * The maximum number of distinct destination and message type pairs tracked by the service pool
  */
 inline constexpr uint8_t ECSSTotalMessageTypes = 10U * 20U;
 

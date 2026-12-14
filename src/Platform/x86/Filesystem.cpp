@@ -221,8 +221,8 @@ namespace Filesystem {
 	}
 
 	etl::optional<Error> deleteDirectory(const Path& path) {
-		etl::optional<NodeType> nodeType = getNodeType(path);
-		if (not nodeType) {
+		const auto nodeType = getNodeType(path);
+		if (not nodeType || nodeType.value() != NodeType::Directory) {
 			return Error::DirectoryDoesNotExist;
 		}
 
@@ -315,7 +315,7 @@ namespace Filesystem {
 
 		file.seekp(offset);
 		file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-		file.flush();
+		file.close();
 		if (not file) {
 			return etl::unexpected(Error::WriteFailure);
 		}

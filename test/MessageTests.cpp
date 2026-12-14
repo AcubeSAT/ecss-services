@@ -429,7 +429,42 @@ TEST_CASE("Spare field", "[message]") {
 	CHECK(message9.dataSize == 3);
 }
 
+TEST_CASE("Update a halfword in an existing message", "[message]") {
+	Message message(0, 0, Message::TM, 0);
+	message.appendUint8(1);
+	message.appendUint16(0);
+	message.appendUint8(2);
+
+	SECTION("Replace the field without changing its neighbours") {
+		message.setHalfword(1, 0x1234);
+		CHECK(message.dataSize == 4);
+		CHECK(message.readUint8() == 1);
+		CHECK(message.readUint16() == 0x1234);
+		CHECK(message.readUint8() == 2);
+	}
+
+	SECTION("Reject a field that extends beyond the written data") {
+		message.setHalfword(3, 0x1234);
+		CHECK(ServiceTests::thrownError(ErrorHandler::ElementNotInArray));
+		CHECK(message.dataSize == 4);
+		CHECK(message.data[3] == 2);
+	}
+}
+
 TEST_CASE("Message type counter", "[message]") {
+	SECTION("Different destinations have independent counters") {
+		Message first(6, 4, Message::TM, ApplicationId, 1);
+		Message second(6, 4, Message::TM, ApplicationId, 257);
+		first.finalize();
+		second.finalize();
+		CHECK(first.messageTypeCounter == 0);
+		CHECK(second.messageTypeCounter == 0);
+
+		Message third(6, 4, Message::TM, ApplicationId, 1);
+		third.finalize();
+		CHECK(third.messageTypeCounter == 1);
+	}
+
 	SECTION("Message counting") {
 		Message message1(0, 0, Message::TM, 0);
 		message1.finalize();

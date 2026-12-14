@@ -224,35 +224,20 @@ TEST_CASE("TC[6,9]", "[service][st06]") {
 }
 
 
-/**
- * The directory that holds the memory objects of the ST[06] object tests, relative to the working directory
- */
 constexpr const char* ObjectDirectory = "st06";
 
-/**
- * The full path has ten bytes. This lets 101 TM[6,8] notifications fill a 1024-byte message.
- */
 constexpr const char* MemoryObjectHostPath = "st06/data";
 
-/**
- * The full path of the memory object, which the requests carry as their base
- */
 const Path MemoryObjectPath = ServiceTests::toFullPath(MemoryObjectHostPath);
 
 const Path MissingObjectPath = ServiceTests::toFullPath("st06/missing");
 
 const Path DirectoryPath = ServiceTests::toFullPath(ObjectDirectory);
 
-/**
- * The contents of the memory object at the start of each section
- */
 constexpr std::string_view InitialObjectContents = "0123456789";
 
 constexpr std::string_view LoadedData = "abc";
 
-/**
- * The byte that fills the data of the tests that need more data than a string holds
- */
 constexpr char Filler = 'a';
 
 constexpr size_t MoreThanAString = 2 * ECSSMaxStringSize;
@@ -268,9 +253,6 @@ constexpr InstructionType OneInstruction = 1;
 constexpr InstructionType TwoInstructions = 2;
 constexpr InstructionType ThreeInstructions = 3;
 
-/**
- * The size of the base and N at the start of a TM[6,4] or TM[6,8] report
- */
 const size_t ReportHeaderSize = sizeof(uint16_t) + MemoryObjectPath.size() + sizeof(InstructionType);
 
 static void writeObject(std::string_view contents) {
@@ -370,6 +352,16 @@ TEST_CASE("Reject an invalid object path before accessing the file", "[service][
 		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
 	}
 
+	SECTION("Reject a null byte in an object path") {
+		request.appendUint16(3);
+		request.appendUint8('a');
+		request.appendUint8(0);
+		request.appendUint8('b');
+		request.append<InstructionType>(OneInstruction);
+		MessageParser::execute(request);
+		checkObjectFailure(ErrorHandler::ObjectPathIsInvalid, RequestVerificationService::FailedStartOfExecution);
+	}
+
 	SECTION("The path exceeds the filesystem limit") {
 		request.appendUint16(FullPathSize + OneByte);
 		for (size_t i = 0; i <= FullPathSize; i++) {
@@ -403,6 +395,31 @@ TEST_CASE("Address object data reports to the requester", "[service][st06]") {
 	REQUIRE(ServiceTests::hasOneMessage());
 	CHECK(ServiceTests::get(0).serviceType == MemoryManagementService::ServiceType);
 	CHECK(ServiceTests::get(0).destinationId == request.sourceId);
+	fs::remove_all(ObjectDirectory);
+}
+
+TEST_CASE("Do not release an object report without a destination counter", "[service][st06]") {
+	initializeObject();
+	for (ApplicationProcessUserId destination = 0; destination < ECSSTotalMessageTypes; destination++) {
+		const auto counter = Services.getAndUpdateMessageTypeCounter(
+		    MemoryManagementService::ServiceType, MemoryManagementService::DumpedObjectMemoryDataReport, destination);
+		REQUIRE(counter.has_value());
+		CHECK(*counter == 0);
+	}
+
+	Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+	request.sourceId = ECSSTotalMessageTypes;
+	appendAreaInstruction(request, StartOfObject, OneByte);
+	MessageParser::execute(request);
+	CHECK(ServiceTests::thrownError(ErrorHandler::MapFull));
+	CHECK(ServiceTests::count() == 0);
+
+	request.resetRead();
+	request.sourceId = 0;
+	MessageParser::execute(request);
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::get(0).messageTypeCounter == 1);
+	CHECK(ServiceTests::get(0).packetSequenceCount == 0);
 	fs::remove_all(ObjectDirectory);
 }
 
@@ -706,6 +723,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 	SECTION("Reject areas that together do not fit in one message") {
 		constexpr FileDataLength Length = ECSSMaxMessageSize / ThreeInstructions;
 		writeObject(std::string(ThreeInstructions * Length, Filler));
+		fs::permissions(MemoryObjectHostPath, GENERATE(fs::perms::owner_all, fs::perms::owner_write));
 
 		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, ThreeInstructions);
 		for (InstructionType instruction = 0; instruction < ThreeInstructions; instruction++) {
@@ -832,6 +850,7 @@ TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
 	}
 
 	SECTION("Reject a report that does not fit in one message") {
+		fs::permissions(MemoryObjectHostPath, GENERATE(fs::perms::owner_all, fs::perms::owner_write));
 		const InstructionType TooManyAreas = MostAreas + OneInstruction;
 		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, TooManyAreas);
 		for (InstructionType instruction = 0; instruction < TooManyAreas; instruction++) {

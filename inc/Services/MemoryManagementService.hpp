@@ -103,14 +103,6 @@ public:
 			etl::span<const uint8_t> data;
 		};
 
-		/**
-		 * A file area in a TC[6,3] or TC[6,7] request.
-		 */
-		struct ObjectArea {
-			FileOffset offset;
-			FileDataLength length;
-		};
-
 		static constexpr size_t DataHeaderSize = sizeof(FileOffset) + sizeof(MemoryDataLength);
 		static constexpr size_t AreaInstructionSize = sizeof(FileOffset) + sizeof(FileDataLength);
 
@@ -133,16 +125,15 @@ public:
 
 		/**
 		 * TC[6,3] Dump object memory data or TC[6,7] check object memory data (6.6.4.5 and 6.6.4.6).
-		 * Check the report size before reading file data or reporting individual invalid areas.
+		 * Reserve the valid areas directly in the report. Read file data only when the complete report fits.
 		 */
 		void reportObjectMemoryData(Message& request, const Filesystem::Path& path, InstructionType count) const;
 
 		/**
-		 * Appends an area to TM[6,4] or its length and CRC16 to TM[6,8].
-		 * @return The access error if the area could not be read
+		 * Fills the next reserved area in TM[6,4] or TM[6,8] and advances the report cursor.
+		 * @return The filesystem error if the read or checksum fails
 		 */
-		static etl::expected<void, Filesystem::Error> appendObjectArea(Message& report, const Filesystem::Path& path,
-		                                                               const ObjectArea& area);
+		static etl::expected<void, Filesystem::Error> fillObjectArea(Message& report, const Filesystem::Path& path);
 
 	public:
 		explicit StructuredDataMemoryManagement(MemoryManagementService& parent);
