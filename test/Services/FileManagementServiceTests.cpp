@@ -827,6 +827,17 @@ TEST_CASE("Delete a directory TC[23,10]", "[service][st23]") {
 		CHECK(fs::exists("st23/directory_to_remove_1") == false);
 	}
 
+	SECTION("An empty file is not a directory") {
+		std::ofstream("st23/empty").close();
+		Message request(FileManagementService::ServiceType, FileManagementService::DeleteDirectory, Message::TC, 0);
+		request.appendOctetString(Filesystem::ObjectPath("st23"));
+		request.appendOctetString(Filesystem::ObjectPath("empty"));
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectDoesNotExist));
+		CHECK(fs::is_regular_file("st23/empty"));
+	}
+
 	SECTION("Directory does not exist") {
 		fs::remove("st23/directory_to_remove_1");
 		Message message2(FileManagementService::ServiceType, FileManagementService::MessageType::DeleteDirectory, Message::TC,
@@ -1827,7 +1838,6 @@ TEST_CASE("An invalid repository field in TC[23,19-21] leaves active copies unch
 	                           Type::AbortFileCopyOperationInPath);
 	ServiceTests::reset();
 
-	// Choose a state that would change if the service mistook the invalid field for the root.
 	const auto initialState = type == Type::ResumeFileCopyOperationInPath ? State::ON_HOLD : State::IN_PROGRESS;
 	const auto& first = registerFileCopyOperation(OperationId, initialState);
 	const auto& second = registerFileCopyOperation(SecondOperationId, initialState, "other/source", "other/target");

@@ -3,14 +3,11 @@
 
 #include <etl/exception.h>
 #include <type_traits>
+#include "Helpers/Filesystem.hpp"
 #include "Helpers/TypeDefinitions.hpp"
 
 // Forward declaration of the class, since its header file depends on the ErrorHandler
 class Message;
-
-namespace Filesystem {
-	enum class Error : uint8_t;
-} // namespace Filesystem
 
 /**
  * A class that handles unexpected software errors, including internal errors or errors due to

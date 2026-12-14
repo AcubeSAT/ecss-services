@@ -3,7 +3,6 @@
 #include <Logger.hpp>
 #include <ServicePool.hpp>
 #include <etl/error_handler.h>
-#include "Helpers/Filesystem.hpp"
 #include "Services/RequestVerificationService.hpp"
 
 ErrorHandler::ExecutionCompletionErrorType ErrorHandler::fileAccessError(Filesystem::Error error,

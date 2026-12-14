@@ -2,7 +2,9 @@
 #include "ServicePool.hpp"
 
 void Service::handleMessage(Message& message) {
-	message.finalize();
+	if (not message.finalize()) {
+		return;
+	}
 
 	platformSpecificHandleMessage(message);
 

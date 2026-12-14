@@ -57,7 +57,7 @@ void Message::appendBits(uint8_t numBits, uint16_t data) {
 	}
 }
 
-void Message::finalize() {
+bool Message::finalize() {
 	// Define the spare field in telemetry and telecommand user data field (7.4.3.2.c and 7.4.4.2.c)
 	if (currentBit != 0) {
 		currentBit = 0;
@@ -65,10 +65,15 @@ void Message::finalize() {
 	}
 
 	if (packetType == PacketType::TM) {
-		messageTypeCounter = Services.getAndUpdateMessageTypeCounter(serviceType, messageType);
+		const auto counter = Services.getAndUpdateMessageTypeCounter(serviceType, messageType, destinationId);
+		if (not counter) {
+			return false;
+		}
+		messageTypeCounter = *counter;
 		packetSequenceCount = Services.getAndUpdatePacketSequenceCounter();
 		timeTag = TimeGetter::getCurrentTimeDefaultCUC();
 	}
+	return true;
 }
 
 void Message::appendByte(uint8_t value) {
@@ -85,18 +90,23 @@ void Message::appendByte(uint8_t value) {
 }
 
 void Message::appendHalfword(uint16_t value) {
-	// TODO(#59): Proper error handling if assert fails
-	if (not ASSERT_INTERNAL((dataSize + 2) <= ECSSMaxMessageSize, ErrorHandler::MessageTooLarge)) {
-		return;
-	}
-	if (not ASSERT_INTERNAL(currentBit == 0, ErrorHandler::ByteBetweenBits)) {
+	if (not ASSERT_INTERNAL(dataSize + sizeof(value) <= data.size(), ErrorHandler::MessageTooLarge) ||
+	    not ASSERT_INTERNAL(currentBit == 0, ErrorHandler::ByteBetweenBits)) {
 		return;
 	}
 
-	data[dataSize] = static_cast<uint8_t>((value >> 8) & 0xFF); // NOLINT(cppcoreguidelines-avoid-magic-numbers)
-	data[dataSize + 1] = static_cast<uint8_t>(value & 0xFF); // NOLINT(cppcoreguidelines-avoid-magic-numbers)
+	const auto position = dataSize;
+	dataSize += sizeof(value);
+	setHalfword(position, value);
+}
 
-	dataSize += 2;
+void Message::setHalfword(uint16_t position, uint16_t value) {
+	if (not ASSERT_INTERNAL(position + sizeof(value) <= dataSize && dataSize <= data.size(), ErrorHandler::ElementNotInArray)) {
+		return;
+	}
+
+	data[position] = static_cast<uint8_t>(value >> 8U);
+	data[position + 1] = static_cast<uint8_t>(value);
 }
 
 void Message::appendWord(uint32_t value) {

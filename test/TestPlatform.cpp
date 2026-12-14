@@ -8,6 +8,7 @@
 #include "Helpers/Demangle.hpp"
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include "Helpers/Parameter.hpp"
 #include "Helpers/TimeGetter.hpp"
 #include "Parameters/PlatformParameters.hpp"
@@ -82,10 +83,25 @@ void convertValueToString(String<LOGGER_MAX_MESSAGE_SIZE>& message, const char* 
 struct ServiceTestsListener : Catch::EventListenerBase {
 	using EventListenerBase::EventListenerBase; // inherit constructor
 
+	std::filesystem::path previousDirectory;
+	std::filesystem::path testDirectory;
+
 	void testRunStarting(Catch::TestRunInfo const&) override {
-		current_path(std::filesystem::temp_directory_path());
+		previousDirectory = std::filesystem::current_path();
+		const auto temporary = std::filesystem::absolute(std::filesystem::temp_directory_path());
+		size_t index = 0;
+		do {
+			testDirectory = temporary / ("ecss-services-tests-" + std::to_string(index++));
+		} while (not std::filesystem::create_directory(testDirectory));
+
+		std::filesystem::current_path(testDirectory);
 		ServiceTests::reset();
 		Filesystem::initializeFileSystems();
+	}
+
+	void testRunEnded(Catch::TestRunStats const&) override {
+		std::filesystem::current_path(previousDirectory);
+		std::filesystem::remove_all(testDirectory);
 	}
 
 	void sectionEnded(Catch::SectionStats const&) override {
