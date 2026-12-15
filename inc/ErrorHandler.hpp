@@ -178,7 +178,11 @@ public:
 		/**
 		 * Cannot parse a Message, because there is an error in its secondary header or its data does not fit in a Message
 		 */
-		UnacceptableMessage = 5
+		UnacceptableMessage = 5,
+		/**
+		 * A path exceeds the filesystem path length limit.
+		 */
+		PathTooLong = 6
 	};
 
 	/**
@@ -697,7 +701,7 @@ public:
 	 * @param error The failure reported by the filesystem
 	 * @param operationError The error for the operation if no common mapping applies
 	 */
-	static ExecutionCompletionErrorType fileAccessError(Filesystem::Error error, ExecutionCompletionErrorType operationError);
+	static ExecutionCompletionErrorType mapFileAccessError(Filesystem::Error error, ExecutionCompletionErrorType operationError);
 
 	/**
 	 * Report a failure and, if applicable, store a failure report message

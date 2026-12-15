@@ -9,6 +9,7 @@
 #include <etl/wstring.h>
 #include <limits>
 #include "ECSS_Definitions.hpp"
+#include "ErrorHandler.hpp"
 #include "Time/Time.hpp"
 #include "macros.hpp"
 
@@ -195,6 +196,16 @@ public:
 	bool finalize();
 
 	/**
+	 * Sends TM[1,3] if this request asks for confirmation that execution started.
+	 */
+	void reportStartOfExecution() const;
+
+	/**
+	 * Sends TM[1,7] if this request asks for confirmation that execution completed successfully.
+	 */
+	void reportCompletionOfExecution() const;
+
+	/**
 	 * Appends 1 byte to the message
 	 */
 	void appendByte(uint8_t value);
@@ -310,7 +321,7 @@ public:
 	 */
 	template <size_t Size>
 	String<Size> readFixedString() {
-		if (not ASSERT_REQUEST((readPosition + Size) <= dataSize, ErrorHandler::MessageTooShort)) {
+		if (not checkAvailableBytes(Size)) {
 			return String<Size>("");
 		}
 
@@ -707,31 +718,26 @@ public:
 	}
 
 	/**
-	 * Fetches an N-byte string from the current position in the message. The string can be at most MAX_SIZE long.
-	 *
-	 * @note This function was not implemented as Message::read() due to an inherent C++ limitation, see
-	 * https://www.fluentcpp.com/2017/08/15/function-templates-partial-specialization-cpp/
-	 * @tparam MAX_SIZE The memory size of the string in bytes, which corresponds to the max string size
+	 * Reads an octet string into @p string. Reports @p lengthError if the string exceeds its capacity.
+	 * @return True if the entire field was read
 	 */
-	template <const size_t MAX_SIZE>
-	String<MAX_SIZE> readOctetString() {
-		String<MAX_SIZE> string("");
-		readOctetString(string);
-		return string;
-	}
+	bool readOctetString(etl::istring& string, ErrorHandler::AcceptanceErrorType lengthError = ErrorHandler::StringTooShort);
 
 	/**
-	 * Reads a variable-length octet string into @p string. Returns false on failed acceptance.
+	 * Checks that @p size bytes remain at the current read position without advancing it.
+	 * Reports MessageTooShort if the field does not fit in the message.
 	 */
-	bool readOctetString(etl::istring& string);
+	[[nodiscard]] bool checkAvailableBytes(size_t size) const;
 
 	/**
 	 * Reads a length-prefixed octet string without copying its bytes.
 	 * @param maximumLength The maximum number of bytes the caller accepts
+	 * @param lengthError The acceptance error for a field that exceeds @p maximumLength
 	 * @return A view into this message, including a valid empty string, or etl::nullopt on failed acceptance
 	 */
 	[[nodiscard]] etl::optional<etl::span<const uint8_t>> readOctetStringView(
-	    size_t maximumLength = std::numeric_limits<uint16_t>::max());
+	    size_t maximumLength = std::numeric_limits<uint16_t>::max(),
+	    ErrorHandler::AcceptanceErrorType lengthError = ErrorHandler::StringTooShort);
 
 	/**
 	 * Generic function to read any type of data from the message. The amount of bytes read is equal to the size of

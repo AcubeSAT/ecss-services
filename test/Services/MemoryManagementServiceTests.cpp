@@ -320,13 +320,16 @@ static void checkObjectReport(MemoryManagementService::MessageType type, const s
 	Message report = ServiceTests::get(index);
 	CHECK(report.serviceType == MemoryManagementService::ServiceType);
 	CHECK(report.messageType == type);
-	CHECK(report.readOctetString<FullPathSize>() == MemoryObjectPath);
+	Path path("");
+	REQUIRE(report.readOctetString(path));
+	CHECK(path == MemoryObjectPath);
 	REQUIRE(report.read<InstructionType>() == areas.size());
 	for (const auto& area : areas) {
 		CHECK(report.read<FileOffset>() == area.offset);
 		if (type == MemoryManagementService::DumpedObjectMemoryDataReport) {
-			const auto bytes = report.readOctetString<ECSSMaxMessageSize>();
-			CHECK(std::string_view(bytes.data(), bytes.size()).compare(area.data) == 0);
+			const auto bytes = report.readOctetStringView();
+			REQUIRE(bytes.has_value());
+			CHECK(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()) == area.data);
 		} else {
 			const auto* bytes = reinterpret_cast<const uint8_t*>(area.data.data());
 			CHECK(report.read<FileDataLength>() == area.data.size());
@@ -334,6 +337,27 @@ static void checkObjectReport(MemoryManagementService::MessageType type, const s
 		}
 	}
 	CHECK(report.readPosition == report.dataSize);
+}
+
+TEST_CASE("File ranges use the complete file size", "[service][st06]") {
+	constexpr FileOffset LastOffset = std::numeric_limits<FileOffset>::max();
+	Attributes attributes{LastOffset, false};
+	CHECK(attributes.contains(LastOffset - OneByte, OneByte));
+	CHECK_FALSE(attributes.contains(LastOffset, OneByte));
+	CHECK_FALSE(attributes.contains(LastOffset, LastOffset));
+
+	if constexpr (sizeof(size_t) > sizeof(FileOffset)) {
+		attributes.sizeInBytes++;
+		CHECK(attributes.contains(LastOffset, OneByte));
+	}
+}
+
+TEST_CASE("Reject telemetry before reading an object path", "[service][st06]") {
+	Message report(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TM);
+	Services.memoryManagement.structuredDataMemorySubservice.execute(report);
+	CHECK(ServiceTests::thrownError(ErrorHandler::OtherMessageType));
+	CHECK(ServiceTests::countErrors() == 1);
+	CHECK(ServiceTests::count() == 0);
 }
 
 TEST_CASE("Reject an invalid object path before accessing the file", "[service][st06]") {
@@ -369,7 +393,7 @@ TEST_CASE("Reject an invalid object path before accessing the file", "[service][
 		}
 		request.append<InstructionType>(OneInstruction);
 		MessageParser::execute(request);
-		checkObjectFailure(ErrorHandler::StringTooShort, RequestVerificationService::FailedAcceptanceReport);
+		checkObjectFailure(ErrorHandler::PathTooLong, RequestVerificationService::FailedAcceptanceReport);
 	}
 }
 
@@ -412,6 +436,7 @@ TEST_CASE("Do not release an object report without a destination counter", "[ser
 	appendAreaInstruction(request, StartOfObject, OneByte);
 	MessageParser::execute(request);
 	CHECK(ServiceTests::thrownError(ErrorHandler::MapFull));
+	CHECK(ServiceTests::countErrors() == 1);
 	CHECK(ServiceTests::count() == 0);
 
 	request.resetRead();
@@ -441,11 +466,11 @@ TEST_CASE("Report each invalid object area without sending an empty report", "[s
 
 TEST_CASE("TC[6,1] reports the requested execution stages", "[service][st06]") {
 	initializeObject();
-	const auto [flags, start, completion] = GENERATE(table<uint8_t, bool, bool>({
-	    {0x00, false, false}, {0x01, false, true}, {0x04, true, false}, {0x05, true, true}}));
+	const bool start = GENERATE(false, true);
+	const bool completion = GENERATE(false, true);
 	Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
 	request.sourceId = 0x1234;
-	request.acknowledgementFlags = flags;
+	request.acknowledgementFlags = (start ? 0x04U : 0U) | (completion ? 0x01U : 0U);
 	appendLoadInstruction(request, StartOfObject, LoadedData);
 	MessageParser::execute(request);
 
@@ -545,6 +570,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		MessageParser::execute(request);
 
 		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+		CHECK(ServiceTests::countErrors() == 1);
 		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
@@ -559,10 +585,12 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 
 	SECTION("Reject a request that declares two instructions but supplies only one") {
 		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, TwoInstructions);
-		appendLoadInstruction(request, StartOfObject, LoadedData);
+		const auto contents = GENERATE(LoadedData, InitialObjectContents);
+		appendLoadInstruction(request, StartOfObject, contents);
 		MessageParser::execute(request);
 
 		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+		CHECK(ServiceTests::countErrors() == 1);
 		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 

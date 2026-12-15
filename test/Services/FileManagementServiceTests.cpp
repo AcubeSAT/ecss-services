@@ -8,10 +8,17 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <string_view>
 #include "Platform/x86/Helpers/TestFilesystem.hpp"
 #include "ServiceTests.hpp"
 
 namespace fs = std::filesystem;
+
+static std::string_view readReportedPath(Message& report) {
+	const auto bytes = report.readOctetStringView();
+	REQUIRE(bytes.has_value());
+	return {reinterpret_cast<const char*>(bytes->data()), bytes->size()};
+}
 
 static void checkFailedAcceptance(ErrorHandler::AcceptanceErrorType error) {
 	CHECK(ServiceTests::thrownError(error));
@@ -299,8 +306,8 @@ TEST_CASE("File attributes report TM[23,4]", "[service][st23]") {
 	Message report = ServiceTests::get(0);
 	CHECK(report.serviceType == FileManagementService::ServiceType);
 	CHECK(report.messageType == FileManagementService::MessageType::CreateAttributesReport);
-	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "st23");
-	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "report");
+	CHECK(readReportedPath(report) == "st23");
+	CHECK(readReportedPath(report) == "report");
 	CHECK(report.readUint32() == fileContents.size());
 	const bool isLocked = report.readBoolean();
 	CHECK_FALSE(isLocked);
@@ -457,8 +464,8 @@ static void requestFindFiles(const char* repositoryPath, const char* searchPatte
 }
 
 static uint8_t readFileCount(Message& report) {
-	report.readOctetString<Filesystem::ObjectPathSize>();
-	report.readOctetString<Filesystem::ObjectPathSize>();
+	readReportedPath(report);
+	readReportedPath(report);
 	return report.readUint8();
 }
 
@@ -495,7 +502,7 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(readFileCount(report) == expectedFiles);
-		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(foundFile.c_str()));
+		CHECK(readReportedPath(report) == ServiceTests::toFullPath(foundFile.c_str()).c_str());
 	}
 
 	SECTION("No file matches") {
@@ -509,8 +516,8 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(report.messageType == FileManagementService::MessageType::FoundFilesReport);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
+		CHECK(readReportedPath(report) == repo.c_str());
+		CHECK(readReportedPath(report) == searchPattern.c_str());
 		CHECK(report.readUint8() == expectedFiles);
 		CHECK(report.readPosition == report.dataSize);
 	}
@@ -529,10 +536,10 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(report.messageType == FileManagementService::MessageType::FoundFilesReport);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>().empty());
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "st23root*");
+		CHECK(readReportedPath(report).empty());
+		CHECK(readReportedPath(report) == "st23root*");
 		CHECK(report.readUint8() == ExpectedFiles);
-		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(RootFile));
+		CHECK(readReportedPath(report) == ServiceTests::toFullPath(RootFile).c_str());
 		CHECK(report.readPosition == report.dataSize);
 		CHECK(fs::remove(RootFile));
 	}
@@ -552,10 +559,10 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(report.messageType == FileManagementService::MessageType::FoundFilesReport);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "st23/sub");
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == "*.txt");
+		CHECK(readReportedPath(report) == "st23/sub");
+		CHECK(readReportedPath(report) == "*.txt");
 		CHECK(report.readUint8() == ExpectedFiles);
-		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(foundFile));
+		CHECK(readReportedPath(report) == ServiceTests::toFullPath(foundFile).c_str());
 		CHECK(report.readPosition == report.dataSize);
 	}
 
@@ -606,10 +613,10 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
+		CHECK(readReportedPath(report) == repo.c_str());
+		CHECK(readReportedPath(report) == searchPattern.c_str());
 		CHECK(report.readUint8() == expectedFiles);
-		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(foundFile.c_str()));
+		CHECK(readReportedPath(report) == ServiceTests::toFullPath(foundFile.c_str()).c_str());
 	}
 
 	SECTION("File name is as long as an object path") {
@@ -622,7 +629,7 @@ TEST_CASE("Find files TC[23,7]", "[service][st23]") {
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(readFileCount(report) == expectedFiles);
-		CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(foundFile));
+		CHECK(readReportedPath(report) == ServiceTests::toFullPath(foundFile).c_str());
 	}
 
 	SECTION("File name is longer than an object path") {
@@ -654,10 +661,10 @@ TEST_CASE("Find files report TM[23,8]", "[service][st23]") {
 	Message report = ServiceTests::get(0);
 	CHECK(report.serviceType == FileManagementService::ServiceType);
 	CHECK(report.messageType == FileManagementService::MessageType::FoundFilesReport);
-	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
-	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == searchPattern);
+	CHECK(readReportedPath(report) == repo.c_str());
+	CHECK(readReportedPath(report) == searchPattern.c_str());
 	CHECK(report.readUint8() == expectedFiles);
-	CHECK(report.readOctetString<Filesystem::FullPathSize>() == ServiceTests::toFullPath(foundFile.c_str()));
+	CHECK(readReportedPath(report) == ServiceTests::toFullPath(foundFile.c_str()).c_str());
 	CHECK(report.readPosition == report.dataSize);
 	fs::remove_all(repo.c_str());
 }
@@ -1108,7 +1115,7 @@ TEST_CASE("Summary-report the content of a repository TC[23,12]", "[service][st2
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
 		CHECK(report.messageType == FileManagementService::MessageType::SummaryDirectoryReport);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+		CHECK(readReportedPath(report) == repo.c_str());
 		CHECK(report.readUint8() == expectedObjects);
 		CHECK(report.readPosition == report.dataSize);
 	}
@@ -1123,10 +1130,10 @@ TEST_CASE("Summary-report the content of a repository TC[23,12]", "[service][st2
 		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+		CHECK(readReportedPath(report) == repo.c_str());
 		CHECK(report.readUint8() == expectedObjects);
 		CHECK(report.readUint8() == FileObjectType);
-		CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == objectName.c_str());
+		CHECK(readReportedPath(report) == objectName.c_str());
 
 		ServiceTests::reset();
 		fs::rename(objectPath, objectPath + "f");
@@ -1157,12 +1164,12 @@ TEST_CASE("Repository content summary report TM[23,13]", "[service][st23]") {
 
 	Message report = ServiceTests::get(0);
 	CHECK(report.messageType == FileManagementService::MessageType::SummaryDirectoryReport);
-	CHECK(report.readOctetString<Filesystem::ObjectPathSize>() == repo);
+	CHECK(readReportedPath(report) == repo.c_str());
 	REQUIRE(report.readUint8() == expectedObjects.size());
 	std::map<std::string, uint8_t> reportedObjects;
 	for (size_t object = 0; object < expectedObjects.size(); object++) {
 		const uint8_t objectType = report.readUint8();
-		reportedObjects[report.readOctetString<Filesystem::ObjectPathSize>().c_str()] = objectType;
+		reportedObjects[std::string(readReportedPath(report))] = objectType;
 	}
 	CHECK(reportedObjects == expectedObjects);
 	CHECK(report.readPosition == report.dataSize);
@@ -1179,6 +1186,19 @@ TEST_CASE("A directory summary returns the listing or a filesystem error", "[ser
 		REQUIRE(result.has_value());
 		CHECK(result.value().notifications.empty());
 		CHECK_FALSE(result.value().isTruncated);
+	}
+
+	SECTION("A directory that cannot be opened reports a filesystem error") {
+		fs::remove("st23/directory");
+		fs::create_directory_symlink("directory", "st23/directory");
+		const auto result = Filesystem::reportDirectorySummary(path);
+		REQUIRE_FALSE(result.has_value());
+		CHECK(result.error() == Filesystem::Error::UnknownError);
+
+		Filesystem::FoundFiles foundFiles;
+		const auto error = Filesystem::findFiles(path, Filesystem::ObjectPath("*"), foundFiles);
+		REQUIRE(error.has_value());
+		CHECK(*error == Filesystem::Error::UnknownError);
 	}
 
 	SECTION("A missing directory returns an error") {
@@ -1205,7 +1225,7 @@ TEST_CASE("Summary-report beyond the report limits TC[23,12]", "[service][st23]"
 		CHECK(ServiceTests::hasNoErrors());
 		REQUIRE(ServiceTests::hasOneMessage());
 		Message report = ServiceTests::get(0);
-		report.readOctetString<Filesystem::ObjectPathSize>();
+		readReportedPath(report);
 		CHECK(report.readUint8() == Filesystem::MaxDirectoryNotifications);
 
 		ServiceTests::reset();
@@ -1852,7 +1872,7 @@ TEST_CASE("An invalid repository field in TC[23,19-21] leaves active copies unch
 		const std::string path(Length, 's');
 		request.appendOctetString(String<Length>(path.c_str()));
 		MessageParser::execute(request);
-		checkFailedAcceptance(ErrorHandler::StringTooShort);
+		checkFailedAcceptance(ErrorHandler::PathTooLong);
 	}
 
 	CHECK(first.state == initialState);

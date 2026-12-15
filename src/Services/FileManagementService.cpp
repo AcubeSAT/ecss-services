@@ -16,7 +16,7 @@ void FileManagementService::createFile(Message& message) {
 	}
 
 	const auto object = readObjectPath(message);
-	if (not object || not checkRemainingBytes(message, sizeof(uint32_t) + sizeof(uint8_t))) {
+	if (not object || not message.checkAvailableBytes(sizeof(uint32_t) + sizeof(uint8_t))) {
 		return;
 	}
 
@@ -406,11 +406,11 @@ void FileManagementService::abortFileCopyOperationsInPath(Message& message) {
 }
 
 void FileManagementService::updateFileCopyOperations(Message& message, MessageType type) {
-	if (not message.assertTC(ServiceType, type) || not checkRemainingBytes(message, sizeof(uint8_t))) {
+	if (not message.assertTC(ServiceType, type) || not message.checkAvailableBytes(sizeof(uint8_t))) {
 		return;
 	}
 	const uint8_t operationCount = message.readUint8();
-	if (not checkRemainingBytes(message, operationCount * sizeof(FileCopyOperationId))) {
+	if (not message.checkAvailableBytes(operationCount * sizeof(FileCopyOperationId))) {
 		return;
 	}
 
@@ -497,11 +497,6 @@ void FileManagementService::reportDirectoryReadError(const Message& message, Fil
 	ErrorHandler::reportError(message, code);
 }
 
-bool FileManagementService::checkRemainingBytes(const Message& message, size_t size) {
-	const bool fits = message.dataSize <= message.data.size() && message.readPosition + size <= message.dataSize;
-	return ErrorHandler::assertRequest(fits, message, ErrorHandler::MessageTooShort);
-}
-
 bool FileManagementService::checkNoWildcard(const Message& message, const Path& path) {
 	return ErrorHandler::assertRequest(not findWildcardPosition(path), message, ErrorHandler::UnexpectedWildcard);
 }
@@ -520,7 +515,7 @@ void FileManagementService::collapseRepeatedSlashes(etl::istring& path) {
 etl::optional<FileManagementService::ObjectPath> FileManagementService::readAndNormalizePath(Message& message) {
 	etl::optional<ObjectPath> path;
 	path.emplace("");
-	if (not message.readOctetString(*path) ||
+	if (not message.readOctetString(*path, ErrorHandler::PathTooLong) ||
 	    not ErrorHandler::assertRequest(path->find('\0') == ObjectPath::npos, message, ErrorHandler::ObjectPathIsInvalid)) {
 		path.reset();
 		return path;
@@ -547,7 +542,7 @@ etl::optional<FileManagementService::ObjectLocation> FileManagementService::read
 }
 
 void FileManagementService::startFileCopy(Message& message, const FileCopyOperation::Type operationType) {
-	if (not checkRemainingBytes(message, sizeof(FileCopyOperationId))) {
+	if (not message.checkAvailableBytes(sizeof(FileCopyOperationId))) {
 		return;
 	}
 
@@ -772,7 +767,7 @@ void FileManagementService::notifyOperationFailure(const FileCopyOperationId ope
 	if (operation == nullptr) {
 		return;
 	}
-	auto error = ErrorHandler::fileAccessError(errorType, ErrorHandler::UnknownExecutionCompletionError);
+	auto error = ErrorHandler::mapFileAccessError(errorType, ErrorHandler::UnknownExecutionCompletionError);
 	switch (errorType) {
 		case Filesystem::Error::FileAlreadyExists:
 			error = ErrorHandler::DestinationFileAlreadyExists;

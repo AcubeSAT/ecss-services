@@ -17,11 +17,12 @@ etl::optional<uint16_t> ServicePool::getAndUpdateMessageTypeCounter(ServiceTypeN
                                                                   ApplicationProcessUserId destinationId) {
 	const auto type = static_cast<uint16_t>((serviceType << 8U) | messageType);
 	const MessageTypeKey key{destinationId, type};
-	if (messageTypeCounter.full() && not ASSERT_INTERNAL(messageTypeCounter.contains(key), ErrorHandler::MapFull)) {
+	const auto counter = messageTypeCounter.full() ? messageTypeCounter.find(key) : messageTypeCounter.insert({key, 0}).first;
+	if (not ASSERT_INTERNAL(counter != messageTypeCounter.end(), ErrorHandler::MapFull)) {
 		return etl::nullopt;
 	}
 
-	return messageTypeCounter[key]++;
+	return counter->second++;
 }
 
 uint16_t ServicePool::getAndUpdatePacketSequenceCounter() {

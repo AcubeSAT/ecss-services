@@ -523,11 +523,6 @@ private:
 	static void reportDirectoryReadError(const Message& message, Filesystem::Error error);
 
 	/**
-	 * Reports MessageTooShort if @p message has fewer than @p size bytes left to read.
-	 */
-	[[nodiscard]] static bool checkRemainingBytes(const Message& message, size_t size);
-
-	/**
 	 * Reports UnexpectedWildcard if @p path contains a wildcard.
 	 */
 	[[nodiscard]] static bool checkNoWildcard(const Message& message, const Path& path);

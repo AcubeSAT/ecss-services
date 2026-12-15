@@ -4,9 +4,6 @@
 #include "Services/MemoryManagementService.hpp"
 #include <algorithm>
 #include <limits>
-#ifdef SERVICE_MEMORY_OBJECTS
-#include "ServicePool.hpp"
-#endif
 
 MemoryManagementService::MemoryManagementService() {
 	serviceType = MemoryManagementService::ServiceType;
@@ -185,11 +182,14 @@ MemoryManagementService::StructuredDataMemoryManagement::StructuredDataMemoryMan
     : mainService(parent) {}
 
 void MemoryManagementService::StructuredDataMemoryManagement::execute(Message& request) const {
+	if (not request.assertTC(ServiceType, request.messageType)) {
+		return;
+	}
+
 	Filesystem::Path path("");
-	if (not request.readOctetString(path) ||
+	if (not request.readOctetString(path, ErrorHandler::PathTooLong) ||
 	    not ErrorHandler::assertRequest(path.find('\0') == Filesystem::Path::npos, request, ErrorHandler::ObjectPathIsInvalid) ||
-	    not ErrorHandler::assertRequest(request.readPosition + sizeof(InstructionType) <= request.dataSize, request,
-	                                    ErrorHandler::MessageTooShort)) {
+	    not request.checkAvailableBytes(sizeof(InstructionType))) {
 		return;
 	}
 
@@ -200,8 +200,7 @@ void MemoryManagementService::StructuredDataMemoryManagement::execute(Message& r
 
 	const bool load = (request.messageType == LoadObjectMemoryData);
 	const size_t instructionSize = load ? DataHeaderSize : AreaInstructionSize;
-	if (not ErrorHandler::assertRequest(count <= (request.dataSize - request.readPosition) / instructionSize, request,
-	                                    ErrorHandler::MessageTooShort)) {
+	if (not request.checkAvailableBytes(count * instructionSize)) {
 		return;
 	}
 
@@ -235,8 +234,7 @@ etl::optional<Filesystem::Attributes> MemoryManagementService::StructuredDataMem
 
 etl::optional<MemoryManagementService::StructuredDataMemoryManagement::LoadInstruction>
 MemoryManagementService::StructuredDataMemoryManagement::readLoadInstruction(Message& request) {
-	if (not ErrorHandler::assertRequest(request.readPosition + DataHeaderSize <= request.dataSize, request,
-	                                    ErrorHandler::MessageTooShort)) {
+	if (not request.checkAvailableBytes(DataHeaderSize)) {
 		return etl::nullopt;
 	}
 	const auto offset = request.read<FileOffset>();
@@ -250,14 +248,14 @@ MemoryManagementService::StructuredDataMemoryManagement::readLoadInstruction(Mes
 void MemoryManagementService::StructuredDataMemoryManagement::loadObjectMemoryData(
     Message& request, const Filesystem::Path& path, InstructionType count) const {
 	const auto instructionsPosition = request.readPosition;
-	size_t minimumFileSize = 0;
+	FileOffset minimumFileSize = 0;
 	size_t writtenEnd = 0;
 	for (InstructionType i = 0; i < count; i++) {
 		const auto instruction = readLoadInstruction(request);
 		if (not instruction) {
 			return;
 		}
-		const size_t offset = instruction->offset;
+		const FileOffset offset = instruction->offset;
 		if (instruction->data.size() > std::numeric_limits<size_t>::max() - offset) {
 			ErrorHandler::reportError(request, ErrorHandler::InvalidMemoryOffset);
 			return;
@@ -265,7 +263,7 @@ void MemoryManagementService::StructuredDataMemoryManagement::loadObjectMemoryDa
 		if (offset > writtenEnd) {
 			minimumFileSize = offset;
 		}
-		writtenEnd = std::max(writtenEnd, offset + instruction->data.size());
+		writtenEnd = std::max<size_t>(writtenEnd, offset + instruction->data.size());
 	}
 
 	const auto attributes = objectAttributes(request, path);
@@ -276,11 +274,7 @@ void MemoryManagementService::StructuredDataMemoryManagement::loadObjectMemoryDa
 		return;
 	}
 
-#ifdef SERVICE_REQUESTVERIFICATION
-	if ((request.acknowledgementFlags & Message::StartOfExecutionFlag) != 0U) {
-		Services.requestVerification.successStartExecutionVerification(request);
-	}
-#endif
+	request.reportStartOfExecution();
 	request.resetRead();
 	request.skipBytes(instructionsPosition);
 	for (InstructionType i = 0; i < count; i++) {
@@ -290,15 +284,11 @@ void MemoryManagementService::StructuredDataMemoryManagement::loadObjectMemoryDa
 		}
 		const auto result = Filesystem::writeFile(path, instruction->offset, instruction->data);
 		if (not result.has_value()) {
-			ErrorHandler::reportError(request, ErrorHandler::fileAccessError(result.error(), ErrorHandler::MemoryWriteError));
+			ErrorHandler::reportError(request, ErrorHandler::mapFileAccessError(result.error(), ErrorHandler::MemoryWriteError));
 			return;
 		}
 	}
-#ifdef SERVICE_REQUESTVERIFICATION
-	if ((request.acknowledgementFlags & Message::CompletionOfExecutionFlag) != 0U) {
-		Services.requestVerification.successCompletionExecutionVerification(request);
-	}
-#endif
+	request.reportCompletionOfExecution();
 }
 
 void MemoryManagementService::StructuredDataMemoryManagement::reportObjectMemoryData(
@@ -354,7 +344,7 @@ void MemoryManagementService::StructuredDataMemoryManagement::reportObjectMemory
 	while (report.readPosition < report.dataSize) {
 		const auto result = fillObjectArea(report, path);
 		if (not result.has_value()) {
-			ErrorHandler::reportError(request, ErrorHandler::fileAccessError(result.error(), ErrorHandler::MemoryReadError));
+			ErrorHandler::reportError(request, ErrorHandler::mapFileAccessError(result.error(), ErrorHandler::MemoryReadError));
 			return;
 		}
 	}
@@ -399,9 +389,7 @@ void MemoryManagementService::execute(Message& message) {
 		case LoadObjectMemoryData:
 		case DumpObjectMemoryData:
 		case CheckObjectMemoryData:
-			if (message.assertTC(ServiceType, message.messageType)) {
-				structuredDataMemorySubservice.startRequest(message);
-			}
+			structuredDataMemorySubservice.startRequest(message);
 			break;
 #endif
 		default:

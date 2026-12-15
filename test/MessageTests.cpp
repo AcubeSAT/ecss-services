@@ -1,6 +1,7 @@
 #include <Message.hpp>
 #include <ServicePool.hpp>
 #include <catch2/catch_all.hpp>
+#include <limits>
 #include <string_view>
 #include "Services/EventReportService.hpp"
 #include "Services/ServiceTests.hpp"
@@ -225,7 +226,8 @@ TEST_CASE("Requirement 7.3.8 (Octet-string)", "[message][ecss]") {
 	message.readCString(string, 4);
 	CHECK_THAT(string, Catch::Matchers::Equals("test"));
 
-	auto output = message.readOctetString<10>();
+	String<10> output("");
+	REQUIRE(message.readOctetString(output));
 	CHECK_THAT(output.c_str(), Catch::Matchers::Equals("gaus"));
 }
 
@@ -239,10 +241,11 @@ TEST_CASE("Octet strings respect the message boundaries", "[message][ecss]") {
 		data.front() = 0;
 		data.back() = 0x7F;
 		CHECK(message.dataSize == ECSSMaxMessageSize);
-		const auto output = message.readOctetString<MaximumLength>();
-		REQUIRE(output.size() == MaximumLength);
-		CHECK(output.front() == 0);
-		CHECK(output.back() == 0x7F);
+		const auto output = message.readOctetStringView();
+		REQUIRE(output.has_value());
+		REQUIRE(output->size() == MaximumLength);
+		CHECK(output->front() == 0);
+		CHECK(output->back() == 0x7F);
 		CHECK(message.readPosition == message.dataSize);
 	}
 
@@ -280,10 +283,27 @@ TEST_CASE("Octet strings respect the message boundaries", "[message][ecss]") {
 	SECTION("An empty string includes the length prefix") {
 		message.appendOctetString(String<1>(""));
 		CHECK(message.dataSize == sizeof(uint16_t));
-		CHECK(message.readOctetString<1>().empty());
+		CHECK(message.readUint16() == 0);
+		message.resetRead();
+		const auto empty = message.readOctetStringView();
+		REQUIRE(empty.has_value());
+		CHECK(empty->empty());
 		CHECK(message.readPosition == message.dataSize);
 		CHECK(ServiceTests::hasNoErrors());
 	}
+}
+
+TEST_CASE("Check available bytes without advancing the read position", "[message]") {
+	Message message(0, 0, Message::TC, 0);
+	message.appendUint16(1);
+	CHECK(message.checkAvailableBytes(sizeof(uint16_t)));
+	CHECK(message.readPosition == 0);
+	message.skipBytes(sizeof(uint16_t));
+	CHECK(message.checkAvailableBytes(0));
+	CHECK_FALSE(message.checkAvailableBytes(std::numeric_limits<size_t>::max()));
+	CHECK(message.readPosition == message.dataSize);
+	CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+	CHECK(ServiceTests::countErrors() == 1);
 }
 
 TEST_CASE("Test string reading", "[message][ecss]") {

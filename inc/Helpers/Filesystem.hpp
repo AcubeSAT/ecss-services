@@ -29,7 +29,7 @@ namespace Filesystem {
 		/**
 		 * Checks whether the complete area fits in the file without adding two 32-bit wire fields.
 		 */
-		[[nodiscard]] bool contains(FileOffset offset, size_t length) const {
+		[[nodiscard]] bool contains(FileOffset offset, FileDataLength length) const {
 			return length <= sizeInBytes && offset <= sizeInBytes - length;
 		}
 	};

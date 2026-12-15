@@ -77,6 +77,22 @@ bool Message::finalize() {
 	return true;
 }
 
+void Message::reportStartOfExecution() const {
+#ifdef SERVICE_REQUESTVERIFICATION
+	if ((acknowledgementFlags & StartOfExecutionFlag) != 0U) {
+		Services.requestVerification.successStartExecutionVerification(*this);
+	}
+#endif
+}
+
+void Message::reportCompletionOfExecution() const {
+#ifdef SERVICE_REQUESTVERIFICATION
+	if ((acknowledgementFlags & CompletionOfExecutionFlag) != 0U) {
+		Services.requestVerification.successCompletionExecutionVerification(*this);
+	}
+#endif
+}
+
 void Message::appendByte(uint8_t value) {
 	// TODO(#59): Proper error handling if assert fails
 	if (not ASSERT_INTERNAL(dataSize < ECSSMaxMessageSize, ErrorHandler::MessageTooLarge)) {
@@ -274,13 +290,13 @@ etl::span<uint8_t> Message::reserveOctetString(size_t length) {
 	}
 
 	appendUint16(static_cast<uint16_t>(length));
-        auto previousDataSize = dataSize;
+	const auto previousDataSize = dataSize;
 	dataSize += length;
 	return etl::span<uint8_t>{data.data() + previousDataSize, length};
 }
 
-bool Message::readOctetString(etl::istring& string) {
-	const auto bytes = readOctetStringView(string.max_size());
+bool Message::readOctetString(etl::istring& string, ErrorHandler::AcceptanceErrorType lengthError) {
+	const auto bytes = readOctetStringView(string.max_size(), lengthError);
 	if (not bytes) {
 		return false;
 	}
@@ -288,14 +304,18 @@ bool Message::readOctetString(etl::istring& string) {
 	return true;
 }
 
-etl::optional<etl::span<const uint8_t>> Message::readOctetStringView(size_t maximumLength) {
-	if (not ASSERT_REQUEST(dataSize <= data.size() && readPosition + sizeof(uint16_t) <= dataSize,
-	                        ErrorHandler::MessageTooShort)) {
+bool Message::checkAvailableBytes(size_t size) const {
+	const bool fits = dataSize <= data.size() && readPosition <= dataSize && size <= static_cast<size_t>(dataSize - readPosition);
+	return ASSERT_REQUEST(fits, ErrorHandler::MessageTooShort);
+}
+
+etl::optional<etl::span<const uint8_t>> Message::readOctetStringView(size_t maximumLength,
+                                                                     ErrorHandler::AcceptanceErrorType lengthError) {
+	if (not checkAvailableBytes(sizeof(uint16_t))) {
 		return etl::nullopt;
 	}
 	const uint16_t length = readUint16();
-	if (not ASSERT_REQUEST(length <= maximumLength, ErrorHandler::StringTooShort) ||
-	    not ASSERT_REQUEST(readPosition + length <= dataSize, ErrorHandler::MessageTooShort)) {
+	if (not ASSERT_REQUEST(length <= maximumLength, lengthError) || not checkAvailableBytes(length)) {
 		return etl::nullopt;
 	}
 

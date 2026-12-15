@@ -140,14 +140,21 @@ namespace Filesystem {
 		return {};
 	}
 
+	static Error mapDirectoryError(const std::error_code& error) {
+		if ((error == std::errc::no_such_file_or_directory) || (error == std::errc::not_a_directory)) {
+			return Error::DirectoryDoesNotExist;
+		}
+		return Error::UnknownError;
+	}
+
 	etl::optional<Error> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles) {
-		const auto hostPath = toHostPath(repositoryPath);
 		std::error_code ec;
-		if (not fs::is_directory(hostPath, ec)) {
-			return ec && ec != std::errc::no_such_file_or_directory ? Error::UnknownError : Error::DirectoryDoesNotExist;
+		fs::directory_iterator entry(toHostPath(repositoryPath), ec);
+		if (ec) {
+			return mapDirectoryError(ec);
 		}
 
-		for (fs::directory_iterator entry(hostPath, ec); entry != fs::directory_iterator(); entry.increment(ec)) {
+		for (; entry != fs::directory_iterator(); entry.increment(ec)) {
 			if (not entry->is_regular_file(ec)) {
 				if (ec) {
 					return Error::UnknownError;
@@ -239,7 +246,7 @@ namespace Filesystem {
 		}
 	}
 
-	static etl::optional<Error> openFileForReading(const Path& path, FileOffset offset, size_t length, std::ifstream& file) {
+	static etl::optional<Error> openFileForReading(const Path& path, FileOffset offset, FileDataLength length, std::ifstream& file) {
 		const auto hostPath = toHostPath(path);
 		fs::perms permissions{};
 		const auto attributes = readAttributes(hostPath, permissions);
@@ -259,8 +266,11 @@ namespace Filesystem {
 	}
 
 	etl::expected<void, Error> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer) {
+		if (buffer.size() > std::numeric_limits<FileDataLength>::max()) {
+			return etl::unexpected(Error::ReadFailure);
+		}
 		std::ifstream file;
-		if (auto error = openFileForReading(path, offset, buffer.size(), file)) {
+		if (auto error = openFileForReading(path, offset, static_cast<FileDataLength>(buffer.size()), file)) {
 			return etl::unexpected(error.value());
 		}
 		if (not file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()))) {
@@ -355,8 +365,8 @@ namespace Filesystem {
 		etl::expected<DirectoryContentSummary, Error> summary;
 		std::error_code ec;
 		fs::directory_iterator entry(toHostPath(path), ec);
-		if (ec == std::errc::no_such_file_or_directory || ec == std::errc::not_a_directory) {
-			summary = etl::unexpected(Error::DirectoryDoesNotExist);
+		if (ec) {
+			summary = etl::unexpected(mapDirectoryError(ec));
 			return summary;
 		}
 

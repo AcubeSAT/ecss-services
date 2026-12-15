@@ -5,8 +5,8 @@
 #include <etl/error_handler.h>
 #include "Services/RequestVerificationService.hpp"
 
-ErrorHandler::ExecutionCompletionErrorType ErrorHandler::fileAccessError(Filesystem::Error error,
-                                                                         ExecutionCompletionErrorType operationError) {
+ErrorHandler::ExecutionCompletionErrorType ErrorHandler::mapFileAccessError(Filesystem::Error error,
+                                                                            ExecutionCompletionErrorType operationError) {
 	switch (error) {
 		case Filesystem::Error::FileDoesNotExist:
 			return ObjectDoesNotExist;
