@@ -274,8 +274,9 @@ etl::span<uint8_t> Message::reserveOctetString(size_t length) {
 	}
 
 	appendUint16(static_cast<uint16_t>(length));
+        auto previousDataSize = dataSize;
 	dataSize += length;
-	return etl::span<uint8_t>{data.data() + dataSize, length};
+	return etl::span<uint8_t>{data.data() + previousDataSize, length};
 }
 
 bool Message::readOctetString(etl::istring& string) {
