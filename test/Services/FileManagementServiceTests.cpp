@@ -1829,8 +1829,7 @@ TEST_CASE("An invalid repository field in TC[23,19-21] leaves active copies unch
 	const auto type = GENERATE(Type::SuspendFileCopyOperationInPath, Type::ResumeFileCopyOperationInPath,
 	                           Type::AbortFileCopyOperationInPath);
 	ServiceTests::reset();
-
-	const auto initialState = type == Type::ResumeFileCopyOperationInPath ? State::ON_HOLD : State::IN_PROGRESS;
+	const auto initialState = (type == Type::ResumeFileCopyOperationInPath ? State::ON_HOLD : State::IN_PROGRESS);
 	const auto& first = registerFileCopyOperation(OperationId, initialState);
 	const auto& second = registerFileCopyOperation(SecondOperationId, initialState, "other/source", "other/target");
 	Message request(FileManagementService::ServiceType, type, Message::TC, 0);

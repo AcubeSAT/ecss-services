@@ -198,7 +198,7 @@ void MemoryManagementService::StructuredDataMemoryManagement::execute(Message& r
 		return;
 	}
 
-	const bool load = request.messageType == LoadObjectMemoryData;
+	const bool load = (request.messageType == LoadObjectMemoryData);
 	const size_t instructionSize = load ? DataHeaderSize : AreaInstructionSize;
 	if (not ErrorHandler::assertRequest(count <= (request.dataSize - request.readPosition) / instructionSize, request,
 	                                    ErrorHandler::MessageTooShort)) {
