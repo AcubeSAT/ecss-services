@@ -4,8 +4,12 @@
 #include <Time/TimeStamp.hpp>
 #include <cstdint>
 #include <etl/String.hpp>
+#include <etl/optional.h>
+#include <etl/span.h>
 #include <etl/wstring.h>
+#include <limits>
 #include "ECSS_Definitions.hpp"
+#include "ErrorHandler.hpp"
 #include "Time/Time.hpp"
 #include "macros.hpp"
 
@@ -181,8 +185,9 @@ public:
 	 * declared for every application process
 	 * @todo (#245) check if we need to define the spare field for the telemetry and telecommand
 	 * secondary headers
+	 * @return false if the telemetry counter cannot be allocated. Do not release the message in that case.
 	 */
-	void finalize();
+	bool finalize();
 
 	/**
 	 * Appends 1 byte to the message
@@ -193,6 +198,13 @@ public:
 	 * Appends 2 bytes to the message
 	 */
 	void appendHalfword(uint16_t value);
+
+	/**
+	 * Replaces a 16-bit field without changing the message length.
+	 * @param position Byte position of the first byte of the field
+	 * @param value New value in host byte order
+	 */
+	void setHalfword(uint16_t position, uint16_t value);
 
 	/**
 	 * Appends 4 bytes to the message
@@ -293,7 +305,7 @@ public:
 	 */
 	template <size_t Size>
 	String<Size> readFixedString() {
-		if (not ASSERT_REQUEST((readPosition + Size) <= dataSize, ErrorHandler::MessageTooShort)) {
+		if (not checkAvailableBytes(Size)) {
 			return String<Size>("");
 		}
 
@@ -470,6 +482,12 @@ public:
 	 * PTC = 7, PFC = 0
 	 */
 	void appendOctetString(const etl::istring& string);
+
+	/**
+	 * Appends the octet-string length and reserves space for its bytes. Fill the returned span before sending.
+	 * @return The payload span, or an empty span if the field does not fit.
+	 */
+	[[nodiscard]] etl::span<uint8_t> reserveOctetString(size_t length);
 
 	/**
 	 * Helper function to be used by the Event Report Service 
@@ -684,30 +702,26 @@ public:
 	}
 
 	/**
-	 * Fetches an N-byte string from the current position in the message. The string can be at most MAX_SIZE long.
-	 *
-	 * @note This function was not implemented as Message::read() due to an inherent C++ limitation, see
-	 * https://www.fluentcpp.com/2017/08/15/function-templates-partial-specialization-cpp/
-	 * @tparam MAX_SIZE The memory size of the string in bytes, which corresponds to the max string size
+	 * Reads an octet string into @p string. Reports @p lengthError if the string exceeds its capacity.
+	 * @return True if the entire field was read
 	 */
-	template <const size_t MAX_SIZE>
-	String<MAX_SIZE> readOctetString() {
-		String<MAX_SIZE> string("");
+	bool readOctetString(etl::istring& string, ErrorHandler::AcceptanceErrorType lengthError = ErrorHandler::StringTooShort);
 
-		uint16_t length = readUint16();
-		// TODO(#59): Proper error handling if assert fails
-		if (not ASSERT_REQUEST(length <= string.max_size(), ErrorHandler::StringTooShort)) {
-			return {""};
-		}
-		if (not ASSERT_REQUEST((readPosition + length) <= ECSSMaxMessageSize, ErrorHandler::MessageTooShort)) {
-			return {""};
-		}
+	/**
+	 * Checks that @p size bytes remain at the current read position without advancing it.
+	 * Reports MessageTooShort if the field does not fit in the message.
+	 */
+	[[nodiscard]] bool checkAvailableBytes(size_t size) const;
 
-		string.append(data.begin() + readPosition, length);
-		readPosition += length;
-
-		return string;
-	}
+	/**
+	 * Reads a length-prefixed octet string without copying its bytes.
+	 * @param maximumLength The maximum number of bytes the caller accepts
+	 * @param lengthError The acceptance error for a field that exceeds @p maximumLength
+	 * @return A view into this message, including a valid empty string, or etl::nullopt on failed acceptance
+	 */
+	[[nodiscard]] etl::optional<etl::span<const uint8_t>> readOctetStringView(
+	    size_t maximumLength = std::numeric_limits<uint16_t>::max(),
+	    ErrorHandler::AcceptanceErrorType lengthError = ErrorHandler::StringTooShort);
 
 	/**
 	 * Generic function to read any type of data from the message. The amount of bytes read is equal to the size of

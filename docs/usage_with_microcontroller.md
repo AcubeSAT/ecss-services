@@ -43,6 +43,12 @@ place the function body inside a compiled `.cpp` file. Otherwise, the linker wil
 For more details on the requirements, arguments and return values of each function, refer to their respective
 documentation.
 
+### Filesystem
+
+Define `SERVICE_MEMORY_OBJECTS` with `SERVICE_MEMORY` for ST[06] file transfers. Leave it undefined for
+raw memory access only. Define `SERVICE_FILE_MANAGEMENT` separately for ST[23].
+See [Filesystem Implementation](filesystem.md) for the required platform functions.
+
 ### Logger
 
 The logger is responsible for outputting messages through a serial interface used for debugging purposes.

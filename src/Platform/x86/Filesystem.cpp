@@ -1,9 +1,13 @@
 #include "Helpers/Filesystem.hpp"
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <queue>
 #include <system_error>
 
+#include "Helpers/CRCHelper.hpp"
 #include "Helpers/FilepathValidators.hpp"
 
 #include "Platform/x86/Helpers/FileSystemRegistry.hpp"
@@ -14,13 +18,19 @@
 /**
  * Implementation of a filesystem using C++'s standard library for x86 file access.
  *
- * (Un)locking is implemented by setting the _write_ permission on a file.
+ * (Un)locking is implemented by setting the _write_ permission on a file. Reading or writing a file needs its _read_
+ * permission. The root '/' of the paths is the working directory of the process.
  */
 namespace Filesystem {
 	namespace fs = std::filesystem;
 
+	static fs::path toHostPath(const etl::istring& path) {
+		const fs::path relativePath = fs::path(path.data()).relative_path();
+		return relativePath.empty() ? fs::path(".") : relativePath;
+	}
+
 	/**
-	 * The number of bytes that runFileCopyTask() copies between two progress updates
+	 * The number of bytes that file copy and checksum operations read at a time
 	 */
 	constexpr size_t ChunkSize = 1024;
 
@@ -29,12 +39,12 @@ namespace Filesystem {
 	 */
 	std::queue<FileCopyOperationId> queuedOperations;
 
-	etl::optional<FileCreationError> createFile(const Path& path) {
+	etl::optional<Error> createFile(const Path& path) {
 		if (getNodeType(path)) {
-			return FileCreationError::FileAlreadyExists;
+			return Error::FileAlreadyExists;
 		}
 
-		std::ofstream file(path.data());
+		std::ofstream file(toHostPath(path));
 
 		file.flush();
 		file.close();
@@ -42,31 +52,31 @@ namespace Filesystem {
 		return etl::nullopt;
 	}
 
-	etl::optional<FileDeletionError> deleteFile(const Path& path) {
+	etl::optional<Error> deleteFile(const Path& path) {
 		etl::optional<NodeType> nodeType = getNodeType(path);
 		if (not nodeType) {
-			return FileDeletionError::FileDoesNotExist;
+			return Error::FileDoesNotExist;
 		}
 
 		if (nodeType.value() != NodeType::File) {
-			return FileDeletionError::PathLeadsToDirectory;
+			return Error::PathLeadsToDirectory;
 		}
 
 		if (getFileLockStatus(path) == FileLockStatus::Locked) {
-			return FileDeletionError::FileIsLocked;
+			return Error::FileIsLocked;
 		}
 
-		bool successfulFileDeletion = fs::remove(path.data());
+		bool successfulFileDeletion = fs::remove(toHostPath(path));
 
 		if (successfulFileDeletion) {
 			return etl::nullopt;
 		} else {
-			return FileDeletionError::UnknownError;
+			return Error::UnknownError;
 		}
 	}
 
 	etl::optional<NodeType> getNodeType(const Path& path) {
-		switch (fs::status(path.data()).type()) {
+		switch (fs::status(toHostPath(path)).type()) {
 			case fs::file_type::regular:
 				return NodeType::File;
 			case fs::file_type::directory:
@@ -76,86 +86,100 @@ namespace Filesystem {
 		}
 	}
 
-	FileLockStatus getFileLockStatus(const Path& path) {
-		fs::perms permissions = fs::status(path.data()).permissions();
-
-		if ((permissions & fs::perms::owner_write) == fs::perms::none) {
-			return FileLockStatus::Locked;
-		}
-
-		return FileLockStatus::Unlocked;
+	static FileLockStatus lockStatus(fs::perms permissions) {
+		return (permissions & fs::perms::owner_write) == fs::perms::none ? FileLockStatus::Locked : FileLockStatus::Unlocked;
 	}
 
-	etl::expected<void, FilePermissionModificationError> lockFile(const Path& path) {
+	FileLockStatus getFileLockStatus(const Path& path) {
+		return lockStatus(fs::status(toHostPath(path)).permissions());
+	}
+
+	etl::expected<void, Error> lockFile(const Path& path) {
 		etl::optional<NodeType> nodeType = getNodeType(path);
 		if (not nodeType) {
-			return etl::unexpected(FilePermissionModificationError::FileDoesNotExist);
+			return etl::unexpected(Error::FileDoesNotExist);
 		}
 
 		if (nodeType.value() != NodeType::File) {
-			return etl::unexpected(FilePermissionModificationError::PathLeadsToDirectory);
+			return etl::unexpected(Error::PathLeadsToDirectory);
 		}
 
-		fs::perms permissions = fs::status(path.data()).permissions();
+		fs::perms permissions = fs::status(toHostPath(path)).permissions();
 
 		auto newPermissions = permissions & ~fs::perms::owner_write;
 
 		std::error_code ec;
-		fs::permissions(path.data(), newPermissions, ec);
+		fs::permissions(toHostPath(path), newPermissions, ec);
 		if (ec) {
-			return etl::unexpected(FilePermissionModificationError::FilePermissionModificationFailed);
+			return etl::unexpected(Error::FilePermissionModificationFailed);
 		}
 
 		return {};
 	}
 
-	etl::expected<void, FilePermissionModificationError> unlockFile(const Path& path) {
+	etl::expected<void, Error> unlockFile(const Path& path) {
 		etl::optional<NodeType> nodeType = getNodeType(path);
 		if (not nodeType) {
-			return etl::unexpected(FilePermissionModificationError::FileDoesNotExist);
+			return etl::unexpected(Error::FileDoesNotExist);
 		}
 
 		if (nodeType.value() != NodeType::File) {
-			return etl::unexpected(FilePermissionModificationError::PathLeadsToDirectory);
+			return etl::unexpected(Error::PathLeadsToDirectory);
 		}
 
-		fs::perms permissions = fs::status(path.data()).permissions();
+		fs::perms permissions = fs::status(toHostPath(path)).permissions();
 
 		auto newPermissions = permissions | fs::perms::owner_write;
 
 		std::error_code ec;
-		fs::permissions(path.data(), newPermissions, ec);
+		fs::permissions(toHostPath(path), newPermissions, ec);
 		if (ec) {
-			return etl::unexpected(FilePermissionModificationError::FilePermissionModificationFailed);
+			return etl::unexpected(Error::FilePermissionModificationFailed);
 		}
 
 		return {};
 	}
 
-	etl::optional<FileSearchError> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles) {
-		try {
-			if (not fs::is_directory(repositoryPath.data())) {
-				return FileSearchError::DirectoryDoesNotExist;
-			}
+	static Error mapDirectoryError(const std::error_code& error) {
+		if ((error == std::errc::no_such_file_or_directory) || (error == std::errc::not_a_directory)) {
+			return Error::DirectoryDoesNotExist;
+		}
+		return Error::UnknownError;
+	}
 
-			for (const auto& entry : fs::directory_iterator(repositoryPath.data())) {
-				if (not entry.is_regular_file()) {
-					continue;
+	etl::optional<Error> findFiles(const Path& repositoryPath, const ObjectPath& searchPattern, FoundFiles& foundFiles) {
+		std::error_code ec;
+		fs::directory_iterator entry(toHostPath(repositoryPath), ec);
+		if (ec) {
+			return mapDirectoryError(ec);
+		}
+
+		for (; entry != fs::directory_iterator(); entry.increment(ec)) {
+			if (not entry->is_regular_file(ec)) {
+				if (ec) {
+					return Error::UnknownError;
 				}
-				const std::string fileName = entry.path().filename().string();
-				if (fileName.size() > ObjectPathSize) {
-					return FileSearchError::UnknownError;
-				}
-				if (FilepathValidators::matchesSearchPattern(ObjectPath(fileName.c_str()), searchPattern)) {
-					if (foundFiles.paths.full()) {
-						foundFiles.isTruncated = true;
-						break;
-					}
-					foundFiles.paths.emplace_back(entry.path().string().c_str());
-				}
+				continue;
 			}
-		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
-			return FileSearchError::UnknownError;
+			const std::string fileName = entry->path().filename().string();
+			if (fileName.size() > ObjectPathSize) {
+				return Error::UnknownError;
+			}
+			if (FilepathValidators::matchesSearchPattern(ObjectPath(fileName.c_str()), searchPattern)) {
+				if (foundFiles.paths.full()) {
+					foundFiles.isTruncated = true;
+					break;
+				}
+				Path foundPath = repositoryPath;
+				if (foundPath.back() != '/') {
+					foundPath.append("/");
+				}
+				foundPath.append(fileName.c_str());
+				foundFiles.paths.push_back(foundPath);
+			}
+		}
+		if (ec) {
+			return Error::UnknownError;
 		}
 		return {};
 	}
@@ -164,103 +188,205 @@ namespace Filesystem {
 		queuedOperations.push(operationId);
 	}
 
-	etl::expected<Attributes, FileAttributeError> getFileAttributes(const Path& path) {
-		Attributes attributes{};
-
-		auto nodeType = getNodeType(path);
-		if (not nodeType) {
-			return etl::unexpected(FileAttributeError::FileDoesNotExist);
+	static etl::expected<Attributes, Error> readAttributes(const fs::path& path, fs::perms& permissions) {
+		std::error_code ec;
+		const auto status = fs::status(path, ec);
+		if (ec == std::errc::no_such_file_or_directory || ec == std::errc::not_a_directory) {
+			return etl::unexpected(Error::FileDoesNotExist);
+		}
+		if (ec) {
+			return etl::unexpected(Error::ReadFailure);
+		}
+		if (fs::is_directory(status)) {
+			return etl::unexpected(Error::PathLeadsToDirectory);
+		}
+		if (not fs::is_regular_file(status)) {
+			return etl::unexpected(Error::FileDoesNotExist);
 		}
 
-		if (nodeType.value() != NodeType::File) {
-			return etl::unexpected(FileAttributeError::PathLeadsToDirectory);
+		const auto size = fs::file_size(path, ec);
+		if (ec) {
+			return etl::unexpected(Error::ReadFailure);
 		}
-
-		attributes.sizeInBytes = fs::file_size(path.data());
-		attributes.isLocked = getFileLockStatus(path) == FileLockStatus::Locked;
-
-		return attributes;
+		permissions = status.permissions();
+		return Attributes{size, lockStatus(permissions) == FileLockStatus::Locked};
 	}
 
-	etl::optional<DirectoryCreationError> createDirectory(const Path& path) {
+	etl::expected<Attributes, Error> getFileAttributes(const Path& path) {
+		fs::perms permissions{};
+		return readAttributes(toHostPath(path), permissions);
+	}
+
+	etl::optional<Error> createDirectory(const Path& path) {
 		if (getNodeType(path)) {
-			return DirectoryCreationError::DirectoryAlreadyExists;
+			return Error::DirectoryAlreadyExists;
 		}
 
-		fs::create_directory(path.data());
+		fs::create_directory(toHostPath(path));
 
 		return etl::nullopt;
 	}
 
-	etl::optional<DirectoryDeletionError> deleteDirectory(const Path& path) {
-		etl::optional<NodeType> nodeType = getNodeType(path);
-		if (not nodeType) {
-			return DirectoryDeletionError::DirectoryDoesNotExist;
+	etl::optional<Error> deleteDirectory(const Path& path) {
+		const auto nodeType = getNodeType(path);
+		if (not nodeType || nodeType.value() != NodeType::Directory) {
+			return Error::DirectoryDoesNotExist;
 		}
 
-		if (not fs::is_empty(path.data())) {
-			return DirectoryDeletionError::DirectoryIsNotEmpty;
+		if (not fs::is_empty(toHostPath(path))) {
+			return Error::DirectoryIsNotEmpty;
 		}
 
-		bool successfulFileDeletion = fs::remove(path.data());
+		bool successfulFileDeletion = fs::remove(toHostPath(path));
 
 		if (successfulFileDeletion) {
 			return etl::nullopt;
 		} else {
-			return DirectoryDeletionError::UnknownError;
+			return Error::UnknownError;
 		}
 	}
 
-	etl::expected<void, DirectoryRenameError> renameDirectory(const Path& oldPath, const Path& newPath) {
+	static etl::optional<Error> openFileForReading(const Path& path, FileOffset offset, FileDataLength length, std::ifstream& file) {
+		const auto hostPath = toHostPath(path);
+		fs::perms permissions{};
+		const auto attributes = readAttributes(hostPath, permissions);
+		if (not attributes.has_value()) {
+			return attributes.error();
+		}
+
+		if ((permissions & fs::perms::owner_read) == fs::perms::none || not attributes.value().contains(offset, length)) {
+			return Error::ReadFailure;
+		}
+
+		file.open(hostPath, std::ios::binary);
+		if (not file.seekg(offset)) {
+			return Error::ReadFailure;
+		}
+		return {};
+	}
+
+	etl::expected<void, Error> readFile(const Path& path, FileOffset offset, etl::span<uint8_t> buffer) {
+		if (buffer.size() > std::numeric_limits<FileDataLength>::max()) {
+			return etl::unexpected(Error::ReadFailure);
+		}
+		std::ifstream file;
+		if (auto error = openFileForReading(path, offset, static_cast<FileDataLength>(buffer.size()), file)) {
+			return etl::unexpected(error.value());
+		}
+		if (not file.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(buffer.size()))) {
+			return etl::unexpected(Error::ReadFailure);
+		}
+		return {};
+	}
+
+	etl::expected<CRCSize, Error> checksumFile(const Path& path, FileOffset offset, FileDataLength length) {
+		std::ifstream file;
+		if (auto error = openFileForReading(path, offset, length, file)) {
+			return etl::unexpected(error.value());
+		}
+
+		CRCHelper::Engine checksum;
+		std::array<char, ChunkSize> chunk{};
+		while (length != 0U) {
+			const auto bytes = std::min<FileDataLength>(length, chunk.size());
+			if (not file.read(chunk.data(), bytes)) {
+				return etl::unexpected(Error::ReadFailure);
+			}
+			checksum.add(chunk.begin(), chunk.begin() + bytes);
+			length -= bytes;
+		}
+		return checksum.value();
+	}
+
+	etl::expected<void, Error> writeFile(const Path& path, FileOffset offset, etl::span<const uint8_t> data) {
+		const auto hostPath = toHostPath(path);
+		fs::perms permissions{};
+		const auto attributes = readAttributes(hostPath, permissions);
+		if (not attributes.has_value()) {
+			return etl::unexpected(attributes.error());
+		}
+
+		if (attributes.value().isLocked) {
+			return etl::unexpected(Error::FileIsLocked);
+		}
+
+		if ((permissions & fs::perms::owner_read) == fs::perms::none) {
+			return etl::unexpected(Error::WriteFailure);
+		}
+
+		if (offset > attributes.value().sizeInBytes) {
+			return etl::unexpected(Error::WriteFailure);
+		}
+
+		std::fstream file(hostPath, std::ios::binary | std::ios::in | std::ios::out);
+		if (not file) {
+			return etl::unexpected(Error::WriteFailure);
+		}
+
+		file.seekp(offset);
+		file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+		file.close();
+		if (not file) {
+			return etl::unexpected(Error::WriteFailure);
+		}
+
+		return {};
+	}
+
+	etl::optional<Error> renameDirectory(const Path& oldPath, const Path& newPath) {
 		if (const etl::optional<NodeType> nodeType = getNodeType(oldPath); not nodeType) {
-			return etl::unexpected(DirectoryRenameError::DirectoryDoesNotExist);
+			return Error::DirectoryDoesNotExist;
 		}
 
 		try {
-			for (const auto& entry: fs::recursive_directory_iterator(oldPath.data())) {
-				const std::string entryPath = entry.path().string();
+			for (const auto& entry: fs::recursive_directory_iterator(toHostPath(oldPath))) {
+				const std::string entryPath = "/" + entry.path().generic_string();
 				if (entryPath.size() > FullPathSize) {
-					return etl::unexpected(DirectoryRenameError::UnknownError);
+					return Error::UnknownError;
 				}
 				if (entry.is_regular_file() && FileLockStatus::Locked == getFileLockStatus(entryPath.c_str())) {
-					return etl::unexpected(DirectoryRenameError::DirectoryContainsLockedFile);
+					return Error::DirectoryContainsLockedFile;
 				}
 			}
 		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
-			return etl::unexpected(DirectoryRenameError::UnknownError);
+			return Error::UnknownError;
 		}
 
 		std::error_code ec;
-		fs::rename(oldPath.data(), newPath.data(), ec);
+		fs::rename(toHostPath(oldPath), toHostPath(newPath), ec);
 		if (ec) {
-			return etl::unexpected(DirectoryRenameError::UnknownError);
+			return Error::UnknownError;
 		}
 
 		return {};
 	}
 
-	etl::optional<ReportDirectorySummaryError> reportDirectorySummary(const Path& path, DirectoryContentSummary& summary) {
-		if (not getNodeType(path)) {
-			return ReportDirectorySummaryError::DirectoryDoesNotExist;
+	etl::expected<DirectoryContentSummary, Error> reportDirectorySummary(const Path& path) {
+		etl::expected<DirectoryContentSummary, Error> summary;
+		std::error_code ec;
+		fs::directory_iterator entry(toHostPath(path), ec);
+		if (ec) {
+			summary = etl::unexpected(mapDirectoryError(ec));
+			return summary;
 		}
 
-		try {
-			for (const auto& entry : fs::directory_iterator(path.data())) {
-				if (summary.notifications.full()) {
-					summary.isTruncated = true;
-					break;
-				}
-				const std::string objectName = entry.path().filename().string();
-				if (objectName.size() > ObjectPathSize) {
-					return ReportDirectorySummaryError::UnknownError;
-				}
-				summary.notifications.push_back({(entry.is_directory() ? NodeType::Directory : NodeType::File), objectName.c_str()});
+		for (; entry != fs::directory_iterator(); entry.increment(ec)) {
+			if (summary.value().notifications.full()) {
+				summary.value().isTruncated = true;
+				break;
 			}
-		} catch ([[maybe_unused]] const fs::filesystem_error& e) {
-			return ReportDirectorySummaryError::UnknownError;
+			const auto objectName = entry->path().filename().string();
+			const auto nodeType = entry->is_directory(ec) ? NodeType::Directory : NodeType::File;
+			if (ec || objectName.size() > ObjectPathSize) {
+				summary = etl::unexpected(Error::UnknownError);
+				return summary;
+			}
+			summary.value().notifications.push_back({nodeType, objectName.c_str()});
 		}
-
-		return {};
+		if (ec) {
+			summary = etl::unexpected(Error::UnknownError);
+		}
+		return summary;
 	}
 
 	uint32_t getUnallocatedMemory() {
@@ -284,30 +410,30 @@ namespace Filesystem {
 		std::error_code error;
 		const bool destinationExists = fs::exists(destination, error);
 		if (error) {
-			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
+			Services.fileManagement.notifyOperationFailure(operationId, Error::WriteFailure);
 			return;
 		}
 		if (destinationExists) {
-			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::DestinationFileAlreadyExists);
+			Services.fileManagement.notifyOperationFailure(operationId, Error::FileAlreadyExists);
 			return;
 		}
 		const size_t fileSize = fs::file_size(source, error);
 		if (error) {
-			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::ReadFailure);
+			Services.fileManagement.notifyOperationFailure(operationId, Error::ReadFailure);
 			return;
 		}
 		if (isMove && FileLockStatus::Locked == getFileLockStatus(source.c_str())) {
-			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::FailedToDeleteMovedFile);
+			Services.fileManagement.notifyOperationFailure(operationId, Error::FailedToDeleteMovedFile);
 			return;
 		}
 		std::ifstream sourceStream(source, std::ios::binary);
 		if (!sourceStream.is_open()) {
-			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::ReadFailure);
+			Services.fileManagement.notifyOperationFailure(operationId, Error::ReadFailure);
 			return;
 		}
 		std::ofstream destinationStream(destination, std::ios::binary);
 		if (!destinationStream.is_open()) {
-			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
+			Services.fileManagement.notifyOperationFailure(operationId, Error::WriteFailure);
 			return;
 		}
 		char buffer[ChunkSize];
@@ -319,7 +445,7 @@ namespace Filesystem {
 				sourceStream.close();
 				destinationStream.close();
 				fs::remove(destination, error);
-				Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::WriteFailure);
+				Services.fileManagement.notifyOperationFailure(operationId, Error::WriteFailure);
 				return;
 			}
 			transferred += static_cast<size_t>(bytesRead);
@@ -333,7 +459,7 @@ namespace Filesystem {
 		sourceStream.close();
 		destinationStream.close();
 		if (isMove && not fs::remove(source, error)) {
-			Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::FailedToDeleteMovedFile);
+			Services.fileManagement.notifyOperationFailure(operationId, Error::FailedToDeleteMovedFile);
 			return;
 		}
 		Services.fileManagement.notifyOperationSuccess(operationId);
@@ -352,17 +478,17 @@ namespace Filesystem {
 				continue;
 			}
 			try {
-				performChunkedCopy(operationId, operation->sourcePath.data(), operation->targetPath.data(),
+				performChunkedCopy(operationId, toHostPath(operation->sourcePath), toHostPath(operation->targetPath),
 				                   operation->type == FileManagementService::FileCopyOperation::Type::MOVE);
 			} catch (const std::exception&) {
-				Services.fileManagement.notifyOperationFailure(operationId, FileCopyError::UnknownError);
+				Services.fileManagement.notifyOperationFailure(operationId, Error::UnknownError);
 			}
 		}
 	}
 
 	void initializeFileSystems() {
-		registerFileSystem(FileSystemDescriptor{Path("st23"), FileSystemKind::OnboardLocal});
-		registerFileSystem(FileSystemDescriptor{Path("remote"), FileSystemKind::GroundRemote});
+		registerFileSystem(FileSystemDescriptor{Path("/st23"), FileSystemKind::OnboardLocal});
+		registerFileSystem(FileSystemDescriptor{Path("/remote"), FileSystemKind::GroundRemote});
 	}
 
 } // namespace Filesystem

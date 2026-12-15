@@ -114,6 +114,13 @@ public:
 	}
 
 	/**
+	 * Returns the full path that the services give to the file at @p hostPath, relative to the working directory
+	 */
+	static Filesystem::Path toFullPath(const std::string& hostPath) {
+		return Filesystem::Path(("/" + hostPath).c_str());
+	}
+
+	/**
 	 * Resets the mock time to the default time as set in TestPlatform.
 	 * This is useful in testing scenarios where you want to ensure that the time is reset to a known value.
 	 */
@@ -263,4 +270,4 @@ public:
 	}
 };
 
-#endif // ECSS_SERVICES_TESTS_SERVICES_SERVICETESTS_HPP
+#endif
