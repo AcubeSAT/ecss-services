@@ -269,7 +269,6 @@ void MemoryManagementService::StructuredDataMemoryManagement::loadObjectMemoryDa
 		return;
 	}
 
-	request.reportStartOfExecution();
 	request.resetRead();
 	request.skipBytes(instructionsPosition);
 	for (InstructionType i = 0; i < count; i++) {
@@ -283,7 +282,6 @@ void MemoryManagementService::StructuredDataMemoryManagement::loadObjectMemoryDa
 			return;
 		}
 	}
-	request.reportCompletionOfExecution();
 }
 
 void MemoryManagementService::StructuredDataMemoryManagement::reportObjectMemoryData(

@@ -20,19 +20,13 @@ static std::string_view readReportedPath(Message& report) {
 	return {reinterpret_cast<const char*>(bytes->data()), bytes->size()};
 }
 
-static void checkFailedAcceptance(ErrorHandler::AcceptanceErrorType error) {
-	CHECK(ServiceTests::thrownError(error));
-	CHECK(ServiceTests::countErrors() == 1);
-	REQUIRE(ServiceTests::hasOneMessage());
-	CHECK(ServiceTests::isFailureReport(ServiceTests::get(0), RequestVerificationService::FailedAcceptanceReport, error));
-}
-
 static void checkTruncatedRequest(Message& request) {
 	const uint16_t size = request.dataSize;
 	request.dataSize = GENERATE_COPY(range(uint16_t{0}, size));
 	CAPTURE(request.messageType, request.dataSize);
 	MessageParser::execute(request);
-	checkFailedAcceptance(ErrorHandler::MessageTooShort);
+	CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+	CHECK(ServiceTests::countErrors() == 1);
 }
 
 TEST_CASE("Reject a truncated path in TC[23,1-12]", "[service][st23]") {
@@ -83,9 +77,8 @@ TEST_CASE("Create a file TC[23,1]", "[service][st23]") {
 		message.appendBoolean(false);
 		MessageParser::execute(message);
 
+		CHECK(ServiceTests::countErrors() == 1);
 		CHECK(ServiceTests::thrownError(ErrorHandler::SizeOfFileIsOutOfBounds));
-		REQUIRE(ServiceTests::hasOneMessage());
-		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedStartOfExecution);
 		CHECK_FALSE(fs::exists("st23/create_file_1"));
 	}
 
@@ -99,7 +92,8 @@ TEST_CASE("Create a file TC[23,1]", "[service][st23]") {
 		}
 		MessageParser::execute(message);
 
-		checkFailedAcceptance(ErrorHandler::MessageTooShort);
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+		CHECK(ServiceTests::countErrors() == 1);
 		CHECK_FALSE(fs::exists("st23/create_file_1"));
 	}
 
@@ -243,9 +237,9 @@ TEST_CASE("Report attributes of a file TC[23,3]", "[service][st23]") {
 
 		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
 		CHECK(ServiceTests::countErrors() == 1);
-		REQUIRE(ServiceTests::hasOneMessage());
-		CHECK(ServiceTests::isFailureReport(ServiceTests::get(0), RequestVerificationService::FailedStartOfExecution,
-		                                    ErrorHandler::ObjectsDoNotFitInReport));
+		for (size_t i = 0; i < ServiceTests::count(); i++) {
+			CHECK(ServiceTests::get(i).serviceType != FileManagementService::ServiceType);
+		}
 	}
 
 	SECTION("Repository name has a wildcard") {
@@ -1891,7 +1885,8 @@ TEST_CASE("An invalid repository field in TC[23,19-21] leaves active copies unch
 		const std::string path(Length, 's');
 		request.appendOctetString(String<Length>(path.c_str()));
 		MessageParser::execute(request);
-		checkFailedAcceptance(ErrorHandler::PathTooLong);
+		CHECK(ServiceTests::thrownError(ErrorHandler::PathTooLong));
+		CHECK(ServiceTests::countErrors() == 1);
 	}
 
 	CHECK(first.state == initialState);

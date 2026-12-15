@@ -13,8 +13,7 @@
  * root directory. In TC[23,19-21], the root matches every active file copy.
  *
  * Even a request for the root must include the length field. If the service cannot read the length or
- * the full path, it rejects the request before performing any operation (6.1.4.3f). With request
- * verification enabled, ST[01] reports this failure in TM[1,2].
+ * the full path, it rejects the request before performing any operation.
  *
  * TC[23,16-18] reject incomplete lists of operation IDs. For a complete list, the service reports
  * each unknown ID and continues with the next ID.

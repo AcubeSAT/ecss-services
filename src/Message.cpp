@@ -77,22 +77,6 @@ bool Message::finalize() {
 	return true;
 }
 
-void Message::reportStartOfExecution() const {
-#ifdef SERVICE_REQUESTVERIFICATION
-	if ((acknowledgementFlags & StartOfExecutionFlag) != 0U) {
-		Services.requestVerification.successStartExecutionVerification(*this);
-	}
-#endif
-}
-
-void Message::reportCompletionOfExecution() const {
-#ifdef SERVICE_REQUESTVERIFICATION
-	if ((acknowledgementFlags & CompletionOfExecutionFlag) != 0U) {
-		Services.requestVerification.successCompletionExecutionVerification(*this);
-	}
-#endif
-}
-
 void Message::appendByte(uint8_t value) {
 	// TODO(#59): Proper error handling if assert fails
 	if (not ASSERT_INTERNAL(dataSize < ECSSMaxMessageSize, ErrorHandler::MessageTooLarge)) {

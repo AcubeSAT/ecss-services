@@ -137,12 +137,6 @@ public:
 	 */
 	uint8_t acknowledgementFlags = 0;
 
-	/**
-	 * TC acknowledgement masks for successful start and completion of execution (7.4.4.1d).
-	 */
-	static constexpr uint8_t StartOfExecutionFlag = 0x04U;
-	static constexpr uint8_t CompletionOfExecutionFlag = 0x01U;
-
 	//> 7.4.3.1b
 	uint16_t messageTypeCounter = 0;
 
@@ -194,16 +188,6 @@ public:
 	 * @return false if the telemetry counter cannot be allocated. Do not release the message in that case.
 	 */
 	bool finalize();
-
-	/**
-	 * Sends TM[1,3] if this request asks for confirmation that execution started.
-	 */
-	void reportStartOfExecution() const;
-
-	/**
-	 * Sends TM[1,7] if this request asks for confirmation that execution completed successfully.
-	 */
-	void reportCompletionOfExecution() const;
 
 	/**
 	 * Appends 1 byte to the message

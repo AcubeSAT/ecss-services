@@ -301,12 +301,23 @@ static void appendAreaInstruction(Message& request, FileOffset offset, FileDataL
 	request.append<FileDataLength>(length);
 }
 
+static const Message* getObjectReport() {
+	const Message* report = nullptr;
+	for (size_t i = 0; i < ServiceTests::count(); i++) {
+		const auto& message = ServiceTests::get(i);
+		if (message.serviceType == MemoryManagementService::ServiceType) {
+			REQUIRE(report == nullptr);
+			report = &message;
+		}
+	}
+	return report;
+}
+
 template <typename ErrorType>
-static void checkObjectFailure(ErrorType error, RequestVerificationService::MessageType type,
-                               size_t messageCount = 1, size_t index = 0) {
+static void checkObjectFailure(ErrorType error) {
 	CHECK(ServiceTests::thrownError(error));
-	REQUIRE(ServiceTests::count() == messageCount);
-	CHECK(ServiceTests::isFailureReport(ServiceTests::get(index), type, error));
+	CHECK(ServiceTests::countErrors() == 1);
+	CHECK(getObjectReport() == nullptr);
 }
 
 struct ExpectedArea {
@@ -314,11 +325,10 @@ struct ExpectedArea {
 	std::string_view data;
 };
 
-static void checkObjectReport(MemoryManagementService::MessageType type, const std::vector<ExpectedArea>& areas,
-                              size_t index = 0) {
-	REQUIRE(ServiceTests::count() == index + 1);
-	Message report = ServiceTests::get(index);
-	CHECK(report.serviceType == MemoryManagementService::ServiceType);
+static void checkObjectReport(MemoryManagementService::MessageType type, const std::vector<ExpectedArea>& areas) {
+	const auto* response = getObjectReport();
+	REQUIRE(response != nullptr);
+	Message report = *response;
 	CHECK(report.messageType == type);
 	Path path("");
 	REQUIRE(report.readOctetString(path));
@@ -365,14 +375,14 @@ TEST_CASE("Reject an invalid object path before accessing the file", "[service][
 	Message request(MemoryManagementService::ServiceType, type, Message::TC, ApplicationId);
 	SECTION("The path length is missing") {
 		MessageParser::execute(request);
-		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
 	}
 
 	SECTION("The path is truncated") {
 		request.appendUint16(MemoryObjectPath.size());
 		request.appendUint8('/');
 		MessageParser::execute(request);
-		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
 	}
 
 	SECTION("Reject a null byte in an object path") {
@@ -382,7 +392,7 @@ TEST_CASE("Reject an invalid object path before accessing the file", "[service][
 		request.appendUint8('b');
 		request.append<InstructionType>(OneInstruction);
 		MessageParser::execute(request);
-		checkObjectFailure(ErrorHandler::ObjectPathIsInvalid, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::ObjectPathIsInvalid);
 	}
 
 	SECTION("The path exceeds the filesystem limit") {
@@ -392,7 +402,7 @@ TEST_CASE("Reject an invalid object path before accessing the file", "[service][
 		}
 		request.append<InstructionType>(OneInstruction);
 		MessageParser::execute(request);
-		checkObjectFailure(ErrorHandler::PathTooLong, RequestVerificationService::FailedAcceptanceReport);
+		checkObjectFailure(ErrorHandler::PathTooLong);
 	}
 }
 
@@ -400,11 +410,9 @@ TEST_CASE("Reject a truncated object request before looking up its file", "[serv
 	const auto type = GENERATE(MemoryManagementService::LoadObjectMemoryData, MemoryManagementService::DumpObjectMemoryData,
 	                           MemoryManagementService::CheckObjectMemoryData);
 	Message request = createObjectRequest(type, MissingObjectPath, OneInstruction);
-	request.sourceId = 0x1234;
 	MessageParser::execute(request);
 
-	checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
-	CHECK(ServiceTests::get(0).destinationId == request.sourceId);
+	checkObjectFailure(ErrorHandler::MessageTooShort);
 }
 
 TEST_CASE("Address object data reports to the requester", "[service][st06]") {
@@ -456,14 +464,12 @@ TEST_CASE("Report each invalid object area without sending an empty report", "[s
 	MessageParser::execute(request);
 
 	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidMemoryOffset) == TwoInstructions);
-	for (size_t i = 0; i < TwoInstructions; i++) {
-		checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution,
-		                   TwoInstructions, i);
-	}
+	CHECK(ServiceTests::countErrors() == TwoInstructions);
+	CHECK(getObjectReport() == nullptr);
 	fs::remove_all(ObjectDirectory);
 }
 
-TEST_CASE("Report invalid offsets before a file read failure", "[service][st06]") {
+TEST_CASE("Report both an invalid offset and a file read failure", "[service][st06]") {
 	initializeObject();
 	fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
 	const auto type = GENERATE(MemoryManagementService::DumpObjectMemoryData, MemoryManagementService::CheckObjectMemoryData);
@@ -472,33 +478,10 @@ TEST_CASE("Report invalid offsets before a file read failure", "[service][st06]"
 	appendAreaInstruction(request, InitialObjectContents.size(), OneByte);
 	MessageParser::execute(request);
 
-	checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution, 2);
-	checkObjectFailure(ErrorHandler::MemoryReadError, RequestVerificationService::FailedCompletionOfExecution, 2, 1);
-	fs::remove_all(ObjectDirectory);
-}
-
-TEST_CASE("TC[6,1] reports the requested execution stages", "[service][st06]") {
-	initializeObject();
-	const bool start = GENERATE(false, true);
-	const bool completion = GENERATE(false, true);
-	Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
-	request.sourceId = 0x1234;
-	request.acknowledgementFlags = (start ? 0x04U : 0U) | (completion ? 0x01U : 0U);
-	appendLoadInstruction(request, StartOfObject, LoadedData);
-	MessageParser::execute(request);
-
-	REQUIRE(ServiceTests::count() == static_cast<size_t>(start) + static_cast<size_t>(completion));
-	if (start) {
-		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::SuccessfulStartOfExecution);
-	}
-	if (completion) {
-		CHECK(ServiceTests::get(start ? 1 : 0).messageType == RequestVerificationService::SuccessfulCompletionOfExecution);
-	}
-	for (size_t i = 0; i < ServiceTests::count(); i++) {
-		CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(i), request));
-		CHECK(ServiceTests::get(i).destinationId == request.sourceId);
-	}
-	CHECK(readObject() == "abc3456789");
+	CHECK(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+	CHECK(ServiceTests::thrownError(ErrorHandler::MemoryReadError));
+	CHECK(ServiceTests::countErrors() == 2);
+	CHECK(getObjectReport() == nullptr);
 	fs::remove_all(ObjectDirectory);
 }
 
@@ -559,7 +542,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		request.append<MemoryDataLength>(OneByte);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
 	}
 
 	SECTION("A later write cannot bridge a gap left by an earlier instruction") {
@@ -567,10 +550,9 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		appendLoadInstruction(request, StartOfObject, LoadedData);
 		appendLoadInstruction(request, InitialObjectContents.size() + OneByte, LoadedData);
 		appendLoadInstruction(request, InitialObjectContents.size(), LoadedData);
-		request.acknowledgementFlags = 0x05;
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::InvalidMemoryOffset);
 		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
@@ -582,8 +564,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		request.dataSize -= MissingBytes;
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
-		CHECK(ServiceTests::countErrors() == 1);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
 		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
@@ -593,7 +574,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		request.appendOctetString(MemoryObjectPath);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
 	}
 
 	SECTION("Reject a request that declares two instructions but supplies only one") {
@@ -602,8 +583,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		appendLoadInstruction(request, StartOfObject, contents);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
-		CHECK(ServiceTests::countErrors() == 1);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
 		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
@@ -615,7 +595,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		appendLoadInstruction(request, OffsetPastTheEnd, LoadedData);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::InvalidMemoryOffset);
 		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
@@ -624,7 +604,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		appendLoadInstruction(request, StartOfObject, LoadedData);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MemoryObjectDoesNotExist, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::MemoryObjectDoesNotExist);
 	}
 
 	SECTION("Reject a directory") {
@@ -632,7 +612,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		appendLoadInstruction(request, StartOfObject, LoadedData);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::ObjectPathIsInvalid, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::ObjectPathIsInvalid);
 	}
 
 	SECTION("Reject a locked object") {
@@ -642,7 +622,7 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		appendLoadInstruction(request, StartOfObject, LoadedData);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MemoryObjectIsWriteProtected, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::MemoryObjectIsWriteProtected);
 		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
 
@@ -650,18 +630,17 @@ TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
 		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, NoInstructions);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::NoInstructionsInRequest, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::NoInstructionsInRequest);
 	}
 
-	SECTION("A failed write fails the completion of execution") {
+	SECTION("Report a failed file write") {
 		fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
 
 		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendLoadInstruction(request, StartOfObject, LoadedData);
-		request.acknowledgementFlags = Message::CompletionOfExecutionFlag;
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MemoryWriteError, RequestVerificationService::FailedCompletionOfExecution);
+		checkObjectFailure(ErrorHandler::MemoryWriteError);
 		fs::permissions(MemoryObjectHostPath, fs::perms::owner_read | fs::perms::owner_write);
 		CHECK(readObject().compare(InitialObjectContents) == 0);
 	}
@@ -723,9 +702,10 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		appendAreaInstruction(request, ThirdOffset, Length);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution, 2);
+		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+		CHECK(ServiceTests::countErrors() == 1);
 		checkObjectReport(MemoryManagementService::DumpedObjectMemoryDataReport,
-		                  {{StartOfObject, "012"}, {ThirdOffset, "789"}}, 1);
+		                  {{StartOfObject, "012"}, {ThirdOffset, "789"}});
 	}
 
 	SECTION("Reject an object that does not exist") {
@@ -734,7 +714,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		appendAreaInstruction(request, StartOfObject, OneByte);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MemoryObjectDoesNotExist, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::MemoryObjectDoesNotExist);
 	}
 
 	SECTION("Dump the largest area that fits in a report") {
@@ -758,7 +738,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		appendAreaInstruction(request, StartOfObject, Contents.size());
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport);
 	}
 
 	SECTION("Reject areas that together do not fit in one message") {
@@ -772,7 +752,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		}
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport);
 	}
 
 	SECTION("A rejected request reports no invalid area") {
@@ -786,14 +766,14 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		MessageParser::execute(request);
 
 		CHECK_FALSE(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
-		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport);
 	}
 
 	SECTION("Reject a request without instructions") {
 		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, NoInstructions);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::NoInstructionsInRequest, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::NoInstructionsInRequest);
 	}
 
 	SECTION("Reject a request that ends before N") {
@@ -802,7 +782,7 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		request.appendOctetString(MemoryObjectPath);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
 	}
 
 	SECTION("Reject a request that declares two instructions but supplies only one") {
@@ -810,17 +790,17 @@ TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
 		appendAreaInstruction(request, StartOfObject, OneByte);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MessageTooShort, RequestVerificationService::FailedAcceptanceReport);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
 	}
 
-	SECTION("A failed read fails the completion of execution") {
+	SECTION("Report a failed file read") {
 		fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
 
 		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendAreaInstruction(request, StartOfObject, OneByte);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MemoryReadError, RequestVerificationService::FailedCompletionOfExecution);
+		checkObjectFailure(ErrorHandler::MemoryReadError);
 	}
 
 	fs::remove_all(ObjectDirectory);
@@ -870,9 +850,10 @@ TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
 		appendAreaInstruction(request, SecondOffset, Length);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution, 2);
+		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+		CHECK(ServiceTests::countErrors() == 1);
 		checkObjectReport(MemoryManagementService::CheckedObjectMemoryDataReport,
-		                  {{StartOfObject, "012"}, {SecondOffset, "789"}}, 1);
+		                  {{StartOfObject, "012"}, {SecondOffset, "789"}});
 	}
 
 	SECTION("Check the most areas that fit in a report") {
@@ -899,17 +880,17 @@ TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
 		}
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport, RequestVerificationService::FailedStartOfExecution);
+		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport);
 	}
 
-	SECTION("A failed read fails the completion of execution") {
+	SECTION("Report a failed file read") {
 		fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
 
 		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, OneInstruction);
 		appendAreaInstruction(request, StartOfObject, OneByte);
 		MessageParser::execute(request);
 
-		checkObjectFailure(ErrorHandler::MemoryReadError, RequestVerificationService::FailedCompletionOfExecution);
+		checkObjectFailure(ErrorHandler::MemoryReadError);
 	}
 
 	fs::remove_all(ObjectDirectory);
