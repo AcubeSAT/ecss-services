@@ -1,13 +1,18 @@
 #ifndef ECSS_SERVICES_MEMMANGSERVICE_HPP
 #define ECSS_SERVICES_MEMMANGSERVICE_HPP
 
+#include <etl/expected.h>
 #include <etl/functional.h>
 #include <etl/optional.h>
-#include <etl/unordered_map.h>
-#include <memory>
+#include <etl/span.h>
+#include <etl/vector.h>
+#include "ECSS_Configuration.hpp"
 #include "ECSS_Definitions.hpp"
 #include "ErrorHandler.hpp"
 #include "Helpers/CRCHelper.hpp"
+#ifdef SERVICE_MEMORY_OBJECTS
+#include "Helpers/Filesystem.hpp"
+#endif
 #include "Helpers/Memory/Memory.hpp"
 #include "Helpers/TypeDefinitions.hpp"
 #include "Service.hpp"
@@ -25,9 +30,14 @@ public:
 	inline static constexpr ServiceTypeNum ServiceType = 6;
 
 	enum MessageType : uint8_t {
+		LoadObjectMemoryData = 1,
 		LoadRawMemoryDataAreas = 2,
+		DumpObjectMemoryData = 3,
+		DumpedObjectMemoryDataReport = 4,
 		DumpRawMemoryData = 5,
 		DumpRawMemoryDataReport = 6,
+		CheckObjectMemoryData = 7,
+		CheckedObjectMemoryDataReport = 8,
 		CheckRawMemoryData = 9,
 		CheckRawMemoryDataReport = 10,
 	};
@@ -71,7 +81,81 @@ public:
 		 * @todo (#222) Only allow aligned memory address to be start addresses
 		 */
 		void checkRawData(Message& request);
-	} rawDataMemorySubservice;
+	} rawDataMemorySubservice{*this};
+
+#ifdef SERVICE_MEMORY_OBJECTS
+	/**
+	 * Structured data memory management subservice (6.6.4).
+	 *
+	 * The base is the full path of a file in a single memory. The request omits the memory ID.
+	 * Each offset counts bytes from the start of the file. Loads and dumps carry no checksum.
+	 * TC[6,7] requests a CRC16 for each area.
+	 */
+	class StructuredDataMemoryManagement {
+	private:
+		MemoryManagementService& mainService;
+
+		/**
+		 * A TC[6,1] instruction refers to the data in the request until the write completes.
+		 */
+		struct LoadInstruction {
+			FileOffset offset;
+			etl::span<const uint8_t> data;
+		};
+
+		static constexpr size_t DataHeaderSize = sizeof(FileOffset) + sizeof(MemoryDataLength);
+		static constexpr size_t AreaInstructionSize = sizeof(FileOffset) + sizeof(FileDataLength);
+
+		/**
+		 * Retrieves the attributes of the requested file or reports the failed start of execution.
+		 */
+		static etl::optional<Filesystem::Attributes> objectAttributes(const Message& request, const Filesystem::Path& path);
+
+		/**
+		 * Reads one TC[6,1] instruction. The data view is valid while the request is unchanged.
+		 */
+		static etl::optional<LoadInstruction> readLoadInstruction(Message& request);
+
+		/**
+		 * TC[6,1] Load object memory data (6.6.4.4).
+		 * An offset beyond all earlier writes must be within the original file. Check this condition for the
+		 * whole request before writing. An instruction may overwrite data appended by an earlier instruction.
+		 */
+		void loadObjectMemoryData(Message& request, const Filesystem::Path& path, InstructionType count) const;
+
+		/**
+		 * TC[6,3] Dump object memory data or TC[6,7] check object memory data (6.6.4.5 and 6.6.4.6).
+		 * Append valid areas directly to the report. A size error takes precedence over individual area errors.
+		 */
+		void reportObjectMemoryData(Message& request, const Filesystem::Path& path, InstructionType count) const;
+
+		/**
+		 * Appends the offset and file data for one area of TM[6,4].
+		 */
+		static etl::expected<void, Filesystem::Error> appendDumpedArea(Message& report, const Filesystem::Path& path,
+		                                                              FileOffset offset, FileDataLength length);
+
+		/**
+		 * Appends one area with its checksum to TM[6,8].
+		 */
+		static etl::expected<void, Filesystem::Error> appendCheckedArea(Message& report, const Filesystem::Path& path,
+		                                                               FileOffset offset, FileDataLength length);
+
+	public:
+		explicit StructuredDataMemoryManagement(MemoryManagementService& parent);
+
+		/**
+		 * Hands an object request to the platform. A platform with a file task must queue a copy of the request
+		 * and call execute() on that task. The host executes the request directly.
+		 */
+		void startRequest(Message& request) const;
+
+		/**
+		 * Executes an object request on the task that owns the file access.
+		 */
+		void execute(Message& request) const;
+	} structuredDataMemorySubservice{*this};
+#endif
 
 	/**
 	 * TC[6,2] load raw values to memory

@@ -1,3 +1,11 @@
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <string>
+#include <string_view>
+#include <vector>
 #include <Message.hpp>
 #include <Services/MemoryManagementService.hpp>
 #include <catch2/catch_all.hpp>
@@ -5,9 +13,12 @@
 #include "Platform/x86/Helpers/TestMemory.hpp"
 #include "ServiceTests.hpp"
 
+using namespace Filesystem;
+
 constexpr MemoryId TEST_MEMORY = 0;
 
 MemoryManagementService& memMangService = Services.memoryManagement;
+namespace fs = std::filesystem;
 
 extern TestMemory testMemory;
 
@@ -210,4 +221,677 @@ TEST_CASE("TC[6,9]", "[service][st06]") {
 	checksum = response.readBits(8 * sizeof(MemoryManagementChecksum));
 	CHECK(readSize == sizeof(testString_2) / sizeof(testString_2[0]));
 	CHECK(checksum == CRCHelper::calculateCRC(testString_2, readSize));
+}
+
+
+constexpr const char* ObjectDirectory = "st06";
+
+constexpr const char* MemoryObjectHostPath = "st06/data";
+
+const Path MemoryObjectPath = ServiceTests::toFullPath(MemoryObjectHostPath);
+
+const Path MissingObjectPath = ServiceTests::toFullPath("st06/missing");
+
+const Path DirectoryPath = ServiceTests::toFullPath(ObjectDirectory);
+
+constexpr std::string_view InitialObjectContents = "0123456789";
+
+constexpr std::string_view LoadedData = "abc";
+
+constexpr char Filler = 'a';
+
+constexpr size_t MoreThanAString = 2 * ECSSMaxStringSize;
+
+constexpr size_t MoreThanAMessage = 2 * ECSSMaxMessageSize;
+
+constexpr FileOffset StartOfObject = 0;
+constexpr FileOffset BytesPastTheEnd = 1;
+constexpr MemoryDataLength OneByte = 1;
+
+constexpr InstructionType NoInstructions = 0;
+constexpr InstructionType OneInstruction = 1;
+constexpr InstructionType TwoInstructions = 2;
+constexpr InstructionType ThreeInstructions = 3;
+
+const size_t ReportHeaderSize = sizeof(uint16_t) + MemoryObjectPath.size() + sizeof(InstructionType);
+
+static void writeObject(std::string_view contents) {
+	std::ofstream file(MemoryObjectHostPath, std::ios::binary);
+	file.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+	file.close();
+	REQUIRE(file.good());
+}
+
+static void initializeObject() {
+	fs::create_directory(ObjectDirectory);
+	writeObject(InitialObjectContents);
+}
+
+static std::string binaryContents(size_t size) {
+	std::string contents(size, '\0');
+	contents.front() = 'A';
+	contents[size / 2] = '\xFF';
+	contents.back() = 'Z';
+	return contents;
+}
+
+static std::string readObject() {
+	std::ifstream file(MemoryObjectHostPath, std::ios::binary);
+	REQUIRE(file.is_open());
+	return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+static Message createObjectRequest(MemoryManagementService::MessageType messageType, const Path& base,
+                                   InstructionType numberOfInstructions) {
+	Message request(MemoryManagementService::ServiceType, messageType, Message::TC, ApplicationId);
+	request.appendOctetString(base);
+	request.append<InstructionType>(numberOfInstructions);
+	return request;
+}
+
+static void appendLoadInstruction(Message& request, FileOffset offset, std::string_view data) {
+	request.append<FileOffset>(offset);
+	const auto bytes = request.reserveOctetString(data.size());
+	REQUIRE(bytes.size() == data.size());
+	std::copy(data.begin(), data.end(), bytes.begin());
+}
+
+static void appendAreaInstruction(Message& request, FileOffset offset, FileDataLength length) {
+	request.append<FileOffset>(offset);
+	request.append<FileDataLength>(length);
+}
+
+static const Message* getObjectReport() {
+	const Message* report = nullptr;
+	for (size_t i = 0; i < ServiceTests::count(); i++) {
+		const auto& message = ServiceTests::get(i);
+		if (message.serviceType == MemoryManagementService::ServiceType) {
+			REQUIRE(report == nullptr);
+			report = &message;
+		}
+	}
+	return report;
+}
+
+template <typename ErrorType>
+static void checkObjectFailure(ErrorType error) {
+	CHECK(ServiceTests::thrownError(error));
+	CHECK(ServiceTests::countErrors() == 1);
+	CHECK(getObjectReport() == nullptr);
+}
+
+struct ExpectedArea {
+	FileOffset offset;
+	std::string_view data;
+};
+
+static void checkObjectReport(MemoryManagementService::MessageType type, const std::vector<ExpectedArea>& areas) {
+	const auto* response = getObjectReport();
+	REQUIRE(response != nullptr);
+	Message report = *response;
+	CHECK(report.messageType == type);
+	Path path("");
+	REQUIRE(report.readOctetString(path));
+	CHECK(path == MemoryObjectPath);
+	REQUIRE(report.read<InstructionType>() == areas.size());
+	for (const auto& area : areas) {
+		CHECK(report.read<FileOffset>() == area.offset);
+		if (type == MemoryManagementService::DumpedObjectMemoryDataReport) {
+			const auto bytes = report.readOctetStringView();
+			REQUIRE(bytes.has_value());
+			CHECK(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()) == area.data);
+		} else {
+			const auto* bytes = reinterpret_cast<const uint8_t*>(area.data.data());
+			CHECK(report.read<FileDataLength>() == area.data.size());
+			CHECK(report.read<CRCSize>() == CRCHelper::calculateCRC({bytes, area.data.size()}));
+		}
+	}
+	CHECK(report.readPosition == report.dataSize);
+}
+
+TEST_CASE("File ranges use the complete file size", "[service][st06]") {
+	constexpr FileOffset LastOffset = std::numeric_limits<FileOffset>::max();
+	Attributes attributes{LastOffset, false};
+	CHECK(attributes.contains(LastOffset - OneByte, OneByte));
+	CHECK_FALSE(attributes.contains(LastOffset, OneByte));
+	CHECK_FALSE(attributes.contains(LastOffset, LastOffset));
+
+	attributes.sizeInBytes++;
+	CHECK(attributes.contains(LastOffset, OneByte));
+	CHECK_FALSE(attributes.contains(LastOffset, OneByte + BytesPastTheEnd));
+}
+
+TEST_CASE("Reject telemetry before reading an object path", "[service][st06]") {
+	Message report(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TM);
+	Services.memoryManagement.structuredDataMemorySubservice.execute(report);
+	CHECK(ServiceTests::thrownError(ErrorHandler::OtherMessageType));
+	CHECK(ServiceTests::countErrors() == 1);
+	CHECK(ServiceTests::count() == 0);
+}
+
+TEST_CASE("Reject an invalid object path before accessing the file", "[service][st06]") {
+	const auto type = GENERATE(MemoryManagementService::LoadObjectMemoryData, MemoryManagementService::DumpObjectMemoryData,
+	                           MemoryManagementService::CheckObjectMemoryData);
+	Message request(MemoryManagementService::ServiceType, type, Message::TC, ApplicationId);
+	SECTION("The path length is missing") {
+		MessageParser::execute(request);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
+	}
+
+	SECTION("The path is truncated") {
+		request.appendUint16(MemoryObjectPath.size());
+		request.appendUint8('/');
+		MessageParser::execute(request);
+		checkObjectFailure(ErrorHandler::MessageTooShort);
+	}
+
+	SECTION("Reject a null byte in an object path") {
+		request.appendUint16(3);
+		request.appendUint8('a');
+		request.appendUint8(0);
+		request.appendUint8('b');
+		request.append<InstructionType>(OneInstruction);
+		MessageParser::execute(request);
+		checkObjectFailure(ErrorHandler::ObjectPathIsInvalid);
+	}
+
+	SECTION("The path exceeds the filesystem limit") {
+		request.appendUint16(FullPathSize + OneByte);
+		for (size_t i = 0; i <= FullPathSize; i++) {
+			request.appendUint8('x');
+		}
+		request.append<InstructionType>(OneInstruction);
+		MessageParser::execute(request);
+		checkObjectFailure(ErrorHandler::PathTooLong);
+	}
+}
+
+TEST_CASE("Reject a truncated object request before looking up its file", "[service][st06]") {
+	const auto type = GENERATE(MemoryManagementService::LoadObjectMemoryData, MemoryManagementService::DumpObjectMemoryData,
+	                           MemoryManagementService::CheckObjectMemoryData);
+	Message request = createObjectRequest(type, MissingObjectPath, OneInstruction);
+	MessageParser::execute(request);
+
+	checkObjectFailure(ErrorHandler::MessageTooShort);
+}
+
+TEST_CASE("Address object data reports to the requester", "[service][st06]") {
+	initializeObject();
+	const auto type = GENERATE(MemoryManagementService::DumpObjectMemoryData, MemoryManagementService::CheckObjectMemoryData);
+	Message request = createObjectRequest(type, MemoryObjectPath, OneInstruction);
+	request.sourceId = 0x1234;
+	appendAreaInstruction(request, StartOfObject, OneByte);
+	MessageParser::execute(request);
+
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::get(0).serviceType == MemoryManagementService::ServiceType);
+	CHECK(ServiceTests::get(0).destinationId == request.sourceId);
+	fs::remove_all(ObjectDirectory);
+}
+
+TEST_CASE("Do not release an object report without a destination counter", "[service][st06]") {
+	initializeObject();
+	for (ApplicationProcessUserId destination = 0; destination < ECSSTotalMessageTypes; destination++) {
+		const auto counter = Services.getAndUpdateMessageTypeCounter(
+		    MemoryManagementService::ServiceType, MemoryManagementService::DumpedObjectMemoryDataReport, destination);
+		REQUIRE(counter.has_value());
+		CHECK(*counter == 0);
+	}
+
+	Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+	request.sourceId = ECSSTotalMessageTypes;
+	appendAreaInstruction(request, StartOfObject, OneByte);
+	MessageParser::execute(request);
+	CHECK(ServiceTests::thrownError(ErrorHandler::MapFull));
+	CHECK(ServiceTests::countErrors() == 1);
+	CHECK(ServiceTests::count() == 0);
+
+	request.resetRead();
+	request.sourceId = 0;
+	MessageParser::execute(request);
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::get(0).messageTypeCounter == 1);
+	CHECK(ServiceTests::get(0).packetSequenceCount == 0);
+	fs::remove_all(ObjectDirectory);
+}
+
+TEST_CASE("Report each invalid object area without sending an empty report", "[service][st06]") {
+	initializeObject();
+	const auto type = GENERATE(MemoryManagementService::DumpObjectMemoryData, MemoryManagementService::CheckObjectMemoryData);
+	Message request = createObjectRequest(type, MemoryObjectPath, TwoInstructions);
+	appendAreaInstruction(request, InitialObjectContents.size(), OneByte);
+	appendAreaInstruction(request, std::numeric_limits<FileOffset>::max(), OneByte);
+	MessageParser::execute(request);
+
+	CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidMemoryOffset) == TwoInstructions);
+	CHECK(ServiceTests::countErrors() == TwoInstructions);
+	CHECK(getObjectReport() == nullptr);
+	fs::remove_all(ObjectDirectory);
+}
+
+TEST_CASE("Report both an invalid offset and a file read failure", "[service][st06]") {
+	initializeObject();
+	fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
+	const auto type = GENERATE(MemoryManagementService::DumpObjectMemoryData, MemoryManagementService::CheckObjectMemoryData);
+	Message request = createObjectRequest(type, MemoryObjectPath, TwoInstructions);
+	appendAreaInstruction(request, StartOfObject, OneByte);
+	appendAreaInstruction(request, InitialObjectContents.size(), OneByte);
+	MessageParser::execute(request);
+
+	CHECK(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+	CHECK(ServiceTests::thrownError(ErrorHandler::MemoryReadError));
+	CHECK(ServiceTests::countErrors() == 2);
+	CHECK(getObjectReport() == nullptr);
+	fs::remove_all(ObjectDirectory);
+}
+
+TEST_CASE("TC[6,1] Load Object Memory Data", "[service][st06]") {
+	initializeObject();
+
+	SECTION("Load data inside the object") {
+		constexpr FileOffset Offset = 2;
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendLoadInstruction(request, Offset, LoadedData);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == 0);
+		CHECK(readObject() == "01abc56789");
+	}
+
+	SECTION("Append twice in one request") {
+		constexpr std::string_view SecondData = "XYZ";
+		constexpr FileOffset FirstOffset = InitialObjectContents.size();
+		constexpr FileOffset SecondOffset = FirstOffset + LoadedData.size();
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendLoadInstruction(request, FirstOffset, LoadedData);
+		appendLoadInstruction(request, SecondOffset, SecondData);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(readObject() == "0123456789abcXYZ");
+	}
+
+	SECTION("Overwrite part of an earlier append in the same request") {
+		constexpr FileOffset End = InitialObjectContents.size();
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendLoadInstruction(request, End, LoadedData);
+		appendLoadInstruction(request, End + OneByte, "XYZ");
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(readObject() == "0123456789aXYZ");
+	}
+
+	SECTION("Load binary data longer than ECSSMaxStringSize without truncation") {
+		const auto data = binaryContents(MoreThanAString);
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, data);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(readObject() == data);
+	}
+
+	SECTION("Reject a short payload even if the file does not exist") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MissingObjectPath, OneInstruction);
+		request.append<FileOffset>(StartOfObject);
+		request.append<MemoryDataLength>(OneByte);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MessageTooShort);
+	}
+
+	SECTION("A later write cannot bridge a gap left by an earlier instruction") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, ThreeInstructions);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		appendLoadInstruction(request, InitialObjectContents.size() + OneByte, LoadedData);
+		appendLoadInstruction(request, InitialObjectContents.size(), LoadedData);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::InvalidMemoryOffset);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
+	}
+
+	SECTION("Reject data that is shorter than its length") {
+		constexpr MemoryDataLength MissingBytes = 1;
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		request.dataSize -= MissingBytes;
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MessageTooShort);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
+	}
+
+	SECTION("Reject a request that ends before N") {
+		Message request(MemoryManagementService::ServiceType, MemoryManagementService::LoadObjectMemoryData, Message::TC,
+		                ApplicationId);
+		request.appendOctetString(MemoryObjectPath);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MessageTooShort);
+	}
+
+	SECTION("Reject a request that declares two instructions but supplies only one") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		const auto contents = GENERATE(LoadedData, InitialObjectContents);
+		appendLoadInstruction(request, StartOfObject, contents);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MessageTooShort);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
+	}
+
+	SECTION("An instruction that starts past the end rejects the whole request") {
+		constexpr FileOffset OffsetPastTheEnd = InitialObjectContents.size() + BytesPastTheEnd;
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		appendLoadInstruction(request, OffsetPastTheEnd, LoadedData);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::InvalidMemoryOffset);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
+	}
+
+	SECTION("Reject an object that does not exist") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MissingObjectPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MemoryObjectDoesNotExist);
+	}
+
+	SECTION("Reject a directory") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, DirectoryPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::ObjectPathIsInvalid);
+	}
+
+	SECTION("Reject a locked object") {
+		REQUIRE(lockFile(MemoryObjectPath).has_value());
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MemoryObjectIsWriteProtected);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
+	}
+
+	SECTION("Reject a request without instructions") {
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, NoInstructions);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::NoInstructionsInRequest);
+	}
+
+	SECTION("Report a failed file write") {
+		fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
+
+		Message request = createObjectRequest(MemoryManagementService::LoadObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendLoadInstruction(request, StartOfObject, LoadedData);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MemoryWriteError);
+		fs::permissions(MemoryObjectHostPath, fs::perms::owner_read | fs::perms::owner_write);
+		CHECK(readObject().compare(InitialObjectContents) == 0);
+	}
+
+	fs::remove_all(ObjectDirectory);
+}
+
+TEST_CASE("TC[6,3] Dump Object Memory Data", "[service][st06]") {
+	initializeObject();
+
+	const size_t LargestArea =
+	    ECSSMaxMessageSize - ReportHeaderSize - sizeof(FileOffset) - sizeof(MemoryDataLength);
+
+	SECTION("Dump one area") {
+		constexpr FileOffset Offset = 2;
+		constexpr FileDataLength Length = 5;
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendAreaInstruction(request, Offset, Length);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		checkObjectReport(MemoryManagementService::DumpedObjectMemoryDataReport, {{Offset, "23456"}});
+	}
+
+	SECTION("Dump several areas") {
+		constexpr FileOffset SecondOffset = 7;
+		constexpr FileDataLength Length = 3;
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendAreaInstruction(request, StartOfObject, Length);
+		appendAreaInstruction(request, SecondOffset, Length);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		checkObjectReport(MemoryManagementService::DumpedObjectMemoryDataReport, {{StartOfObject, "012"}, {SecondOffset, "789"}});
+	}
+
+	SECTION("Dump binary data beyond ECSSMaxStringSize without truncation") {
+		const auto contents = binaryContents(MoreThanAString);
+		writeObject(contents);
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendAreaInstruction(request, StartOfObject, contents.size());
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		checkObjectReport(MemoryManagementService::DumpedObjectMemoryDataReport, {{StartOfObject, contents}});
+	}
+
+	SECTION("The report leaves out an area that goes past the end") {
+		constexpr FileOffset ThirdOffset = 7;
+		constexpr FileDataLength Length = 3;
+		constexpr FileOffset OffsetPastTheEnd = InitialObjectContents.size() - Length + BytesPastTheEnd;
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, ThreeInstructions);
+		appendAreaInstruction(request, StartOfObject, Length);
+		appendAreaInstruction(request, OffsetPastTheEnd, Length);
+		appendAreaInstruction(request, ThirdOffset, Length);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+		CHECK(ServiceTests::countErrors() == 1);
+		checkObjectReport(MemoryManagementService::DumpedObjectMemoryDataReport,
+		                  {{StartOfObject, "012"}, {ThirdOffset, "789"}});
+	}
+
+	SECTION("Reject an object that does not exist") {
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MissingObjectPath, TwoInstructions);
+		appendAreaInstruction(request, StartOfObject, OneByte);
+		appendAreaInstruction(request, StartOfObject, OneByte);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MemoryObjectDoesNotExist);
+	}
+
+	SECTION("Dump the largest area that fits in a report") {
+		const std::string Contents(LargestArea, Filler);
+		writeObject(Contents);
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendAreaInstruction(request, StartOfObject, Contents.size());
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		checkObjectReport(MemoryManagementService::DumpedObjectMemoryDataReport, {{StartOfObject, Contents}});
+		CHECK(ServiceTests::get(0).dataSize == ECSSMaxMessageSize);
+	}
+
+	SECTION("Reject a report that does not fit in one message") {
+		const std::string Contents(LargestArea + OneByte, Filler);
+		writeObject(Contents);
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendAreaInstruction(request, StartOfObject, Contents.size());
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport);
+	}
+
+	SECTION("Reject areas that together do not fit in one message") {
+		constexpr FileDataLength Length = ECSSMaxMessageSize / ThreeInstructions;
+		writeObject(std::string(ThreeInstructions * Length, Filler));
+		fs::permissions(MemoryObjectHostPath, GENERATE(fs::perms::owner_all, fs::perms::owner_write));
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, ThreeInstructions);
+		for (InstructionType instruction = 0; instruction < ThreeInstructions; instruction++) {
+			appendAreaInstruction(request, instruction * Length, Length);
+		}
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport);
+	}
+
+	SECTION("A rejected request reports no invalid area") {
+		const std::string Contents(LargestArea + OneByte, Filler);
+		writeObject(Contents);
+		const FileOffset OffsetPastTheEnd = Contents.size();
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendAreaInstruction(request, OffsetPastTheEnd, OneByte);
+		appendAreaInstruction(request, StartOfObject, Contents.size());
+		MessageParser::execute(request);
+
+		CHECK_FALSE(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport);
+	}
+
+	SECTION("Reject a request without instructions") {
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, NoInstructions);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::NoInstructionsInRequest);
+	}
+
+	SECTION("Reject a request that ends before N") {
+		Message request(MemoryManagementService::ServiceType, MemoryManagementService::DumpObjectMemoryData, Message::TC,
+		                ApplicationId);
+		request.appendOctetString(MemoryObjectPath);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MessageTooShort);
+	}
+
+	SECTION("Reject a request that declares two instructions but supplies only one") {
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, TwoInstructions);
+		appendAreaInstruction(request, StartOfObject, OneByte);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MessageTooShort);
+	}
+
+	SECTION("Report a failed file read") {
+		fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
+
+		Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendAreaInstruction(request, StartOfObject, OneByte);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MemoryReadError);
+	}
+
+	fs::remove_all(ObjectDirectory);
+}
+
+TEST_CASE("TC[6,7] Check Object Memory Data", "[service][st06]") {
+	initializeObject();
+
+	constexpr size_t NotificationSize = sizeof(FileOffset) + sizeof(FileDataLength) + CRCHelper::CRCField;
+	const auto MostAreas = static_cast<InstructionType>((ECSSMaxMessageSize - ReportHeaderSize) / NotificationSize);
+
+	SECTION("Check one area") {
+		constexpr FileOffset Offset = 2;
+		constexpr FileDataLength Length = 5;
+
+		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendAreaInstruction(request, Offset, Length);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		checkObjectReport(MemoryManagementService::CheckedObjectMemoryDataReport, {{Offset, "23456"}});
+	}
+
+	SECTION("Check an area that takes several reads") {
+		const auto contents = binaryContents(MoreThanAMessage);
+		writeObject(contents);
+		constexpr FileOffset Offset = 3;
+		const auto Length = static_cast<FileDataLength>(contents.size() - Offset);
+
+		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendAreaInstruction(request, Offset, Length);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		checkObjectReport(MemoryManagementService::CheckedObjectMemoryDataReport,
+		                  {{Offset, std::string_view(contents).substr(Offset)}});
+	}
+
+	SECTION("The report leaves out an area that goes past the end") {
+		constexpr FileOffset SecondOffset = 7;
+		constexpr FileDataLength Length = 3;
+		constexpr FileOffset OffsetPastTheEnd = InitialObjectContents.size() - Length + BytesPastTheEnd;
+
+		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, ThreeInstructions);
+		appendAreaInstruction(request, StartOfObject, Length);
+		appendAreaInstruction(request, OffsetPastTheEnd, Length);
+		appendAreaInstruction(request, SecondOffset, Length);
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::InvalidMemoryOffset));
+		CHECK(ServiceTests::countErrors() == 1);
+		checkObjectReport(MemoryManagementService::CheckedObjectMemoryDataReport,
+		                  {{StartOfObject, "012"}, {SecondOffset, "789"}});
+	}
+
+	SECTION("Check the most areas that fit in a report") {
+		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, MostAreas);
+		std::vector<ExpectedArea> expectedAreas;
+		for (InstructionType instruction = 0; instruction < MostAreas; instruction++) {
+			const FileOffset offset = instruction % InitialObjectContents.size();
+			appendAreaInstruction(request, offset, OneByte);
+			expectedAreas.push_back({offset, InitialObjectContents.substr(offset, OneByte)});
+		}
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::hasNoErrors());
+		checkObjectReport(MemoryManagementService::CheckedObjectMemoryDataReport, expectedAreas);
+		CHECK(ServiceTests::get(0).dataSize == ECSSMaxMessageSize);
+	}
+
+	SECTION("Reject a report that does not fit in one message") {
+		fs::permissions(MemoryObjectHostPath, GENERATE(fs::perms::owner_all, fs::perms::owner_write));
+		const InstructionType TooManyAreas = MostAreas + OneInstruction;
+		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, TooManyAreas);
+		for (InstructionType instruction = 0; instruction < TooManyAreas; instruction++) {
+			appendAreaInstruction(request, StartOfObject, OneByte);
+		}
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::ObjectsDoNotFitInReport);
+	}
+
+	SECTION("Report a failed file read") {
+		fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
+
+		Message request = createObjectRequest(MemoryManagementService::CheckObjectMemoryData, MemoryObjectPath, OneInstruction);
+		appendAreaInstruction(request, StartOfObject, OneByte);
+		MessageParser::execute(request);
+
+		checkObjectFailure(ErrorHandler::MemoryReadError);
+	}
+
+	fs::remove_all(ObjectDirectory);
 }

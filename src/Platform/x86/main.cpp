@@ -369,8 +369,12 @@ int main() {
 	String<ECSSTCRequestStringSize> file = "created_file";
 	createFileMessage.appendOctetString(fullPathToDirectory);
 	createFileMessage.appendOctetString(file);
+	createFileMessage.appendUint32(0);
+	createFileMessage.appendBoolean(false);
 	MessageParser::execute(createFileMessage);
-	std::cout << "Created file.\n";
+	if (fs::is_regular_file("st23/created_directory/created_file")) {
+		std::cout << "Created file.\n";
+	}
 	std::cout << "fs::exists(\"st23/created_directory/created_file\") -> " << fs::exists("st23/created_directory/created_file") << "\n";
 	std::cout << "fs::is_regular_file(\"st23/created_directory/created_file\") -> " << fs::is_regular_file("st23/created_directory/created_file") << "\n\n";
 
@@ -380,7 +384,7 @@ int main() {
 	lockFileMessage.appendOctetString(file);
 	MessageParser::execute(lockFileMessage);
 	std::cout << "Locked file.\n";
-	Filesystem::FileLockStatus lockStatus = Filesystem::getFileLockStatus("st23/created_directory/created_file");
+	Filesystem::FileLockStatus lockStatus = Filesystem::getFileLockStatus("/st23/created_directory/created_file");
 	std::cout << "FileSystem::getFileLockStatus == Locked -> " << (lockStatus == Filesystem::FileLockStatus::Locked) << "\n\n";
 
 	//Unlock file
@@ -388,7 +392,7 @@ int main() {
 	unlockFileMessage.appendOctetString(fullPathToDirectory);
 	unlockFileMessage.appendOctetString(file);
 	MessageParser::execute(unlockFileMessage);
-	lockStatus = Filesystem::getFileLockStatus("st23/created_directory/created_file");
+	lockStatus = Filesystem::getFileLockStatus("/st23/created_directory/created_file");
 	std::cout << "Unlocked file.\n";
 	std::cout << "FileSystem::getFileLockStatus == Unlocked -> " << (lockStatus == Filesystem::FileLockStatus::Unlocked) <<"\n\n";
 

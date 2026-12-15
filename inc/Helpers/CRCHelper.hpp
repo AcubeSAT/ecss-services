@@ -2,6 +2,9 @@
 #define ECSS_SERVICES_CRCHELPER_HPP
 
 #include <cstdint>
+#include <etl/crc16_ccitt.h>
+#include <etl/span.h>
+#include <type_traits>
 #include "Helpers/TypeDefinitions.hpp"
 
 class CRCHelper {
@@ -27,16 +30,25 @@ public:
 	/**
 	 * The number of bytes in the CRC field
 	 */
-	static constexpr CRCSize CRCField = 2U;
-	
+	static constexpr CRCSize CRCField = sizeof(CRCSize);
+
 	/**
-	 * Actual CRC calculation function.
-	 * Uses ETL crc16_ccitt implementation for the calculation.
-	 * @param  message (pointer to the data to be checksummed)
-	 * @param  length (size in bytes)
-	 * @return the CRC16 checksum of the input data
+	 * The CRC16 engine that calculateCRC() uses. Its add() continues a checksum over data that comes in parts.
 	 */
-	static uint16_t calculateCRC(const uint8_t* message, uint32_t length);
+	using Engine = etl::crc16_ccitt;
+	static_assert(std::is_same_v<decltype(Engine{}.value()), uint16_t>);
+
+	/**
+	 * Calculates the CRC16 checksum of the bytes in @p message.
+	 */
+	static CRCSize calculateCRC(const etl::span<const uint8_t>& message);
+
+	/**
+	 * Accepts the pointer and length used by existing packet and platform code.
+	 */
+	static CRCSize calculateCRC(const uint8_t* message, uint32_t length) {
+		return calculateCRC({message, length});
+	}
 
 	/**
 	 * CRC validation function. Make sure the passed message actually contains a CRC checksum

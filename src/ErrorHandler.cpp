@@ -5,6 +5,20 @@
 #include <etl/error_handler.h>
 #include "Services/RequestVerificationService.hpp"
 
+ErrorHandler::ExecutionCompletionErrorType ErrorHandler::mapFileAccessError(Filesystem::Error error,
+                                                                            ExecutionCompletionErrorType operationError) {
+	switch (error) {
+		case Filesystem::Error::FileDoesNotExist:
+			return ObjectDoesNotExist;
+		case Filesystem::Error::CommunicationFailure:
+			return FileSystemCommunicationFailure;
+		case Filesystem::Error::InsufficientSpace:
+			return FileSystemInsufficientSpace;
+		default:
+			return operationError;
+	}
+}
+
 template <>
 void ErrorHandler::reportError(const Message& message, AcceptanceErrorType errorCode) {
 #ifdef SERVICE_REQUESTVERIFICATION

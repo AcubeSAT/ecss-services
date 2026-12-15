@@ -13,20 +13,16 @@ void ServicePool::reset() {
 	new (this) ServicePool();
 }
 
-uint16_t ServicePool::getAndUpdateMessageTypeCounter(ServiceTypeNum serviceType, MessageTypeNum messageType) {
-	uint16_t const key = (serviceType << 8U) | messageType; // Create the key of the map
-
-	if (messageTypeCounter.full()) {
-		auto const iterator = messageTypeCounter.find(key);
-		// TODO(#59): Proper error handling if assert fails
-		if (not ASSERT_INTERNAL(iterator != messageTypeCounter.end(), ErrorHandler::MapFull)) {
-			return 0;
-		}
-		return (iterator->second)++;
+etl::optional<uint16_t> ServicePool::getAndUpdateMessageTypeCounter(ServiceTypeNum serviceType, MessageTypeNum messageType,
+                                                                  ApplicationProcessUserId destinationId) {
+	const auto type = static_cast<uint16_t>((serviceType << 8U) | messageType);
+	const MessageTypeKey key{destinationId, type};
+	const auto counter = messageTypeCounter.full() ? messageTypeCounter.find(key) : messageTypeCounter.insert({key, 0}).first;
+	if (not ASSERT_INTERNAL(counter != messageTypeCounter.end(), ErrorHandler::MapFull)) {
+		return etl::nullopt;
 	}
 
-	auto const insertResult = messageTypeCounter.insert(etl::pair{key, static_cast<uint16_t>(0)});
-	return (insertResult.first->second)++;
+	return counter->second++;
 }
 
 uint16_t ServicePool::getAndUpdatePacketSequenceCounter() {

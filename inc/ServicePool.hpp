@@ -1,6 +1,9 @@
 #ifndef ECSS_SERVICES_SERVICEPOOL_HPP
 #define ECSS_SERVICES_SERVICEPOOL_HPP
 
+#include <etl/flat_map.h>
+#include <etl/optional.h>
+#include <etl/utility.h>
 #include "ECSS_Configuration.hpp"
 #include "Services/DummyService.hpp"
 #include "Services/EventActionService.hpp"
@@ -26,13 +29,10 @@
  */
 class ServicePool {
 	/**
-	 * A counter for messages
-	 *
-	 * Each key-value pair corresponds to one MessageType within a Service. For the key, the most significant 8 bits are
-	 * the number of the service, while the least significant 8 bits are the number of the Message. The value is the
-	 * counter of each MessageType.
+	 * Each destination has its own counter for each service and message type.
 	 */
-	etl::flat_map<uint16_t, uint16_t, ECSSTotalMessageTypes> messageTypeCounter;
+	using MessageTypeKey = etl::pair<ApplicationProcessUserId, uint16_t>;
+	etl::flat_map<MessageTypeKey, uint16_t, ECSSTotalMessageTypes> messageTypeCounter;
 
 	/**
 	 * A counter for messages that corresponds to the total number of TM packets sent from an APID
@@ -133,9 +133,11 @@ public:
 	 *
 	 * @param serviceType The service type ID
 	 * @param messageType The message type ID
-	 * @return The message type count
+	 * @param destinationId The user that receives the telemetry
+	 * @return The counter for the destination, or etl::nullopt if a new counter would exceed capacity.
 	 */
-	uint16_t getAndUpdateMessageTypeCounter(ServiceTypeNum serviceType, MessageTypeNum messageType);
+	etl::optional<uint16_t> getAndUpdateMessageTypeCounter(ServiceTypeNum serviceType, MessageTypeNum messageType,
+	                                                       ApplicationProcessUserId destinationId = 0);
 
 	/**
 	 * Get and increase the "packet sequence count" for the next message

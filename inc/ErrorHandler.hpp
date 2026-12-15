@@ -3,6 +3,7 @@
 
 #include <etl/exception.h>
 #include <type_traits>
+#include "Helpers/Filesystem.hpp"
 #include "Helpers/TypeDefinitions.hpp"
 
 // Forward declaration of the class, since its header file depends on the ErrorHandler
@@ -177,7 +178,11 @@ public:
 		/**
 		 * Cannot parse a Message, because there is an error in its secondary header or its data does not fit in a Message
 		 */
-		UnacceptableMessage = 5
+		UnacceptableMessage = 5,
+		/**
+		 * A path exceeds the filesystem path length limit.
+		 */
+		PathTooLong = 6,
 	};
 
 	/**
@@ -425,7 +430,7 @@ public:
 		 */
 		NonExistentApplicationProcess = 58,
 		/**
-		 * Size of file is bigger than allowed
+		 * A file creation request specifies a nonzero maximum for an unbounded file (ST[23])
 		 */
 		SizeOfFileIsOutOfBounds = 59,
 		/**
@@ -468,7 +473,7 @@ public:
 		 */
 		InvalidSearchPattern = 68,
 		/**
-		 * The files or directories that a request reports don't fit in one report (ST[23])
+		 * The data, files or directories that a request reports don't fit in one report (ST[06], ST[23])
 		 */
 		ObjectsDoNotFitInReport = 69,
 		/**
@@ -504,6 +509,22 @@ public:
 		 * are on-going
 		 */
 		NoActiveFileCopyOperationsFound = 77,
+		/**
+		 * The base of a request is not the path of an existing file (ST[06])
+		 */
+		MemoryObjectDoesNotExist = 78,
+		/**
+		 * The area of an instruction starts or ends outside the memory object (ST[06])
+		 */
+		InvalidMemoryOffset = 79,
+		/**
+		 * Attempt to load data into a memory object that is write protected (ST[06])
+		 */
+		MemoryObjectIsWriteProtected = 80,
+		/**
+		 * A request that needs one or more instructions contains none (ST[06])
+		 */
+		NoInstructionsInRequest = 81,
 		/**
 		 * By-time-range retrieval time window lies entirely in the past and the packet store contains no packet
 		 * with a time stamp inside it (ECSS-E-ST-70-41C 6.15.3.5.2d)
@@ -628,11 +649,11 @@ public:
 		 */
 		FileSystemReadFailure = 15,
 		/**
-		 * A copy file operation failed because of communication failure between remote filesystems
+		 * A file operation failed because of a filesystem communication failure
 		 */
 		FileSystemCommunicationFailure = 16,
 		/**
-		 * A copy file operation failed because of insufficient space in the target filesystem
+		 * A file operation failed because of insufficient space in the target filesystem
 		 */
 		FileSystemInsufficientSpace = 17,
 		/**
@@ -643,6 +664,14 @@ public:
 		 * A move file operation can't delete its source file, for example because the file is locked
 		 */
 		FailedToDeleteMovedFile = 19,
+		/**
+		 * Writing the data of an instruction to the memory object failed (ST[06])
+		 */
+		MemoryWriteError = 20,
+		/**
+		 * Reading the data of an instruction from the memory object failed (ST[06])
+		 */
+		MemoryReadError = 21,
 	};
 
 	/**
@@ -666,6 +695,13 @@ public:
 		ExecutionCompletion,
 		Routing,
 	};
+
+	/**
+	 * Maps a filesystem failure to an execution completion error for ST[06] or ST[23].
+	 * @param error The failure reported by the filesystem
+	 * @param operationError The error for the operation if no common mapping applies
+	 */
+	static ExecutionCompletionErrorType mapFileAccessError(Filesystem::Error error, ExecutionCompletionErrorType operationError);
 
 	/**
 	 * Report a failure and, if applicable, store a failure report message

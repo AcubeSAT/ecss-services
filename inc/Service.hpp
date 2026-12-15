@@ -45,6 +45,13 @@ protected:
 	}
 
 	/**
+	 * Creates a telemetry response addressed to the source of the request (5.4.11.3.2a).
+	 */
+	Message createTM(MessageTypeNum messageType, const Message& request) const {
+		return Message(serviceType, messageType, Message::TM, ApplicationId, request.sourceId);
+	}
+
+	/**
 	 * Finalizes a message, lets ST[15] store it, and releases it if ST[14] forwards it
 	 */
 	void handleMessage(Message& message);

@@ -17,7 +17,8 @@ using ReadData = uint8_t;
 using MemoryManagementChecksum = uint16_t;
 using CRCSize = uint16_t;
 /**
- * Length of the written, loaded or dumped data used in the Memory Management Service.
+ * Length of the written, loaded or dumped data used in the Memory Management Service. It has the size of the length
+ * field of an octet string (7.3.8d).
  */
 using MemoryDataLength = uint16_t;
 /**
@@ -68,3 +69,18 @@ using FileCopyOperationId = uint16_t;
  using DeltaThreshold = double;
 
 using PacketStoreId = String<ECSSPacketStoreIdSize>;
+
+/**
+ * The starting byte position in a file for read/write operations, measured in bytes from the start of the file.
+ */
+using FileOffset = uint32_t;
+
+/**
+ * The number of bytes of a file area that starts at a @ref FileOffset, as TC[6,3], TC[6,7] and TM[6,8] give it
+ */
+using FileDataLength = FileOffset;
+
+/**
+ * Type of the number of instructions (N) in TC[6,1], TC[6,3] and TM[6,4]
+ */
+using InstructionType = uint16_t;
