@@ -182,7 +182,7 @@ public:
 		/**
 		 * A path exceeds the filesystem path length limit.
 		 */
-		PathTooLong = 6
+		PathTooLong = 6,
 	};
 
 	/**
