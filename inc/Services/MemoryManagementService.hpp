@@ -125,15 +125,21 @@ public:
 
 		/**
 		 * TC[6,3] Dump object memory data or TC[6,7] check object memory data (6.6.4.5 and 6.6.4.6).
-		 * Reserve the valid areas directly in the report. Read file data only when the complete report fits.
+		 * Append valid areas directly to the report. A size error takes precedence over individual area errors.
 		 */
 		void reportObjectMemoryData(Message& request, const Filesystem::Path& path, InstructionType count) const;
 
 		/**
-		 * Fills the next reserved area in TM[6,4] or TM[6,8] and advances the report cursor.
-		 * @return The filesystem error if the read or checksum fails
+		 * Appends the offset and file data for one area of TM[6,4].
 		 */
-		static etl::expected<void, Filesystem::Error> fillObjectArea(Message& report, const Filesystem::Path& path);
+		static etl::expected<void, Filesystem::Error> appendDumpedArea(Message& report, const Filesystem::Path& path,
+		                                                              FileOffset offset, FileDataLength length);
+
+		/**
+		 * Appends one area with its checksum to TM[6,8].
+		 */
+		static etl::expected<void, Filesystem::Error> appendCheckedArea(Message& report, const Filesystem::Path& path,
+		                                                               FileOffset offset, FileDataLength length);
 
 	public:
 		explicit StructuredDataMemoryManagement(MemoryManagementService& parent);

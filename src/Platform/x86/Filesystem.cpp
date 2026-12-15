@@ -205,11 +205,11 @@ namespace Filesystem {
 		}
 
 		const auto size = fs::file_size(path, ec);
-		if (ec || size > std::numeric_limits<size_t>::max()) {
+		if (ec) {
 			return etl::unexpected(Error::ReadFailure);
 		}
 		permissions = status.permissions();
-		return Attributes{static_cast<size_t>(size), lockStatus(permissions) == FileLockStatus::Locked};
+		return Attributes{size, lockStatus(permissions) == FileLockStatus::Locked};
 	}
 
 	etl::expected<Attributes, Error> getFileAttributes(const Path& path) {

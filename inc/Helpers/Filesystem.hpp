@@ -23,7 +23,7 @@ namespace Filesystem {
 	 * The available metadata for a file
 	 */
 	struct Attributes {
-		size_t sizeInBytes;
+		uint64_t sizeInBytes;
 		bool isLocked;
 
 		/**

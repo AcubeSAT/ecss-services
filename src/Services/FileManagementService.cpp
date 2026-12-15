@@ -1,6 +1,7 @@
 #include "Services/FileManagementService.hpp"
 #include <algorithm>
 #include <etl/string_utilities.h>
+#include <limits>
 #include <numeric>
 #include "ErrorHandler.hpp"
 #include "Helpers/FilepathValidators.hpp"
@@ -98,7 +99,12 @@ void FileManagementService::reportAttributes(Message& message) {
 	using namespace Filesystem;
 	auto fileAttributeResult = getFileAttributes(fullPath);
 	if (fileAttributeResult.has_value()) {
-		fileAttributeReport(object->repository, object->name, fileAttributeResult.value());
+		const auto& attributes = fileAttributeResult.value();
+		if (attributes.sizeInBytes > std::numeric_limits<uint32_t>::max()) {
+			ErrorHandler::reportError(message, ErrorHandler::ObjectsDoNotFitInReport);
+			return;
+		}
+		fileAttributeReport(object->repository, object->name, attributes);
 		return;
 	}
 
@@ -121,7 +127,7 @@ void FileManagementService::fileAttributeReport(const ObjectPath& repositoryPath
 
 	report.appendOctetString(repositoryPath);
 	report.appendOctetString(fileName);
-	report.appendUint32(attributes.sizeInBytes);
+	report.appendUint32(static_cast<uint32_t>(attributes.sizeInBytes));
 	report.appendBoolean(attributes.isLocked);
 
 	handleMessage(report);

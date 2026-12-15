@@ -229,6 +229,25 @@ TEST_CASE("Report attributes of a file TC[23,3]", "[service][st23]") {
 		CHECK(ServiceTests::countErrors() == 0);
 	}
 
+	SECTION("The file size exceeds the TM[23,4] size field") {
+		std::ofstream largeFile("st23/file_attribute_1", std::ios::binary);
+		largeFile.seekp(std::numeric_limits<uint32_t>::max());
+		largeFile.put('x');
+		largeFile.close();
+		REQUIRE(largeFile.good());
+
+		Message message(FileManagementService::ServiceType, FileManagementService::ReportAttributes, Message::TC, 0);
+		message.appendOctetString(Filesystem::ObjectPath("st23"));
+		message.appendOctetString(Filesystem::ObjectPath("file_attribute_1"));
+		MessageParser::execute(message);
+
+		CHECK(ServiceTests::thrownError(ErrorHandler::ObjectsDoNotFitInReport));
+		CHECK(ServiceTests::countErrors() == 1);
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::isFailureReport(ServiceTests::get(0), RequestVerificationService::FailedStartOfExecution,
+		                                    ErrorHandler::ObjectsDoNotFitInReport));
+	}
+
 	SECTION("Repository name has a wildcard") {
 		Message message4(FileManagementService::ServiceType, FileManagementService::MessageType::ReportAttributes,
 		                 Message::TC, 0);

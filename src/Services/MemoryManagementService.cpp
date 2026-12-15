@@ -3,7 +3,6 @@
 
 #include "Services/MemoryManagementService.hpp"
 #include <algorithm>
-#include <limits>
 
 MemoryManagementService::MemoryManagementService() {
 	serviceType = MemoryManagementService::ServiceType;
@@ -249,21 +248,17 @@ void MemoryManagementService::StructuredDataMemoryManagement::loadObjectMemoryDa
     Message& request, const Filesystem::Path& path, InstructionType count) const {
 	const auto instructionsPosition = request.readPosition;
 	FileOffset minimumFileSize = 0;
-	size_t writtenEnd = 0;
+	uint64_t writtenEnd = 0;
 	for (InstructionType i = 0; i < count; i++) {
 		const auto instruction = readLoadInstruction(request);
 		if (not instruction) {
 			return;
 		}
 		const FileOffset offset = instruction->offset;
-		if (instruction->data.size() > std::numeric_limits<size_t>::max() - offset) {
-			ErrorHandler::reportError(request, ErrorHandler::InvalidMemoryOffset);
-			return;
-		}
 		if (offset > writtenEnd) {
 			minimumFileSize = offset;
 		}
-		writtenEnd = std::max<size_t>(writtenEnd, offset + instruction->data.size());
+		writtenEnd = std::max(writtenEnd, static_cast<uint64_t>(offset) + instruction->data.size());
 	}
 
 	const auto attributes = objectAttributes(request, path);
@@ -304,8 +299,9 @@ void MemoryManagementService::StructuredDataMemoryManagement::reportObjectMemory
 	report.appendOctetString(path);
 	const auto countPosition = report.dataSize;
 	report.append<InstructionType>(0);
-	const auto areasStart = report.dataSize;
 
+	size_t remaining = report.data.size() - report.dataSize;
+	etl::expected<void, Filesystem::Error> readResult;
 	InstructionType validInstructions = 0;
 	for (InstructionType i = 0; i < count; i++) {
 		const auto offset = request.read<FileOffset>();
@@ -314,61 +310,53 @@ void MemoryManagementService::StructuredDataMemoryManagement::reportObjectMemory
 			continue;
 		}
 
-		const size_t remaining = report.data.size() - report.dataSize;
-		if (remaining < headerSize || (dump && length > remaining - headerSize)) {
+		const auto dataLength = dump ? length : 0U;
+		if (remaining < headerSize || dataLength > remaining - headerSize) {
 			ErrorHandler::reportError(request, ErrorHandler::ObjectsDoNotFitInReport);
 			return;
 		}
-
-		report.append<FileOffset>(offset);
-		if (dump) {
-			if (report.reserveOctetString(length).size() != length) {
-				return;
-			}
-		} else {
-			report.append<FileDataLength>(length);
-			report.append<CRCSize>(0);
-		}
+		remaining -= headerSize + dataLength;
 		validInstructions++;
+
+		if (readResult.has_value()) {
+			readResult = dump ? appendDumpedArea(report, path, offset, length) : appendCheckedArea(report, path, offset, length);
+		}
 	}
 
 	for (InstructionType i = validInstructions; i < count; i++) {
 		ErrorHandler::reportError(request, ErrorHandler::InvalidMemoryOffset);
+	}
+	if (not readResult.has_value()) {
+		ErrorHandler::reportError(request, ErrorHandler::mapFileAccessError(readResult.error(), ErrorHandler::MemoryReadError));
+		return;
 	}
 	if (validInstructions == 0U) {
 		return;
 	}
 
 	report.setHalfword(countPosition, validInstructions);
-	report.skipBytes(areasStart);
-	while (report.readPosition < report.dataSize) {
-		const auto result = fillObjectArea(report, path);
-		if (not result.has_value()) {
-			ErrorHandler::reportError(request, ErrorHandler::mapFileAccessError(result.error(), ErrorHandler::MemoryReadError));
-			return;
-		}
-	}
-	report.resetRead();
 	mainService.handleMessage(report);
 }
 
-etl::expected<void, Filesystem::Error> MemoryManagementService::StructuredDataMemoryManagement::fillObjectArea(
-    Message& report, const Filesystem::Path& path) {
-	const auto offset = report.read<FileOffset>();
-	if (report.messageType == DumpedObjectMemoryDataReport) {
-		const auto length = report.read<MemoryDataLength>();
-		const etl::span<uint8_t> bytes(report.data.data() + report.readPosition, length);
-		report.skipBytes(length);
-		return Filesystem::readFile(path, offset, bytes);
+etl::expected<void, Filesystem::Error> MemoryManagementService::StructuredDataMemoryManagement::appendDumpedArea(
+    Message& report, const Filesystem::Path& path, FileOffset offset, FileDataLength length) {
+	report.append<FileOffset>(offset);
+	const auto data = report.reserveOctetString(length);
+	if (data.size() != length) {
+		return etl::unexpected(Filesystem::Error::ReadFailure);
 	}
+	return Filesystem::readFile(path, offset, data);
+}
 
-	const auto length = report.read<FileDataLength>();
+etl::expected<void, Filesystem::Error> MemoryManagementService::StructuredDataMemoryManagement::appendCheckedArea(
+    Message& report, const Filesystem::Path& path, FileOffset offset, FileDataLength length) {
 	const auto checksum = Filesystem::checksumFile(path, offset, length);
 	if (not checksum.has_value()) {
 		return etl::unexpected(checksum.error());
 	}
-	report.setHalfword(report.readPosition, checksum.value());
-	report.skipBytes(sizeof(CRCSize));
+	report.append<FileOffset>(offset);
+	report.append<FileDataLength>(length);
+	report.append<CRCSize>(checksum.value());
 	return {};
 }
 

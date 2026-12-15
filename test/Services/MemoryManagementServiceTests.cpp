@@ -346,10 +346,9 @@ TEST_CASE("File ranges use the complete file size", "[service][st06]") {
 	CHECK_FALSE(attributes.contains(LastOffset, OneByte));
 	CHECK_FALSE(attributes.contains(LastOffset, LastOffset));
 
-	if constexpr (sizeof(size_t) > sizeof(FileOffset)) {
-		attributes.sizeInBytes++;
-		CHECK(attributes.contains(LastOffset, OneByte));
-	}
+	attributes.sizeInBytes++;
+	CHECK(attributes.contains(LastOffset, OneByte));
+	CHECK_FALSE(attributes.contains(LastOffset, OneByte + BytesPastTheEnd));
 }
 
 TEST_CASE("Reject telemetry before reading an object path", "[service][st06]") {
@@ -461,6 +460,20 @@ TEST_CASE("Report each invalid object area without sending an empty report", "[s
 		checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution,
 		                   TwoInstructions, i);
 	}
+	fs::remove_all(ObjectDirectory);
+}
+
+TEST_CASE("Report invalid offsets before a file read failure", "[service][st06]") {
+	initializeObject();
+	fs::permissions(MemoryObjectHostPath, fs::perms::owner_write);
+	const auto type = GENERATE(MemoryManagementService::DumpObjectMemoryData, MemoryManagementService::CheckObjectMemoryData);
+	Message request = createObjectRequest(type, MemoryObjectPath, TwoInstructions);
+	appendAreaInstruction(request, StartOfObject, OneByte);
+	appendAreaInstruction(request, InitialObjectContents.size(), OneByte);
+	MessageParser::execute(request);
+
+	checkObjectFailure(ErrorHandler::InvalidMemoryOffset, RequestVerificationService::FailedStartOfExecution, 2);
+	checkObjectFailure(ErrorHandler::MemoryReadError, RequestVerificationService::FailedCompletionOfExecution, 2, 1);
 	fs::remove_all(ObjectDirectory);
 }
 

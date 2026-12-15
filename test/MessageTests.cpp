@@ -301,7 +301,7 @@ TEST_CASE("Check available bytes without advancing the read position", "[message
 	message.skipBytes(sizeof(uint16_t));
 	CHECK(message.checkAvailableBytes(0));
 	CHECK_FALSE(message.checkAvailableBytes(std::numeric_limits<size_t>::max()));
-	CHECK(message.readPosition == message.dataSize);
+	CHECK(message.readPosition == sizeof(uint16_t));
 	CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
 	CHECK(ServiceTests::countErrors() == 1);
 }
