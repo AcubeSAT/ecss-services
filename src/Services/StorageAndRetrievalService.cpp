@@ -1,3 +1,4 @@
+#ifdef SERVICE_STORAGEANDRETRIEVAL
 #include <algorithm>
 #include <iterator>
 #include "Services/StorageAndRetrievalService.hpp"
@@ -935,3 +936,4 @@ void StorageAndRetrievalService::execute(Message& request) {
 			break;
 	}
 }
+#endif
