@@ -1,3 +1,4 @@
+#include "ECSS_Configuration.hpp"
 #ifdef SERVICE_STORAGEANDRETRIEVAL
 #include <algorithm>
 #include <iterator>
