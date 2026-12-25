@@ -33,7 +33,7 @@ void EventActionService::addEventActionDefinitions(Message& message) {
 		}
 		if (existingDefinition != eventActionDefinitionMap.end()) {
 			existingDefinition->second.applicationID = applicationID;
-			existingDefinition->second.request.assign(Request.begin(), Request.end());
+			existingDefinition->second.request.assign(reinterpret_cast<const char*>(Request.data()), Request.size());
 		} else if (eventActionDefinitionMap.full()) {
 			ErrorHandler::reportError(message, ErrorHandler::EventActionDefinitionsMapIsFull);
 		} else {
