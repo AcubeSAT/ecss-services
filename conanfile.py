@@ -87,7 +87,7 @@ class ECSSServicesRecipe(ConanFile):
         self.cpp_info.includedirs = ["inc"]
 
     def requirements(self):
-        self.requires("etl/20.37.2", transitive_headers=True)
+        self.requires("etl/20.49.0", transitive_headers=True)
         self.requires("logger/[~1.1]", transitive_headers=True)
 
     def build_requirements(self):

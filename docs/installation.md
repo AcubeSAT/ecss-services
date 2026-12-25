@@ -16,7 +16,7 @@ sudo apt install git cmake make binutils build-essential
 sudo pip install conan
 ```
 
-We recommend CMake >= 3.23 and Conan >= 2.0.  
+We recommend CMake >= 3.23 and Conan >= 2.3.  
 Follow the instructions in https://apt.kitware.com/ to install the latest CMake version on a Debian-based system.
 
 If you want to run the **optional tools**, including documentation generators and code checkers, you will need to

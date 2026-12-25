@@ -20,18 +20,19 @@ stages:
   interruptible: true
   needs: []
   variables:
-    CONAN_PROFILE: default
+    CONAN_BUILD_TYPE: Release
     SKIP_TEST: "True"
   before_script:
     - conan profile detect --force
     - mkdir -p conan-build
+    - conan remote update conancenter --url https://center2.conan.io
     - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
     - conan remote login -p "$CONAN_PASSWORD" conan "$CONAN_USER"
     - |
       if [ "$SKIP_TEST" = "False" ] && [ -f conan-build/catch2.tgz ]; then
         conan cache restore conan-build/catch2.tgz || conan remove "catch2/*" -c
       fi
-    - conan install . --output-folder conan-build --build=missing -pr "$CONAN_PROFILE" -c tools.build:skip_test="$SKIP_TEST"
+    - conan install . --output-folder conan-build --build=missing -s build_type="$CONAN_BUILD_TYPE" -c tools.build:skip_test="$SKIP_TEST"
 
 check-build:
   extends: .host
@@ -220,7 +221,7 @@ ikos:
   stage: analyze
   timeout: 10 minutes
   variables:
-    CONAN_PROFILE: ./conan-profile
+    CONAN_BUILD_TYPE: Debug
   script:
     - ikos-scan cmake . -DCMAKE_TOOLCHAIN_FILE=conan-build/Debug/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
     # Decline the automatic whole-program run. Reuse the bitcode for all checks.

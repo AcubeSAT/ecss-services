@@ -59,7 +59,7 @@ may fail for unrelated firmware, XPS, or ATSAM reasons.
 ### From the Command Line (CLI)
 
 1. Install a modern C++ compiler, CMake, and Conan.  
-   CMake >= 3.23 and Conan >= 2.0 are recommended.
+   CMake >= 3.23 and Conan >= 2.3 are recommended.
    <details>
    <summary>Getting conan</summary>
 
