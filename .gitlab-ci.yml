@@ -21,6 +21,7 @@ stages:
   needs: []
   variables:
     CONAN_PROFILE: default
+    CONAN_SETTINGS: ""
     SKIP_TEST: "True"
   before_script:
     - conan profile detect --force
@@ -32,7 +33,7 @@ stages:
       if [ "$SKIP_TEST" = "False" ] && [ -f conan-build/catch2.tgz ]; then
         conan cache restore conan-build/catch2.tgz || conan remove "catch2/*" -c
       fi
-    - conan install . --output-folder conan-build --build=missing -pr "$CONAN_PROFILE" -c tools.build:skip_test="$SKIP_TEST"
+    - conan install . --output-folder conan-build --build=missing -pr "$CONAN_PROFILE" $CONAN_SETTINGS -c tools.build:skip_test="$SKIP_TEST"
 
 check-build:
   extends: .host
@@ -222,6 +223,7 @@ ikos:
   timeout: 10 minutes
   variables:
     CONAN_PROFILE: ./conan-profile
+    CONAN_SETTINGS: -s compiler.version=12
   script:
     - ikos-scan cmake . -DCMAKE_TOOLCHAIN_FILE=conan-build/Debug/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Debug
     # Decline the automatic whole-program run. Reuse the bitcode for all checks.
