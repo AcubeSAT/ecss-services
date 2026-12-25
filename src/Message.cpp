@@ -284,7 +284,7 @@ bool Message::readOctetString(etl::istring& string, ErrorHandler::AcceptanceErro
 	if (not bytes) {
 		return false;
 	}
-	string.assign(bytes->begin(), bytes->end());
+	string.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
 	return true;
 }
 

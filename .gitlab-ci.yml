@@ -25,6 +25,7 @@ stages:
   before_script:
     - conan profile detect --force
     - mkdir -p conan-build
+    - conan remote update conancenter --url https://center2.conan.io
     - conan remote add conan https://artifactory.spacedot.gr/artifactory/api/conan/conan
     - conan remote login -p "$CONAN_PASSWORD" conan "$CONAN_USER"
     - |

@@ -162,7 +162,7 @@ void EventReportService::listOfDisabledEventsReport() {
 	Message report = createTM(EventReportService::MessageType::DisabledListEventReport);
 
 	report.appendHalfword(countDisabledEvents());
-	for (size_t i = 1; i < enabledEvents.size(); i++) {
+	for (size_t i = 1; i <= NumberOfEvents; i++) {
 		if (not enabledEvents[i]) {
 			report.append<EventDefinitionId>(i);
 		}
