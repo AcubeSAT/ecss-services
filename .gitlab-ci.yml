@@ -284,6 +284,11 @@ pages:
   interruptible: false
   variables:
     GIT_STRATEGY: empty
+    PAGES_PREFIX: ""
+    PAGES_EXPIRY: never
+  pages:
+    path_prefix: $PAGES_PREFIX
+    expire_in: $PAGES_EXPIRY
   dependencies:
     - tests
     - ikos
@@ -300,11 +305,17 @@ pages:
     - mv .public public
   after_script:
     - "echo Artifacts for this build: ${CI_JOB_URL}/artifacts/browse"
-    - "echo Base page for this branch: ${CI_PAGES_URL}"
+    - "echo Documentation page for this branch: ${CI_PAGES_URL}/docs/"
+    - "echo Coverage Reports page for this branch: ${CI_PAGES_URL}/gcovr/"
   artifacts:
     expose_as: 'build artifacts and documentation'
     paths:
       - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - variables:
+        PAGES_PREFIX: branch-$CI_COMMIT_REF_SLUG
+        PAGES_EXPIRY: 1 week
 
 
 conan:
