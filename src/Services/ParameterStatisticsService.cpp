@@ -94,7 +94,6 @@ void ParameterStatisticsService::disablePeriodicStatisticsReporting(const Messag
 	}
 
 	periodicStatisticsReportingStatus = false;
-	reportingIntervalMs = 0;
 }
 
 void ParameterStatisticsService::addOrUpdateStatisticsDefinitions(Message& request) {
@@ -116,7 +115,7 @@ void ParameterStatisticsService::addOrUpdateStatisticsDefinitions(Message& reque
 		SamplingInterval interval = 0;
 		if (SupportsSamplingInterval) {
 			interval = request.read<SamplingInterval>();
-			if (interval < reportingIntervalMs) {
+			if (interval > reportingIntervalMs) {
 				ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidSamplingRateError);
 				continue;
 			}

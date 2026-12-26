@@ -88,7 +88,7 @@ public:
 	}
 
 	/**
-	 * Returns the periodic statistics reporting status
+	 * Returns the periodic statistics reporting interval in milliseconds
 	 */
 	inline SamplingInterval getReportingIntervalMs() const {
 		return reportingIntervalMs;
@@ -131,7 +131,8 @@ public:
 	void enablePeriodicStatisticsReporting(Message& request);
 
 	/**
-	 * TC[4,5] disable periodic parameter statistics reporting
+	 * TC[4,5] disable periodic parameter statistics reporting. The reporting interval stays the same, because TC[4,6]
+	 * checks sampling intervals against it.
 	 */
 	void disablePeriodicStatisticsReporting(const Message& request);
 

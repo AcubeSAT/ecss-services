@@ -27,6 +27,17 @@ void initializeStatistics(uint16_t interval1, uint16_t interval2) {
 	Services.parameterStatistics.statisticsMap.insert({id2, stat2});
 }
 
+static void requestStatisticsDefinition(ParameterId parameterId, SamplingInterval samplingInterval) {
+	Message request =
+	    Message(ParameterStatisticsService::ServiceType,
+	            ParameterStatisticsService::MessageType::AddOrUpdateParameterStatisticsDefinitions, Message::TC, 1);
+	constexpr uint16_t NumOfIds = 1;
+	request.appendUint16(NumOfIds);
+	request.append<ParameterId>(parameterId);
+	request.append<SamplingInterval>(samplingInterval);
+	MessageParser::execute(request);
+}
+
 TEST_CASE("Reporting of statistics") {
 
 	if (not Services.parameterStatistics.HasAutomaticStatisticsReset) {
@@ -222,15 +233,45 @@ TEST_CASE("Enable the periodic reporting of statistics") {
 }
 
 TEST_CASE("Disabling the periodic reporting of statistics") {
+	Message request =
+	    Message(ParameterStatisticsService::ServiceType,
+	            ParameterStatisticsService::MessageType::DisablePeriodicParameterReporting, Message::TC, 1);
+
 	SECTION("Successfully disable the periodic reporting") {
 		initializeStatistics(6, 7);
-		Message request =
-		    Message(ParameterStatisticsService::ServiceType,
-		            ParameterStatisticsService::MessageType::DisablePeriodicParameterReporting, Message::TC, 1);
 		Services.parameterStatistics.setPeriodicReportingStatus(true);
 
 		MessageParser::execute(request);
 		REQUIRE(Services.parameterStatistics.getPeriodicReportingStatus() == false);
+		CHECK(Services.parameterStatistics.getReportingIntervalMs() == 700);
+
+		ServiceTests::reset();
+	}
+
+	SECTION("The definition report has a zero reporting interval") {
+		MessageParser::execute(request);
+		Message reportRequest =
+		    Message(ParameterStatisticsService::ServiceType,
+		            ParameterStatisticsService::MessageType::ReportParameterStatisticsDefinitions, Message::TC, 1);
+		MessageParser::execute(reportRequest);
+
+		CHECK(ServiceTests::count() == 1);
+		CHECK(ServiceTests::get(0).read<SamplingInterval>() == 0);
+
+		ServiceTests::reset();
+	}
+
+	SECTION("New definitions are checked against the same reporting interval") {
+		const SamplingInterval reportingIntervalMs = Services.parameterStatistics.getReportingIntervalMs();
+		MessageParser::execute(request);
+
+		requestStatisticsDefinition(0, reportingIntervalMs);
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(Services.parameterStatistics.statisticsMap[0].selfSamplingInterval == reportingIntervalMs);
+
+		requestStatisticsDefinition(1, reportingIntervalMs + 1);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidSamplingRateError) == 1);
+		CHECK(not Services.parameterStatistics.statisticsMap.contains(1));
 
 		ServiceTests::reset();
 	}
@@ -238,7 +279,7 @@ TEST_CASE("Disabling the periodic reporting of statistics") {
 
 TEST_CASE("Add/Update statistics definitions") {
 	SECTION("Update existing parameter statistic definition") {
-		initializeStatistics(750, 2400);
+		initializeStatistics(75, 240);
 		Statistic newStatistic;
 		newStatistic.setSelfSamplingInterval(0);
 		Services.parameterStatistics.statisticsMap.insert({0, newStatistic});
@@ -250,7 +291,7 @@ TEST_CASE("Add/Update statistics definitions") {
 		request.appendUint16(numOfIds);
 
 		ParameterId paramId1 = 0;
-		SamplingInterval interval1 = 1400;
+		SamplingInterval interval1 = 140;
 		request.append<ParameterId>(paramId1);
 		request.append<SamplingInterval>(interval1);
 
@@ -260,7 +301,7 @@ TEST_CASE("Add/Update statistics definitions") {
 
 		REQUIRE(ServiceTests::count() == 0);
 		CHECK(Services.parameterStatistics.statisticsMap.size() == 3);
-		CHECK(Services.parameterStatistics.statisticsMap[0].selfSamplingInterval == 1400);
+		CHECK(Services.parameterStatistics.statisticsMap[0].selfSamplingInterval == 140);
 
 		ServiceTests::reset();
 	}
@@ -274,7 +315,7 @@ TEST_CASE("Add/Update statistics definitions") {
 		request.appendUint16(numOfIds);
 
 		ParameterId paramId1 = 1;
-		SamplingInterval interval1 = 3200;
+		SamplingInterval interval1 = 320;
 		request.append<ParameterId>(paramId1);
 		request.append<SamplingInterval>(interval1);
 
@@ -284,13 +325,34 @@ TEST_CASE("Add/Update statistics definitions") {
 
 		REQUIRE(ServiceTests::count() == 0);
 		CHECK(Services.parameterStatistics.statisticsMap.size() == 3);
-		CHECK(Services.parameterStatistics.statisticsMap[1].selfSamplingInterval == 3200);
+		CHECK(Services.parameterStatistics.statisticsMap[1].selfSamplingInterval == 320);
+
+		ServiceTests::reset();
+	}
+
+	SECTION("Accept a sampling interval below or equal to the reporting interval") {
+		const SamplingInterval reportingIntervalMs = Services.parameterStatistics.getReportingIntervalMs();
+		requestStatisticsDefinition(0, reportingIntervalMs - 1);
+		requestStatisticsDefinition(1, reportingIntervalMs);
+
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(Services.parameterStatistics.statisticsMap[0].selfSamplingInterval == reportingIntervalMs - 1);
+		CHECK(Services.parameterStatistics.statisticsMap[1].selfSamplingInterval == reportingIntervalMs);
+
+		ServiceTests::reset();
+	}
+
+	SECTION("Reject a sampling interval just above the reporting interval") {
+		requestStatisticsDefinition(0, Services.parameterStatistics.getReportingIntervalMs() + 1);
+
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidSamplingRateError) == 1);
+		CHECK(Services.parameterStatistics.statisticsMap.empty());
 
 		ServiceTests::reset();
 	}
 
 	SECTION("All possible invalid requests combined with add/update") {
-		initializeStatistics(7000, 6000);
+		initializeStatistics(70, 60);
 		Statistic newStatistic;
 		newStatistic.setSelfSamplingInterval(0);
 		Services.parameterStatistics.statisticsMap.insert({0, newStatistic});
@@ -308,12 +370,12 @@ TEST_CASE("Add/Update statistics definitions") {
 		ParameterId paramId5 = ECSSParameterCount + 1;
 		ParameterId paramId6 = 3;
 
-		SamplingInterval interval1 = 14000;
-		SamplingInterval interval2 = 32000;
-		SamplingInterval interval3 = 20;
-		SamplingInterval interval4 = 7000;
-		SamplingInterval interval5 = 8000;
-		SamplingInterval interval6 = 9000;
+		SamplingInterval interval1 = 140;
+		SamplingInterval interval2 = 320;
+		SamplingInterval interval3 = 2000;
+		SamplingInterval interval4 = 70;
+		SamplingInterval interval5 = 80;
+		SamplingInterval interval6 = 90;
 
 		request.append<ParameterId>(paramId1);
 		request.append<SamplingInterval>(interval1);
@@ -337,8 +399,8 @@ TEST_CASE("Add/Update statistics definitions") {
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidSamplingRateError) == 1);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::SetNonExistingParameter) == 2);
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::MaxStatisticDefinitionsReached) == 1);
-		CHECK(Services.parameterStatistics.statisticsMap[0].selfSamplingInterval == 14000);
-		CHECK(Services.parameterStatistics.statisticsMap[1].selfSamplingInterval == 32000);
+		CHECK(Services.parameterStatistics.statisticsMap[0].selfSamplingInterval == 140);
+		CHECK(Services.parameterStatistics.statisticsMap[1].selfSamplingInterval == 320);
 
 		ServiceTests::reset();
 	}
