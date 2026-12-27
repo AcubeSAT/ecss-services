@@ -37,6 +37,23 @@ TEST_CASE("Statistics updating function") {
 		CHECK(stat.min == 1.09);
 		CHECK(stat.mean == Catch::Approx(4.99501).epsilon(0.00001));
 	}
+
+	SECTION("Values that aren't finite are ignored") {
+		Statistic stat;
+		for (const double value: {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
+		                          -std::numeric_limits<double>::infinity()}) {
+			stat.updateStatistics(value);
+			CHECK(stat.statisticsAreInitialized());
+		}
+
+		stat.updateStatistics(3);
+		stat.updateStatistics(std::numeric_limits<double>::quiet_NaN());
+		stat.updateStatistics(5);
+		CHECK(stat.sampleCounter == 2);
+		CHECK(stat.min == 3);
+		CHECK(stat.max == 5);
+		CHECK(stat.mean == 4);
+	}
 }
 
 TEST_CASE("Appending of statistics to message") {

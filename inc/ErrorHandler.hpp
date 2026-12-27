@@ -323,7 +323,8 @@ public:
 		 */
 		ExceededMaxNumberOfSimplyCommutatedParameters = 31,
 		/**
-		 * The sampling interval of a parameter is greater than the reporting interval (ST[04])
+		 * The sampling interval of a parameter is greater than the reporting interval, or an interval is shorter than
+		 * the minimum (ST[04])
 		 */
 		InvalidSamplingRateError = 32,
 		/**

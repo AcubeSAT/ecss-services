@@ -22,6 +22,11 @@ private:
 	 */
 	static inline constexpr uint16_t InitialReportingIntervalMs = 700;
 	/**
+	 * The shortest sampling or reporting interval in milliseconds. Definitions that the platform adds without a sampling
+	 * interval use it too.
+	 */
+	static inline constexpr SamplingInterval MinimumSamplingIntervalMs = 5;
+	/**
 	 * The time at which the evaluation of statistics is initialized. It is basically the time when the statistics
 	 * are reset.
 	 */
@@ -38,9 +43,34 @@ private:
 	SamplingInterval reportingIntervalMs = InitialReportingIntervalMs;
 
 	/**
-	 * Initializer of the statistics map, so that its content can be accessed by FreeRTOS tasks.
+	 * Time until the next periodic report in milliseconds
+	 */
+	SamplingInterval timeToNextReportMs = 0;
+
+	/**
+	 * If true, the next evaluation starts a new reporting interval. TCs set this flag instead of the countdown, because
+	 * they can run in another task while evaluateStatistics() updates the countdown.
+	 */
+	bool isNewReportingInterval = true;
+
+	/**
+	 * Initializer of the statistics map, so that its content can be accessed by FreeRTOS tasks. The platform can also set
+	 * reportingIntervalMs here.
 	 */
 	void initializeStatisticsMap();
+
+	/**
+	 * Advances the countdown of an activity that repeats on every interval. A late call skips the repetitions that it
+	 * missed, without moving the ones that follow. The function reads the countdown only once, because a TC in another
+	 * task can set it to zero at any time.
+	 *
+	 * @param elapsedMs The time since the previous call
+	 * @param remainingMs The time until the next repetition, updated by this call. Zero makes the activity due and
+	 * starts its first interval at this call.
+	 * @param intervalMs The time between two repetitions. It can't be zero.
+	 * @return True if the activity is due
+	 */
+	static bool advanceCountdown(uint32_t elapsedMs, SamplingInterval& remainingMs, SamplingInterval intervalMs);
 
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 4;
@@ -81,9 +111,10 @@ public:
 	}
 
 	/**
-	 * Sets the value of the periodic statistics reporting status
+	 * Sets the value of the periodic statistics reporting status and starts a new reporting interval
 	 */
 	inline void setPeriodicReportingStatus(bool status) {
+		isNewReportingInterval = true;
 		periodicStatisticsReportingStatus = status;
 	}
 
@@ -93,6 +124,19 @@ public:
 	inline SamplingInterval getReportingIntervalMs() const {
 		return reportingIntervalMs;
 	}
+
+	/**
+	 * Samples the parameters that are due. If periodic reporting is enabled, it also sends a TM[4,2] at the end of each
+	 * reporting interval and resets the statistics.
+	 *
+	 * Every definition has its own countdown, independent of the reporting interval. The platform calls this function
+	 * again after the returned delay. It should call it sooner if a TC may have changed an interval in the meantime.
+	 * Sampling continues while periodic reporting is disabled, because TC[4,1] can request the statistics at any time.
+	 *
+	 * @param elapsedMs The time since the previous call in milliseconds, or zero for the first call
+	 * @return The time until the next sample or report in milliseconds
+	 */
+	SamplingInterval evaluateStatistics(uint32_t elapsedMs);
 
 	/**
 	 * TC[4,1] report the parameter statistics, by calling parameterStatisticsReport()
@@ -110,9 +154,13 @@ public:
 	void reportParameterStatistics(bool reset);
 
 	/**
-	 * Constructs and stores a TM[4,2] packet containing the parameter statistics report.
+	 * Constructs and stores a TM[4,2] packet containing the parameter statistics report. It reports a copy of the
+	 * statistics, because another task can change them in the meantime.
+	 *
+	 * @param reset indicates whether to reset each Statistic when the copy is complete. Samples taken while the packet
+	 * is sent belong to the next report.
 	 */
-	void parameterStatisticsReport();
+	void parameterStatisticsReport(bool reset);
 
 	/**
 	 * TC[4,3] reset parameter statistics, clearing all samples and values. This is the function called by TC from
@@ -126,7 +174,9 @@ public:
 	void resetParameterStatistics();
 
 	/**
-	 * TC[4,4] enable periodic parameter statistics reporting
+	 * TC[4,4] enable periodic parameter statistics reporting. As per 6.4.6.2d, the reporting interval can't be smaller
+	 * than the sampling interval of any definition. The first report also contains the earlier samples since the last
+	 * reset.
 	 */
 	void enablePeriodicStatisticsReporting(Message& request);
 

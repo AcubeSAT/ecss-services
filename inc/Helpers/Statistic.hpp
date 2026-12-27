@@ -14,7 +14,15 @@
 class Statistic {
 public:
 	SamplingInterval selfSamplingInterval = 0;
-	ParameterSampleCount sampleCounter = 0;
+	/**
+	 * Time until the next sample in milliseconds. If it is zero, the next evaluation samples the parameter.
+	 */
+	SamplingInterval timeToNextSampleMs = 0;
+	/**
+	 * Number of samples since the last reset. It is wider than the @ref ParameterSampleCount of the report, because
+	 * sampling can continue for hours without a reset.
+	 */
+	uint32_t sampleCounter = 0;
 	Time::DefaultCUC timeOfMaxValue;
 	Time::DefaultCUC timeOfMinValue;
 	double max = -std::numeric_limits<double>::infinity();
@@ -25,7 +33,8 @@ public:
 	Statistic() = default;
 
 	/**
-	 * Gets the value from the sensor as argument and updates the statistics without storing it
+	 * Gets the value from the sensor as argument and updates the statistics without storing it. It ignores infinity
+	 * and NaN. Parameters that aren't numeric also return NaN.
 	 * @param value returned value from "getValue()" of Parameter.hpp, i.e. the last sampled value from a parameter
 	 */
 	void updateStatistics(double value);
@@ -42,7 +51,7 @@ public:
 	void appendStatisticsToMessage(Message& report) const;
 
 	/**
-	 * Setter function
+	 * Sets the sampling interval in milliseconds. The next evaluation samples the parameter and starts the new interval.
 	 */
 	void setSelfSamplingInterval(SamplingInterval samplingInterval);
 

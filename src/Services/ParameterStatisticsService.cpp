@@ -1,57 +1,84 @@
 #include "ECSS_Configuration.hpp"
 #ifdef SERVICE_PARAMETER
+#include <limits>
 #include "ServicePool.hpp"
 #include "Services/ParameterStatisticsService.hpp"
+#include "etl/algorithm.h"
 
 ParameterStatisticsService::ParameterStatisticsService() : evaluationStartTime(TimeGetter::getCurrentTimeDefaultCUC()) {
 	initializeStatisticsMap();
 	serviceType = ServiceType;
 }
 
+bool ParameterStatisticsService::advanceCountdown(uint32_t elapsedMs, SamplingInterval& remainingMs, SamplingInterval intervalMs) {
+	const SamplingInterval previousMs = remainingMs;
+	if (elapsedMs < previousMs) {
+		remainingMs = previousMs - elapsedMs;
+		return false;
+	}
+	const uint32_t lateMs = (previousMs == 0) ? 0 : (elapsedMs - previousMs);
+	remainingMs = intervalMs - lateMs % intervalMs;
+	return true;
+}
+
+SamplingInterval ParameterStatisticsService::evaluateStatistics(uint32_t elapsedMs) {
+	SamplingInterval nextDelayMs = std::numeric_limits<SamplingInterval>::max();
+
+	if (periodicStatisticsReportingStatus) {
+		if (isNewReportingInterval) {
+			isNewReportingInterval = false;
+			timeToNextReportMs = reportingIntervalMs;
+		} else if (advanceCountdown(elapsedMs, timeToNextReportMs, reportingIntervalMs)) {
+			reportParameterStatistics(true);
+		}
+		nextDelayMs = timeToNextReportMs;
+	}
+
+	for (auto& [parameterId, statistic]: statisticsMap) {
+		const SamplingInterval samplingIntervalMs = etl::max(statistic.selfSamplingInterval, MinimumSamplingIntervalMs);
+		if (advanceCountdown(elapsedMs, statistic.timeToNextSampleMs, samplingIntervalMs)) {
+			if (auto parameter = Services.parameterManagement.getParameter(parameterId)) {
+				statistic.updateStatistics(parameter->get().getValueAsDouble());
+			}
+		}
+		nextDelayMs = etl::min(nextDelayMs, statistic.timeToNextSampleMs);
+	}
+
+	return nextDelayMs;
+}
+
 void ParameterStatisticsService::reportParameterStatistics(Message& request) {
 	if (!request.assertTC(ServiceType, MessageType::ReportParameterStatistics)) {
 		return;
 	}
-	parameterStatisticsReport();
-
-	if (HasAutomaticStatisticsReset or request.readBoolean()) {
-		resetParameterStatistics();
-	}
+	parameterStatisticsReport(HasAutomaticStatisticsReset or request.readBoolean());
 }
 
 void ParameterStatisticsService::reportParameterStatistics(bool reset) {
-	parameterStatisticsReport();
-
-	if (HasAutomaticStatisticsReset or reset) {
-		resetParameterStatistics();
-	}
+	parameterStatisticsReport(HasAutomaticStatisticsReset or reset);
 }
 
-void ParameterStatisticsService::parameterStatisticsReport() {
+void ParameterStatisticsService::parameterStatisticsReport(bool reset) {
 	Message report = createTM(ParameterStatisticsReport);
 	report.append(evaluationStartTime);
 	auto evaluationStopTime = TimeGetter::getCurrentTimeDefaultCUC();
 	report.append(evaluationStopTime);
 
-	uint16_t numOfValidParameters = 0; // NOLINT(misc-const-correctness)
-	for (const auto& currentStatistic: statisticsMap) {
-		const ParameterSampleCount numOfSamples = currentStatistic.second.sampleCounter;
-		if (numOfSamples == 0) {
-			continue;
+	etl::vector<etl::pair<ParameterId, Statistic>, ECSSMaxStatisticParameters> sampledStatistics;
+	for (const auto& [parameterId, statistic]: statisticsMap) {
+		if (statistic.sampleCounter > 0) {
+			sampledStatistics.push_back({parameterId, statistic});
 		}
-		numOfValidParameters++;
 	}
-	report.appendUint16(numOfValidParameters);
+	if (reset) {
+		resetParameterStatistics();
+	}
+	report.appendUint16(static_cast<uint16_t>(sampledStatistics.size()));
 
-	for (auto& currentStatistic: statisticsMap) {
-		const ParameterId currentId = currentStatistic.first;
-		const ParameterSampleCount numOfSamples = currentStatistic.second.sampleCounter;
-		if (numOfSamples == 0) {
-			continue;
-		}
-		report.append<ParameterId>(currentId);
-		report.append<ParameterSampleCount>(numOfSamples);
-		currentStatistic.second.appendStatisticsToMessage(report);
+	for (const auto& [parameterId, statistic]: sampledStatistics) {
+		report.append<ParameterId>(parameterId);
+		report.append<ParameterSampleCount>(etl::min<uint32_t>(statistic.sampleCounter, std::numeric_limits<ParameterSampleCount>::max()));
+		statistic.appendStatisticsToMessage(report);
 	}
 	handleMessage(report);
 }
@@ -71,21 +98,22 @@ void ParameterStatisticsService::resetParameterStatistics() {
 }
 
 void ParameterStatisticsService::enablePeriodicStatisticsReporting(Message& request) {
-	Time::RelativeTime constexpr SamplingParameterInterval = 5;
-
 	if (!request.assertTC(ServiceType, MessageType::EnablePeriodicParameterReporting)) {
 		return;
 	}
 
 	const SamplingInterval timeInterval = request.readUint16();
+	const bool isShorterThanSampling = etl::any_of(statisticsMap.begin(), statisticsMap.end(), [timeInterval](const auto& definition) {
+		return timeInterval < definition.second.selfSamplingInterval;
+	});
 
-	if (timeInterval < SamplingParameterInterval) {
+	if (timeInterval < MinimumSamplingIntervalMs or isShorterThanSampling) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidSamplingRateError);
 		return;
 	}
 
-	periodicStatisticsReportingStatus = true;
 	reportingIntervalMs = timeInterval;
+	setPeriodicReportingStatus(true);
 }
 
 void ParameterStatisticsService::disablePeriodicStatisticsReporting(const Message& request) {
@@ -115,7 +143,7 @@ void ParameterStatisticsService::addOrUpdateStatisticsDefinitions(Message& reque
 		SamplingInterval interval = 0;
 		if (SupportsSamplingInterval) {
 			interval = request.read<SamplingInterval>();
-			if (interval > reportingIntervalMs) {
+			if (interval < MinimumSamplingIntervalMs or interval > reportingIntervalMs) {
 				ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidSamplingRateError);
 				continue;
 			}
@@ -131,7 +159,6 @@ void ParameterStatisticsService::addOrUpdateStatisticsDefinitions(Message& reque
 				newStatistic.setSelfSamplingInterval(interval);
 			}
 			statisticsMap.insert({currentId, newStatistic});
-			// TODO(#260): start the evaluation of statistics for this parameter.
 		} else {
 			if (SupportsSamplingInterval) {
 				statisticsMap.at(currentId).setSelfSamplingInterval(interval);

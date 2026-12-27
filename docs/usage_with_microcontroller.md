@@ -230,10 +230,9 @@ void TimeBasedSchedulingService::notifyNewActivityAddition() {
 
 The function is called by the constructor of the class, making sure that the statistics will be initialized properly
 after creating an instance of the ST04 Service. This function should be implemented according to the specific
-needs, structure and parameters of an individual project. It basically iterates over the statistics list and initializes
-statistics for parameters of selected IDs. An example is provided below. Let's assume that we have stored the
-parameter IDs, and we use a data structure to store the statistics. Our initialization function, based on such
-structure should look like this:
+needs, structure and parameters of an individual project. It adds a statistic for each of the selected parameter IDs,
+with its own sampling interval in milliseconds. A sampling interval can't be longer than the reporting interval. An
+example is provided below:
 
 ```cpp
 namespace PlatformParameters {
@@ -243,23 +242,35 @@ namespace PlatformParameters {
     };
 }
 
-namespace ParameterStatistics {
-	static etl::array<Statistic, ECSSMaxStatisticParameters> statistics = {
-	    Statistic(),
-	    Statistic(),
-	};
-}
-
 void ParameterStatisticsService::initializeStatisticsMap() {
-	using namespace PlatformParameters;
-	uint16_t statisticParameterIDs[] = {parameterIDs::onBoardMinute, parameterIDs::temperature};
-	uint8_t idIndex = 0;
+    Statistic statistic;
+    statistic.setSelfSamplingInterval(100);
+    statisticsMap.insert({PlatformParameters::OnBoardMinute, statistic});
+    statisticsMap.insert({PlatformParameters::Temperature, statistic});
+}
+```
 
-    for (auto& statistic: ParameterStatistics::statistics) {
-        statisticsMap.insert({statisticParameterIDs[idIndex++], statistic});
+The platform must also call @ref ParameterStatisticsService::evaluateStatistics to sample the parameters and send the
+periodic reports. The function returns the time until the next sample or report. An example implementation for FreeRTOS
+can be as follows:
+
+```cpp
+void statisticsTask() {
+    TickType_t previousTick = xTaskGetTickCount();
+
+    while (true) {
+        const TickType_t currentTick = xTaskGetTickCount();
+        const uint32_t elapsedMs = (currentTick - previousTick) * portTICK_PERIOD_MS;
+        previousTick = currentTick;
+
+        const uint32_t delayMs = Services.parameterStatistics.evaluateStatistics(elapsedMs);
+        vTaskDelay(pdMS_TO_TICKS(etl::clamp<uint32_t>(delayMs, portTICK_PERIOD_MS, 1000)));
     }
 }
 ```
+
+The task sleeps for at least one tick, because a delay of zero ticks would block every task with a lower priority. It
+sleeps for at most one second, because a TC[4,4] or TC[4,6] can change an interval while it sleeps.
 
 4. @ref FunctionManagementService::initializeFunctionMap
 
