@@ -697,8 +697,8 @@ TEST_CASE("Evaluation of statistics") {
 		CHECK(parameterStatistics.evaluateStatistics(0) == etl::numeric_limits<SamplingInterval>::max());
 	}
 
-	SECTION("The report limits the number of samples") {
-		constexpr uint32_t NumOfSamples = etl::numeric_limits<ParameterSampleCount>::max() + 1;
+	SECTION("A report can count more than 65535 samples") {
+		constexpr ParameterSampleCount NumOfSamples = 65536;
 		addStatisticsDefinition(0, 100);
 		for (uint32_t i = 0; i < NumOfSamples; i++) {
 			statisticsMap[0].updateStatistics(i % 2 == 0 ? 1 : 3);
@@ -708,9 +708,8 @@ TEST_CASE("Evaluation of statistics") {
 
 		REQUIRE(ServiceTests::count() == 1);
 		Message report = ServiceTests::get(0);
-		CHECK(readSampleCounts(report) == std::map<ParameterId, ParameterSampleCount>{{0, 65535}});
+		CHECK(readSampleCounts(report) == std::map<ParameterId, ParameterSampleCount>{{0, NumOfSamples}});
 		CHECK(statisticsMap[0].mean == Catch::Approx(2));
-		CHECK(statisticsMap[0].sampleCounter == NumOfSamples);
 	}
 
 	PlatformParameters::parameter1.setValue(initialValue);

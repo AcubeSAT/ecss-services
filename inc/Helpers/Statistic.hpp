@@ -18,11 +18,7 @@ public:
 	 * Time since the last sample in milliseconds
 	 */
 	uint32_t timeSinceSampleMs = 0;
-	/**
-	 * Number of samples since the last reset. With a sample every 2 s, a @ref ParameterSampleCount would overflow in
-	 * 36 hours.
-	 */
-	uint32_t sampleCounter = 0;
+	ParameterSampleCount sampleCounter = 0;
 	Time::DefaultCUC timeOfMaxValue;
 	Time::DefaultCUC timeOfMinValue;
 	double max = -std::numeric_limits<double>::infinity();

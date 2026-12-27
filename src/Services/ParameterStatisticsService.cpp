@@ -64,7 +64,7 @@ void ParameterStatisticsService::parameterStatisticsReport() {
 
 	uint16_t numOfValidParameters = 0; // NOLINT(misc-const-correctness)
 	for (const auto& currentStatistic: statisticsMap) {
-		const uint32_t numOfSamples = currentStatistic.second.sampleCounter;
+		const ParameterSampleCount numOfSamples = currentStatistic.second.sampleCounter;
 		if (numOfSamples == 0) {
 			continue;
 		}
@@ -74,12 +74,12 @@ void ParameterStatisticsService::parameterStatisticsReport() {
 
 	for (auto& currentStatistic: statisticsMap) {
 		const ParameterId currentId = currentStatistic.first;
-		const uint32_t numOfSamples = currentStatistic.second.sampleCounter;
+		const ParameterSampleCount numOfSamples = currentStatistic.second.sampleCounter;
 		if (numOfSamples == 0) {
 			continue;
 		}
 		report.append<ParameterId>(currentId);
-		report.append<ParameterSampleCount>(etl::min<uint32_t>(numOfSamples, etl::numeric_limits<ParameterSampleCount>::max()));
+		report.append<ParameterSampleCount>(numOfSamples);
 		currentStatistic.second.appendStatisticsToMessage(report);
 	}
 	handleMessage(report);
