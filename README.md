@@ -112,7 +112,8 @@ We do not recommend using a Conan plugin for your IDE, as it may tamper with the
 
 ## Static Analysis
 Before pushing online, you can run the static analysis tools locally to avoid waiting for the CI jobs to finish.
-You can do so by running `.ci/clang-tidy.sh` and `.ci/cppcheck.sh` from the root of the repository.
+You can do so by running `make check` in the build directory, for example `build/Debug`.
+The command runs `ci/cppcheck.sh` and `ci/clang-tidy.sh`. A summary then lists each check as passed or failed.
 This will create two output files, `clang-tidy-output.log` and `report.xml`, which you can inspect to see the results.
 You have to search for errors in `clang-tidy-output.log`, as it includes warnings and notes.
 The `report.xml` is a cppcheck report, which you can convert to HTML with `cppcheck-htmlreport`, or open locally.
@@ -133,19 +134,15 @@ Make sure clang-tidy is installed. It can be installed with the following comman
 sudo apt-get install clang-tidy
 ```
 
-For clang-tidy to run according to the set configuration in `ci/.clang-tidy`, follow these steps if you use CLion:
-1. Add `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` in CLion -> File ->
-Settings -> Build, Execution, Deployment -> CMake -> CMake Options. In case you use CLI, add it as argument to the 
-   `cmake` command.
-2. Reload the CMake project in CLion (Tools -> CMake -> Reload CMake Project), or run the `cmake` command again in the 
-   CLI, with all the needed arguments.
-3. Run the following command from the root of the repository:
+For clang-tidy to run according to the set configuration in `ci/.clang-tidy`, run the following command from the root
+of the repository:
 
 ```bash
 ./ci/clang-tidy.sh <build-directory>
 ```
 where the `<build-directory>` is the directory where the `compile_commands.json` file is located. This is usually 
 the `cmake-build-debug` directory if CLion is used, or the `build` directory if the CLI is used.
+CMake 3.20 or later creates the file during configuration.
 
 Finally, check the output files for errors. The `clang-tidy-output.log` file will contain all the warnings, notes 
 and errors. Any error in that file will cause failure of the pipeline.
