@@ -527,14 +527,14 @@ void OnBoardMonitoringService::reportStatusOfParameterMonitoringDefinition(const
 }
 
 void OnBoardMonitoringService::checkAll() {
-	for (const auto& entry: parameterMonitoringList) {
-		if (not parameterMonitoringFunctionStatus) {
-			break;
-		}
-		auto& pmon = entry.second.get();
+	auto definition = parameterMonitoringList.begin();
+	while (parameterMonitoringFunctionStatus and definition != parameterMonitoringList.end()) {
+		const auto id = definition->first;
+		auto& pmon = definition->second.get();
 		if (pmon.isMonitoringEnabled()) {
 			pmon.performCheck();
 		}
+		definition = parameterMonitoringList.upper_bound(id);
 	}
 
 	if (countCheckTransitions() == 0) {
