@@ -328,15 +328,9 @@ public:
 	 * @note This function overrides the pure virtual function in the base PMON class.
 	 */
 	void performCheck() override {
-		auto currentValueAsUint64 = monitoredParameter.get().getValueAsUint64();
-		uint64_t maskedValue = currentValueAsUint64 & getMask();
-		const double currentValue = monitoredParameter.get().getValueAsDouble();
-
-		if (maskedValue == getExpectedValue()) {
-			updateAfterCheck(ExpectedValue, currentValue);
-		} else {
-			updateAfterCheck(UnexpectedValue, currentValue);
-		}
+		const auto value = monitoredParameter.get().getNumericValue();
+		const uint64_t maskedValue = value.asUint64 & getMask();
+		updateAfterCheck(maskedValue == getExpectedValue() ? ExpectedValue : UnexpectedValue, value.asDouble);
 	}
 
 	/**

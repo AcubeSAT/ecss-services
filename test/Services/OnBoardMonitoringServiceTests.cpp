@@ -4,6 +4,7 @@
 #include <catch2/catch_all.hpp>
 #include <etl/array.h>
 #include <limits>
+#include "Helpers/LazyParameter.hpp"
 #include "ServiceTests.hpp"
 #include "etl/functional.h"
 
@@ -2507,6 +2508,24 @@ TEST_CASE("Check Transition Report", "[service][st12]") {
 		ServiceTests::reset();
 		Services.reset();
 	}
+}
+
+TEST_CASE("The expected value check reports the sample used for comparison", "[service][st12]") {
+	constexpr uint64_t HighBit = uint64_t{1} << 53U;
+	uint8_t reads = 0;
+	auto getter = [&reads]() -> uint64_t {
+		return HighBit + ++reads;
+	};
+	LazyParameter<uint64_t> parameter(getter);
+	PMONExpectedValueCheck check(ExpectedValueCheckMonitoredParameterId, 1, 1, 1, PMON::NoEventDefinitionId);
+	check.monitoredParameter = etl::ref<ParameterBase>(parameter);
+
+	check.performCheck();
+
+	CHECK(reads == 1);
+	CHECK(check.getCheckingStatus() == PMON::ExpectedValue);
+	REQUIRE(check.getCheckTransitions().size() == 1);
+	CHECK(check.getCheckTransitions().front().value == static_cast<double>(HighBit + 1));
 }
 
 TEST_CASE("An ST[19] action removes a definition during an ST[12] check", "[service][st12][st19]") {

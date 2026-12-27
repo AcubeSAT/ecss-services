@@ -92,11 +92,12 @@ public:
 		}
 	}
 
-	inline uint64_t getValueAsUint64() override {
+	inline NumericValue getNumericValue() override {
 		if constexpr (std::is_arithmetic_v<DataType> || std::is_enum_v<DataType>) {
-			return toUint64(getValue().value_or(fallback));
+			const auto value = getValue().value_or(fallback);
+			return {toUint64(value), toDouble(value)};
 		} else {
-			return toUint64(fallback);
+			return {toUint64(fallback), toDouble(fallback)};
 		}
 	}
 
