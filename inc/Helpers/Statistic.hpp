@@ -15,12 +15,12 @@ class Statistic {
 public:
 	SamplingInterval selfSamplingInterval = 0;
 	/**
-	 * Time until the next sample in milliseconds. If it is zero, the next evaluation samples the parameter.
+	 * Time since the last sample in milliseconds
 	 */
-	SamplingInterval timeToNextSampleMs = 0;
+	uint32_t timeSinceSampleMs = 0;
 	/**
-	 * Number of samples since the last reset. It is wider than the @ref ParameterSampleCount of the report, because
-	 * sampling can continue for hours without a reset.
+	 * Number of samples since the last reset. With a sample every 2 s, a @ref ParameterSampleCount would overflow in
+	 * 36 hours.
 	 */
 	uint32_t sampleCounter = 0;
 	Time::DefaultCUC timeOfMaxValue;
@@ -51,7 +51,7 @@ public:
 	void appendStatisticsToMessage(Message& report) const;
 
 	/**
-	 * Sets the sampling interval in milliseconds. The next evaluation samples the parameter and starts the new interval.
+	 * Sets the sampling interval in milliseconds and starts a new interval
 	 */
 	void setSelfSamplingInterval(SamplingInterval samplingInterval);
 

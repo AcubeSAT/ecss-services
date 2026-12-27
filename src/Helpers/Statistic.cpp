@@ -41,7 +41,7 @@ void Statistic::appendStatisticsToMessage(Message& report) const {
 
 void Statistic::setSelfSamplingInterval(SamplingInterval samplingInterval) {
 	this->selfSamplingInterval = samplingInterval;
-	this->timeToNextSampleMs = 0;
+	this->timeSinceSampleMs = 0;
 }
 
 void Statistic::resetStatistics() {

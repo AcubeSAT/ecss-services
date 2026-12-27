@@ -559,11 +559,12 @@ TEST_CASE("Evaluation of statistics") {
 		addStatisticsDefinition(0, 100);
 		addStatisticsDefinition(1, 300);
 
-		evaluateStatisticsUntil(1400);
+		evaluateStatisticsUntil(2100);
 
-		REQUIRE(ServiceTests::count() == 2);
-		CHECK(readSampleCounts(ServiceTests::get(0)) == std::map<ParameterId, ParameterSampleCount>{{0, 7}, {1, 3}});
+		REQUIRE(ServiceTests::count() == 3);
+		CHECK(readSampleCounts(ServiceTests::get(0)) == std::map<ParameterId, ParameterSampleCount>{{0, 7}, {1, 2}});
 		CHECK(readSampleCounts(ServiceTests::get(1)) == std::map<ParameterId, ParameterSampleCount>{{0, 7}, {1, 2}});
+		CHECK(readSampleCounts(ServiceTests::get(2)) == std::map<ParameterId, ParameterSampleCount>{{0, 7}, {1, 3}});
 	}
 
 	SECTION("A periodic report covers only its own interval") {
@@ -571,13 +572,11 @@ TEST_CASE("Evaluation of statistics") {
 		requestPeriodicReporting(300);
 
 		PlatformParameters::parameter1.setValue(10);
-		parameterStatistics.evaluateStatistics(0);
+		parameterStatistics.evaluateStatistics(100);
 		PlatformParameters::parameter1.setValue(20);
 		parameterStatistics.evaluateStatistics(100);
-		PlatformParameters::parameter1.setValue(30);
-		parameterStatistics.evaluateStatistics(100);
 		CHECK(ServiceTests::count() == 0);
-		PlatformParameters::parameter1.setValue(40);
+		PlatformParameters::parameter1.setValue(30);
 		parameterStatistics.evaluateStatistics(100);
 
 		REQUIRE(ServiceTests::count() == 1);
@@ -593,6 +592,8 @@ TEST_CASE("Evaluation of statistics") {
 		report.read<Time::DefaultCUC>();
 		CHECK(report.readFloat() == 20);
 
+		PlatformParameters::parameter1.setValue(40);
+		parameterStatistics.evaluateStatistics(100);
 		CHECK(statisticsMap[0].sampleCounter == 1);
 		CHECK(statisticsMap[0].min == 40);
 	}
@@ -604,13 +605,13 @@ TEST_CASE("Evaluation of statistics") {
 		evaluateStatisticsUntil(1000);
 
 		CHECK(ServiceTests::count() == 0);
-		CHECK(statisticsMap[0].sampleCounter == 11);
+		CHECK(statisticsMap[0].sampleCounter == 10);
 	}
 
 	SECTION("An early evaluation doesn't move the next sample") {
 		addStatisticsDefinition(0, 100);
 
-		CHECK(parameterStatistics.evaluateStatistics(0) == 100);
+		CHECK(parameterStatistics.evaluateStatistics(100) == 100);
 		CHECK(parameterStatistics.evaluateStatistics(40) == 60);
 		CHECK(statisticsMap[0].sampleCounter == 1);
 		CHECK(parameterStatistics.evaluateStatistics(60) == 100);
@@ -620,7 +621,7 @@ TEST_CASE("Evaluation of statistics") {
 	SECTION("A late evaluation skips the samples that it missed") {
 		addStatisticsDefinition(0, 100);
 
-		CHECK(parameterStatistics.evaluateStatistics(0) == 100);
+		CHECK(parameterStatistics.evaluateStatistics(100) == 100);
 		CHECK(parameterStatistics.evaluateStatistics(250) == 50);
 		CHECK(statisticsMap[0].sampleCounter == 2);
 		CHECK(parameterStatistics.evaluateStatistics(50) == 100);
@@ -635,32 +636,31 @@ TEST_CASE("Evaluation of statistics") {
 		CHECK(ServiceTests::count() == 2);
 	}
 
-	SECTION("TC[4,6] starts the sampling at the next evaluation") {
+	SECTION("TC[4,6] starts a new sampling interval") {
+		parameterStatistics.setPeriodicReportingStatus(false);
 		addStatisticsDefinition(0, 600);
-		parameterStatistics.evaluateStatistics(0);
+		CHECK(parameterStatistics.evaluateStatistics(1100) == 100);
 
 		requestStatisticsDefinition(1, 350);
-		CHECK(parameterStatistics.evaluateStatistics(100) == 350);
-		CHECK(statisticsMap[0].sampleCounter == 1);
-		CHECK(statisticsMap[1].sampleCounter == 1);
+		CHECK(parameterStatistics.evaluateStatistics(100) == 250);
+		CHECK(statisticsMap[0].sampleCounter == 2);
+		CHECK(statisticsMap[1].sampleCounter == 0);
 
-		PlatformParameters::parameter1.setValue(50);
 		requestStatisticsDefinition(0, 200);
 		CHECK(statisticsMap[0].sampleCounter == 0);
-		CHECK(parameterStatistics.evaluateStatistics(100) == 200);
+		CHECK(parameterStatistics.evaluateStatistics(200) == 50);
 		CHECK(statisticsMap[0].sampleCounter == 1);
-		CHECK(statisticsMap[0].max == 50);
+		CHECK(parameterStatistics.evaluateStatistics(50) == 150);
 		CHECK(statisticsMap[1].sampleCounter == 1);
 	}
 
-	SECTION("TC[4,4] starts a new reporting interval at the next evaluation") {
-		parameterStatistics.setPeriodicReportingStatus(false);
-		parameterStatistics.evaluateStatistics(0);
+	SECTION("TC[4,4] starts a new reporting interval") {
+		CHECK(parameterStatistics.evaluateStatistics(600) == 100);
 
 		requestPeriodicReporting(300);
-		CHECK(parameterStatistics.evaluateStatistics(1000) == 300);
+		CHECK(parameterStatistics.evaluateStatistics(200) == 100);
 		CHECK(ServiceTests::count() == 0);
-		CHECK(parameterStatistics.evaluateStatistics(300) == 300);
+		CHECK(parameterStatistics.evaluateStatistics(100) == 300);
 		CHECK(ServiceTests::count() == 1);
 	}
 
@@ -670,7 +670,7 @@ TEST_CASE("Evaluation of statistics") {
 		parameterStatistics.setPeriodicReportingStatus(false);
 
 		parameterStatistics.setPeriodicReportingStatus(true);
-		CHECK(parameterStatistics.evaluateStatistics(1000) == 700);
+		CHECK(parameterStatistics.evaluateStatistics(600) == 100);
 		CHECK(ServiceTests::count() == 0);
 	}
 
@@ -679,7 +679,7 @@ TEST_CASE("Evaluation of statistics") {
 
 		CHECK(parameterStatistics.evaluateStatistics(0) == 5);
 		CHECK(parameterStatistics.evaluateStatistics(5) == 5);
-		CHECK(statisticsMap[0].sampleCounter == 2);
+		CHECK(statisticsMap[0].sampleCounter == 1);
 	}
 
 	SECTION("A definition of an unknown parameter gets no samples") {

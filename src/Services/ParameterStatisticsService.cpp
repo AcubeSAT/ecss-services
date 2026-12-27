@@ -10,75 +10,77 @@ ParameterStatisticsService::ParameterStatisticsService() : evaluationStartTime(T
 	serviceType = ServiceType;
 }
 
-bool ParameterStatisticsService::advanceCountdown(uint32_t elapsedMs, SamplingInterval& remainingMs, SamplingInterval intervalMs) {
-	const SamplingInterval previousMs = remainingMs;
-	if (elapsedMs < previousMs) {
-		remainingMs = previousMs - elapsedMs;
-		return false;
-	}
-	const uint32_t lateMs = (previousMs == 0) ? 0 : (elapsedMs - previousMs);
-	remainingMs = intervalMs - lateMs % intervalMs;
-	return true;
-}
-
 SamplingInterval ParameterStatisticsService::evaluateStatistics(uint32_t elapsedMs) {
-	SamplingInterval nextDelayMs = etl::numeric_limits<SamplingInterval>::max();
-
-	if (periodicStatisticsReportingStatus) {
-		if (isNewReportingInterval) {
-			isNewReportingInterval = false;
-			timeToNextReportMs = reportingIntervalMs;
-		} else if (advanceCountdown(elapsedMs, timeToNextReportMs, reportingIntervalMs)) {
-			reportParameterStatistics(true);
-		}
-		nextDelayMs = timeToNextReportMs;
-	}
+	uint32_t nextDelayMs = etl::numeric_limits<SamplingInterval>::max();
 
 	for (auto& [parameterId, statistic]: statisticsMap) {
-		const SamplingInterval samplingIntervalMs = etl::max(statistic.selfSamplingInterval, MinimumSamplingIntervalMs);
-		if (advanceCountdown(elapsedMs, statistic.timeToNextSampleMs, samplingIntervalMs)) {
+		const uint32_t samplingIntervalMs = etl::max(statistic.selfSamplingInterval, MinimumSamplingIntervalMs);
+		statistic.timeSinceSampleMs += elapsedMs;
+		if (statistic.timeSinceSampleMs >= samplingIntervalMs) {
+			statistic.timeSinceSampleMs %= samplingIntervalMs;
 			if (auto parameter = Services.parameterManagement.getParameter(parameterId)) {
 				statistic.updateStatistics(parameter->get().getValueAsDouble());
 			}
 		}
-		nextDelayMs = etl::min(nextDelayMs, statistic.timeToNextSampleMs);
+		nextDelayMs = etl::min(nextDelayMs, samplingIntervalMs - statistic.timeSinceSampleMs);
 	}
 
-	return nextDelayMs;
+	if (periodicStatisticsReportingStatus) {
+		timeSinceReportMs += elapsedMs;
+		if (timeSinceReportMs >= reportingIntervalMs) {
+			timeSinceReportMs %= reportingIntervalMs;
+			reportParameterStatistics(true);
+		}
+		nextDelayMs = etl::min(nextDelayMs, reportingIntervalMs - timeSinceReportMs);
+	}
+
+	return static_cast<SamplingInterval>(nextDelayMs);
 }
 
 void ParameterStatisticsService::reportParameterStatistics(Message& request) {
 	if (!request.assertTC(ServiceType, MessageType::ReportParameterStatistics)) {
 		return;
 	}
-	parameterStatisticsReport(HasAutomaticStatisticsReset or request.readBoolean());
+	parameterStatisticsReport();
+
+	if (HasAutomaticStatisticsReset or request.readBoolean()) {
+		resetParameterStatistics();
+	}
 }
 
 void ParameterStatisticsService::reportParameterStatistics(bool reset) {
-	parameterStatisticsReport(HasAutomaticStatisticsReset or reset);
+	parameterStatisticsReport();
+
+	if (HasAutomaticStatisticsReset or reset) {
+		resetParameterStatistics();
+	}
 }
 
-void ParameterStatisticsService::parameterStatisticsReport(bool reset) {
+void ParameterStatisticsService::parameterStatisticsReport() {
 	Message report = createTM(ParameterStatisticsReport);
 	report.append(evaluationStartTime);
 	auto evaluationStopTime = TimeGetter::getCurrentTimeDefaultCUC();
 	report.append(evaluationStopTime);
 
-	etl::vector<etl::pair<ParameterId, Statistic>, ECSSMaxStatisticParameters> sampledStatistics;
-	for (const auto& [parameterId, statistic]: statisticsMap) {
-		if (statistic.sampleCounter > 0) {
-			sampledStatistics.push_back({parameterId, statistic});
+	uint16_t numOfValidParameters = 0; // NOLINT(misc-const-correctness)
+	for (const auto& currentStatistic: statisticsMap) {
+		const uint32_t numOfSamples = currentStatistic.second.sampleCounter;
+		if (numOfSamples == 0) {
+			continue;
 		}
+		numOfValidParameters++;
 	}
-	if (reset) {
-		resetParameterStatistics();
-	}
-	report.appendUint16(static_cast<uint16_t>(sampledStatistics.size()));
+	report.appendUint16(numOfValidParameters);
 
-	for (const auto& [parameterId, statistic]: sampledStatistics) {
-		report.append<ParameterId>(parameterId);
-		report.append<ParameterSampleCount>(etl::min<uint32_t>(statistic.sampleCounter, etl::numeric_limits<ParameterSampleCount>::max()));
-		statistic.appendStatisticsToMessage(report);
+	for (auto& currentStatistic: statisticsMap) {
+		const ParameterId currentId = currentStatistic.first;
+		const uint32_t numOfSamples = currentStatistic.second.sampleCounter;
+		if (numOfSamples == 0) {
+			continue;
+		}
+		report.append<ParameterId>(currentId);
+		report.append<ParameterSampleCount>(etl::min<uint32_t>(numOfSamples, etl::numeric_limits<ParameterSampleCount>::max()));
+		currentStatistic.second.appendStatisticsToMessage(report);
 	}
 	handleMessage(report);
 }
