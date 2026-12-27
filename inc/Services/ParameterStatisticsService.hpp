@@ -54,19 +54,19 @@ private:
 	bool isNewReportingInterval = true;
 
 	/**
-	 * Initializer of the statistics map, so that its content can be accessed by FreeRTOS tasks. The platform can also set
-	 * reportingIntervalMs here.
+	 * Initializer of the statistics map, so that its content can be accessed by FreeRTOS tasks.
+	 * The platform can also set reportingIntervalMs here.
 	 */
 	void initializeStatisticsMap();
 
 	/**
 	 * Advances the countdown of an activity that repeats on every interval. A late call skips the repetitions that it
-	 * missed, without moving the ones that follow. The function reads the countdown only once, because a TC in another
-	 * task can set it to zero at any time.
+	 * missed, without moving the ones that follow. The function reads the countdown one time, because a TC in another
+	 * task can set it to zero between two reads.
 	 *
 	 * @param elapsedMs The time since the previous call
-	 * @param remainingMs The time until the next repetition, updated by this call. Zero makes the activity due and
-	 * starts its first interval at this call.
+	 * @param remainingMs The time until the next repetition. The function updates it. If it is zero, the activity is due
+	 * and its first interval starts at this call.
 	 * @param intervalMs The time between two repetitions. It can't be zero.
 	 * @return True if the activity is due
 	 */
@@ -130,10 +130,10 @@ public:
 	 * reporting interval and resets the statistics.
 	 *
 	 * Every definition has its own countdown, independent of the reporting interval. The platform calls this function
-	 * again after the returned delay. It should call it sooner if a TC may have changed an interval in the meantime.
-	 * Sampling continues while periodic reporting is disabled, because TC[4,1] can request the statistics at any time.
+	 * again when the returned delay ends, or sooner if a TC changes an interval. Sampling continues while periodic
+	 * reporting is disabled, because TC[4,1] can request the statistics at any time.
 	 *
-	 * @param elapsedMs The time since the previous call in milliseconds, or zero for the first call
+	 * @param elapsedMs The time since the previous call in milliseconds. It is zero for the first call.
 	 * @return The time until the next sample or report in milliseconds
 	 */
 	SamplingInterval evaluateStatistics(uint32_t elapsedMs);
