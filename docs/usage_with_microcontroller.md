@@ -230,9 +230,8 @@ void TimeBasedSchedulingService::notifyNewActivityAddition() {
 
 The function is called by the constructor of the class, making sure that the statistics will be initialized properly
 after creating an instance of the ST04 Service. This function should be implemented according to the specific
-needs, structure and parameters of an individual project. It adds a statistic for each of the selected parameter IDs,
-with its own sampling interval in milliseconds. A sampling interval can't be longer than the reporting interval. An
-example is provided below:
+needs, structure and parameters of an individual project. Add a statistic for each selected parameter ID and set its
+sampling interval in milliseconds, up to the reporting interval. An example is provided below:
 
 ```cpp
 namespace PlatformParameters {
@@ -250,27 +249,19 @@ void ParameterStatisticsService::initializeStatisticsMap() {
 }
 ```
 
-The platform must also call @ref ParameterStatisticsService::evaluateStatistics to sample the parameters and send the
-periodic reports. The function returns the time until the next sample or report. An example implementation for FreeRTOS
-can be as follows:
+To sample the parameters and send the periodic reports, call @ref ParameterStatisticsService::evaluateStatistics
+periodically with the time since the last call in milliseconds. For example, in a FreeRTOS task:
 
 ```cpp
 void statisticsTask() {
-    TickType_t previousTick = xTaskGetTickCount();
+    const uint32_t delayMs = 100;
 
     while (true) {
-        const TickType_t currentTick = xTaskGetTickCount();
-        const uint32_t elapsedMs = (currentTick - previousTick) * portTICK_PERIOD_MS;
-        previousTick = currentTick;
-
-        const uint32_t delayMs = Services.parameterStatistics.evaluateStatistics(elapsedMs);
-        vTaskDelay(pdMS_TO_TICKS(etl::clamp<uint32_t>(delayMs, portTICK_PERIOD_MS, 1000)));
+        Services.parameterStatistics.evaluateStatistics(delayMs);
+        vTaskDelay(pdMS_TO_TICKS(delayMs));
     }
 }
 ```
-
-The task sleeps for at least one tick, because a delay of zero ticks would block every task with a lower priority. It
-sleeps for at most one second, because a TC[4,4] or TC[4,6] can change an interval while it sleeps.
 
 4. @ref FunctionManagementService::initializeFunctionMap
 

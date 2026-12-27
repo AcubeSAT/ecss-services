@@ -129,11 +129,11 @@ public:
 	 * Samples the parameters that are due. If periodic reporting is enabled, it also sends a TM[4,2] at the end of each
 	 * reporting interval and resets the statistics.
 	 *
-	 * Every definition has its own countdown, independent of the reporting interval. The platform calls this function
-	 * again when the returned delay ends, or sooner if a TC changes an interval. Sampling continues while periodic
-	 * reporting is disabled, because TC[4,1] can request the statistics at any time.
+	 * Every definition has its own countdown, independent of the reporting interval. Call this function again when the
+	 * returned delay ends, or sooner if a TC changes an interval. Sampling continues while periodic reporting is
+	 * disabled, because TC[4,1] can request the statistics at any time.
 	 *
-	 * @param elapsedMs The time since the previous call in milliseconds. It is zero for the first call.
+	 * @param elapsedMs The time since the previous call in milliseconds
 	 * @return The time until the next sample or report in milliseconds
 	 */
 	SamplingInterval evaluateStatistics(uint32_t elapsedMs);
