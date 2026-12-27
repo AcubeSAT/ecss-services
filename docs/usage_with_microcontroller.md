@@ -231,7 +231,7 @@ void TimeBasedSchedulingService::notifyNewActivityAddition() {
 The function is called by the constructor of the class, making sure that the statistics will be initialized properly
 after creating an instance of the ST04 Service. This function should be implemented according to the specific
 needs, structure and parameters of an individual project. Add a statistic for each selected parameter ID and set its
-sampling interval in milliseconds, up to the reporting interval. An example is provided below:
+sampling interval in milliseconds, up to the reporting interval. For example:
 
 ```cpp
 namespace PlatformParameters {

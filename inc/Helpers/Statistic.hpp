@@ -29,8 +29,8 @@ public:
 	Statistic() = default;
 
 	/**
-	 * Gets the value from the sensor as argument and updates the statistics without storing it. It ignores infinity
-	 * and NaN. Parameters that aren't numeric also return NaN.
+	 * Get the value from the sensor as argument and update the statistics without storing it. Ignore infinity and
+	 * NaN, including the NaN of parameters that aren't numeric.
 	 * @param value returned value from "getValue()" of Parameter.hpp, i.e. the last sampled value from a parameter
 	 */
 	void updateStatistics(double value);
@@ -47,7 +47,7 @@ public:
 	void appendStatisticsToMessage(Message& report) const;
 
 	/**
-	 * Sets the sampling interval in milliseconds and starts a new interval
+	 * Set the sampling interval in milliseconds and start a new interval
 	 */
 	void setSelfSamplingInterval(SamplingInterval samplingInterval);
 
