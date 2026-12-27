@@ -1,6 +1,7 @@
 #include "Helpers/Statistic.hpp"
 #include "Services/ParameterStatisticsService.hpp"
 #include "catch2/catch_all.hpp"
+#include "etl/limits.h"
 
 TEST_CASE("Statistics updating function") {
 	SECTION("values in one by one") {
@@ -40,14 +41,14 @@ TEST_CASE("Statistics updating function") {
 
 	SECTION("Values that aren't finite are ignored") {
 		Statistic stat;
-		for (const double value: {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(),
-		                          -std::numeric_limits<double>::infinity()}) {
+		for (const double value: {etl::numeric_limits<double>::quiet_NaN(), etl::numeric_limits<double>::infinity(),
+		                          -etl::numeric_limits<double>::infinity()}) {
 			stat.updateStatistics(value);
 			CHECK(stat.statisticsAreInitialized());
 		}
 
 		stat.updateStatistics(3);
-		stat.updateStatistics(std::numeric_limits<double>::quiet_NaN());
+		stat.updateStatistics(etl::numeric_limits<double>::quiet_NaN());
 		stat.updateStatistics(5);
 		CHECK(stat.sampleCounter == 2);
 		CHECK(stat.min == 3);

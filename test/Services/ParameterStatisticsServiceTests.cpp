@@ -1,11 +1,11 @@
 #include <iostream>
-#include <limits>
 #include <map>
 #include "ECSS_Definitions.hpp"
 #include "Message.hpp"
 #include "Parameters/PlatformParameters.hpp"
 #include "ServiceTests.hpp"
 #include "catch2/catch_all.hpp"
+#include "etl/limits.h"
 
 /**
  * System-statistics initialization, so there are actual statistics in the map to work with.
@@ -694,11 +694,11 @@ TEST_CASE("Evaluation of statistics") {
 	SECTION("Without definitions and periodic reports the delay is the longest one") {
 		parameterStatistics.setPeriodicReportingStatus(false);
 
-		CHECK(parameterStatistics.evaluateStatistics(0) == std::numeric_limits<SamplingInterval>::max());
+		CHECK(parameterStatistics.evaluateStatistics(0) == etl::numeric_limits<SamplingInterval>::max());
 	}
 
 	SECTION("The report limits the number of samples") {
-		constexpr uint32_t NumOfSamples = std::numeric_limits<ParameterSampleCount>::max() + 1;
+		constexpr uint32_t NumOfSamples = etl::numeric_limits<ParameterSampleCount>::max() + 1;
 		addStatisticsDefinition(0, 100);
 		for (uint32_t i = 0; i < NumOfSamples; i++) {
 			statisticsMap[0].updateStatistics(i % 2 == 0 ? 1 : 3);

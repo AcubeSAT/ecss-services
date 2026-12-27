@@ -1,9 +1,9 @@
 #include "ECSS_Configuration.hpp"
 #ifdef SERVICE_PARAMETER
-#include <limits>
 #include "ServicePool.hpp"
 #include "Services/ParameterStatisticsService.hpp"
 #include "etl/algorithm.h"
+#include "etl/limits.h"
 
 ParameterStatisticsService::ParameterStatisticsService() : evaluationStartTime(TimeGetter::getCurrentTimeDefaultCUC()) {
 	initializeStatisticsMap();
@@ -22,7 +22,7 @@ bool ParameterStatisticsService::advanceCountdown(uint32_t elapsedMs, SamplingIn
 }
 
 SamplingInterval ParameterStatisticsService::evaluateStatistics(uint32_t elapsedMs) {
-	SamplingInterval nextDelayMs = std::numeric_limits<SamplingInterval>::max();
+	SamplingInterval nextDelayMs = etl::numeric_limits<SamplingInterval>::max();
 
 	if (periodicStatisticsReportingStatus) {
 		if (isNewReportingInterval) {
@@ -77,7 +77,7 @@ void ParameterStatisticsService::parameterStatisticsReport(bool reset) {
 
 	for (const auto& [parameterId, statistic]: sampledStatistics) {
 		report.append<ParameterId>(parameterId);
-		report.append<ParameterSampleCount>(etl::min<uint32_t>(statistic.sampleCounter, std::numeric_limits<ParameterSampleCount>::max()));
+		report.append<ParameterSampleCount>(etl::min<uint32_t>(statistic.sampleCounter, etl::numeric_limits<ParameterSampleCount>::max()));
 		statistic.appendStatisticsToMessage(report);
 	}
 	handleMessage(report);
