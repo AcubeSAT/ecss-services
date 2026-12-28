@@ -611,6 +611,26 @@ TEST_CASE("Delete Parameter Monitoring Definitions") {
 		Services.reset();
 	}
 
+	SECTION("Reject telemetry without deleting a disabled definition") {
+		initialiseParameterMonitoringDefinitions();
+		REQUIRE_FALSE(onBoardMonitoringService.getPMONDefinition(LimitCheckId).get().isMonitoringEnabled());
+
+		constexpr uint16_t numberOfIds = 1;
+
+		Message request(OnBoardMonitoringService::ServiceType,
+		                OnBoardMonitoringService::MessageType::DeleteParameterMonitoringDefinitions, Message::TM, ApplicationId);
+		request.appendUint16(numberOfIds);
+		request.append<PMONDefinitionId>(LimitCheckId);
+
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::OtherMessageType) == 1);
+		CHECK(onBoardMonitoringService.getCount(LimitCheckId) == 1);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
 	SECTION("Request to delete a definition that does not exist") {
 		initialiseParameterMonitoringDefinitions();
 		constexpr uint16_t numberOfIds = 1;

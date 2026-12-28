@@ -193,7 +193,9 @@ void OnBoardMonitoringService::addParameterMonitoringDefinitions(Message& messag
 }
 
 void OnBoardMonitoringService::deleteParameterMonitoringDefinitions(Message& message) {
-	message.assertTC(ServiceType, DeleteParameterMonitoringDefinitions);
+	if (!message.assertTC(ServiceType, DeleteParameterMonitoringDefinitions)) {
+		return;
+	}
 	uint16_t numberOfIds = message.readUint16();
 	for (uint16_t i = 0; i < numberOfIds; i++) {
 		PMONDefinitionId currentPMONId = message.read<PMONDefinitionId>();
