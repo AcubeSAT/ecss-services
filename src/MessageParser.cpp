@@ -195,7 +195,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	ApplicationProcessUserId const sourceId = (data[3] << 8) + data[4];
 
 	if (pusVersion != ECSSPUSVersion) {
-		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
+		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnsupportedPUSVersion);
 	}
 
 	// Copy the data to the message
@@ -331,7 +331,7 @@ etl::expected<void, ErrorHandler::AcceptanceErrorType> MessageParser::parseECSST
 	                              (static_cast<uint32_t>(data[9]) << 8U) | data[10];
 
 	if (pusVersion != ECSSPUSVersion) {
-		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnacceptableMessage);
+		return etl::unexpected<ErrorHandler::AcceptanceErrorType>(ErrorHandler::UnsupportedPUSVersion);
 	}
 
 	// Copy the data to the message

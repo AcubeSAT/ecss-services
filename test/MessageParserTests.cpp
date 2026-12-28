@@ -392,24 +392,33 @@ TEST_CASE("Nested packet parsing reports no failed acceptance", "[MessageParser]
 	}
 }
 
-TEST_CASE("TC secondary header that fails its checks is reported as a failed acceptance", "[MessageParser]") {
+TEST_CASE("Report a failed acceptance for an invalid secondary header", "[MessageParser]") {
 	constexpr char UnsupportedPUSVersion = 0;
 	constexpr uint64_t SingleError = 1;
 
-	SECTION("In a TC packet") {
+	SECTION("Unsupported PUS version in a TC or TM packet") {
+		const auto packetType = GENERATE(Message::TC, Message::TM);
 		constexpr ApplicationProcessId RequestApplicationId = ApplicationId + 1;
 		constexpr SequenceCount RequestSequenceCount = 42;
-		Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, RequestApplicationId);
+		constexpr size_t RequestIdSize = 4;
+		Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, packetType, RequestApplicationId);
 		request.packetSequenceCount = RequestSequenceCount;
 		String<CCSDSMaxMessageSize> packet = MessageParser::compose(request);
 		packet[CCSDSPrimaryHeaderSize] = UnsupportedPUSVersion;
 		ServiceTests::updateCRC(packet);
 
+		CHECK(MessageParser::parseNested(viewBytes(packet)) == Message());
+		CHECK(ServiceTests::hasNoErrors());
 		CHECK(MessageParser::parse(viewBytes(packet)) == Message());
 		CHECK(ServiceTests::countErrors() == SingleError);
-		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnsupportedPUSVersion));
 		REQUIRE(ServiceTests::hasOneMessage());
-		CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(0), request));
+		Message report = ServiceTests::get(0);
+		CHECK(ServiceTests::isVerificationReportOf(report, request));
+		CHECK(report.messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
+		REQUIRE(report.dataSize == RequestIdSize + sizeof(ErrorCode));
+		report.skipBytes(RequestIdSize);
+		CHECK(report.read<ErrorCode>() == ErrorHandler::UnsupportedPUSVersion);
 	}
 
 	SECTION("Without a primary header") {
@@ -419,7 +428,7 @@ TEST_CASE("TC secondary header that fails its checks is reported as a failed acc
 
 		CHECK(MessageParser::parseECSSTC(viewBytes(ecssRequest)) == Message());
 		CHECK(ServiceTests::countErrors() == SingleError);
-		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnsupportedPUSVersion));
 	}
 
 	SECTION("Shorter than a secondary header") {

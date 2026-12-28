@@ -175,13 +175,17 @@ public:
 		 */
 		StringTooShort = 4,
 		/**
-		 * Cannot parse a Message, because there is an error in its secondary header or its data does not fit in a Message
+		 * Incomplete secondary header or too much data for a Message
 		 */
 		UnacceptableMessage = 5,
 		/**
 		 * A path exceeds the filesystem path length limit.
 		 */
 		PathTooLong = 6,
+		/**
+		 * Unsupported PUS version in the secondary header
+		 */
+		UnsupportedPUSVersion = 7,
 	};
 
 	/**
