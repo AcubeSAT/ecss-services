@@ -98,6 +98,11 @@ public:
 	Service& operator=(Service&& service) noexcept = default;
 
 	/**
+	 * Send a CCSDS idle packet directly to the platform without counting or storing an ECSS report.
+	 */
+	void sendIdlePacket();
+
+	/**
 	 * A platform implemented function that performs a "release" of a package. For example, an OBC subsystem might release
 	 * a message through CAN to COMMS, or the Payload subsystem might release it towards OBC, so that OBC can store it.
 	 */

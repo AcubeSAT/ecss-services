@@ -93,6 +93,68 @@ TEST_CASE("TC parsing from its secondary header and data", "[MessageParser]") {
 	CHECK(MessageParser::parseECSSTC(viewBytes(UnpaddedRequest)).dataSize == RequestData.size());
 }
 
+TEST_CASE("Send an idle packet without advancing the telemetry sequence count", "[MessageParser]") {
+	constexpr uint8_t Expected[] = {0x07, 0xFF, 0xC0, 0x00, 0x00, 0x00, 0x00};
+
+	Services.testService.sendIdlePacket();
+	REQUIRE(ServiceTests::hasOneMessage());
+	const auto Packet = MessageParser::compose(ServiceTests::get(0));
+	REQUIRE(Packet.size() == sizeof(Expected));
+	CHECK(memcmp(Packet.data(), Expected, sizeof(Expected)) == 0);
+	CHECK(MessageParser::parse(viewBytes(Packet)) == ServiceTests::get(0));
+
+	Services.testService.areYouAliveReport();
+	REQUIRE(ServiceTests::count() == 2);
+	CHECK(ServiceTests::get(1).packetSequenceCount == 0);
+}
+
+TEST_CASE("Ignore idle packets without decoding the idle data", "[MessageParser]") {
+	constexpr uint8_t Packet[] = {0x07, 0xFF, 0xC0, 0x01, 0x00, 0x02, 0xAA, 0x55, 0xAA};
+
+	Message message = MessageParser::parse(Packet);
+	CHECK(message.applicationId == Message::IdleApplicationId);
+	CHECK(message.packetSequenceCount == 1);
+	CHECK(message.dataSize == 0);
+	MessageParser::execute(message);
+	CHECK(ServiceTests::count() == 0);
+	CHECK(ServiceTests::hasNoErrors());
+}
+
+TEST_CASE("Check the primary header before accepting an idle packet", "[MessageParser]") {
+	uint8_t packet[] = {0x07, 0xFF, 0xC0, 0x00, 0x00, 0x00, 0x00};
+
+	SECTION("Secondary header flag set") {
+		packet[0] = 0x0F;
+	}
+
+	SECTION("Telecommand with the idle APID") {
+		packet[0] = 0x17;
+	}
+
+	SECTION("Packet shorter than the declared length") {
+		packet[5] = 0x01;
+	}
+
+	SECTION("Invalid sequence flags") {
+		packet[2] = 0x00;
+	}
+
+	SECTION("Non-idle APID without a secondary header") {
+		packet[1] = 0xFE;
+	}
+
+	CHECK(MessageParser::parse(packet) == Message());
+	CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptablePacket));
+	CHECK(ServiceTests::count() == 0);
+}
+
+TEST_CASE("Reject a telecommand addressed to the idle APID", "[MessageParser]") {
+	const Message Request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, Message::IdleApplicationId);
+
+	CHECK(MessageParser::compose(Request).empty());
+	CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptablePacket));
+}
+
 TEST_CASE("TM message parsing", "[MessageParser]") {
 	const char expectedData[] = "hellohi";
 
@@ -227,7 +289,7 @@ TEST_CASE("TM time field holds the time tag of the report", "[MessageParser]") {
 TEST_CASE("TM compose and parse consistency", "[MessageParser]") {
 	Message message;
 	message.packetType = Message::TM;
-	message.applicationId = 15;
+	message.applicationId = GENERATE(15, 2046);
 	message.packetSequenceCount = 8199;
 	message.serviceType = 129;
 	message.messageType = 31;

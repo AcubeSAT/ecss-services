@@ -70,6 +70,8 @@ public:
 	 *
 	 * As defined in CCSDS 133.0-B-1
 	 *
+	 * For an idle packet, keep the APID and sequence count. Ignore the idle data.
+	 *
 	 * A secondary header that fails its checks is reported as a failed acceptance of the message.
 	 *
 	 * @param packet The packet
@@ -107,7 +109,8 @@ public:
 	static String<CCSDSMaxMessageSize> composeECSS(const Message& message, uint16_t size = 0U); // Ignore-MISRA
 
 	/**
-	 * @brief Converts a TC or TM message to a packet string, appending the ECSS and then the CCSDS header
+	 * @brief Compose a CCSDS packet from a TC or TM message.
+	 * For an idle packet, append one zero byte to the primary header without an ECSS header or CRC.
 	 * @param message The Message object to be parsed to a String
 	 * @return A String class containing the parsed Message
 	 */
