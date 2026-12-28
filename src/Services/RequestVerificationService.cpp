@@ -17,6 +17,10 @@ void RequestVerificationService::assembleReportMessage(const Message& request, M
 void RequestVerificationService::successAcceptanceVerification(const Message& request) {
 	// TM[1,1] successful acceptance verification report
 
+	if ((request.acknowledgementFlags & Message::AcknowledgeAcceptance) == 0) {
+		return;
+	}
+
 	Message report = createTM(RequestVerificationService::MessageType::SuccessfulAcceptanceReport);
 
 	assembleReportMessage(request, report);
@@ -37,6 +41,10 @@ void RequestVerificationService::failAcceptanceVerification(const Message& reque
 
 void RequestVerificationService::successStartExecutionVerification(const Message& request) {
 	// TM[1,3] successful start of execution verification report
+
+	if ((request.acknowledgementFlags & Message::AcknowledgeStart) == 0) {
+		return;
+	}
 
 	Message report = createTM(RequestVerificationService::MessageType::SuccessfulStartOfExecution);
 
@@ -60,6 +68,10 @@ void RequestVerificationService::failStartExecutionVerification(const Message& r
 
 void RequestVerificationService::successProgressExecutionVerification(const Message& request, StepId stepID) {
 	// TM[1,5] successful progress of execution verification report
+
+	if ((request.acknowledgementFlags & Message::AcknowledgeProgress) == 0) {
+		return;
+	}
 
 	Message report = createTM(RequestVerificationService::MessageType::SuccessfulProgressOfExecution);
 
@@ -85,6 +97,10 @@ void RequestVerificationService::failProgressExecutionVerification(const Message
 
 void RequestVerificationService::successCompletionExecutionVerification(const Message& request) {
 	// TM[1,7] successful completion of execution verification report
+
+	if ((request.acknowledgementFlags & Message::AcknowledgeCompletion) == 0) {
+		return;
+	}
 
 	Message report = createTM(RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
 

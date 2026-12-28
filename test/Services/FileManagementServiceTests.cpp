@@ -1328,6 +1328,7 @@ static Message createFileCopyRequest(FileManagementService::MessageType messageT
                                      const char* sourceRepository, const char* sourceFileName,
                                      const char* targetRepository, const char* targetFileName) {
 	Message request(FileManagementService::ServiceType, messageType, Message::TC, CopyRequestApplicationId);
+	request.acknowledgementFlags = Message::AcknowledgeCompletion;
 	request.append<FileCopyOperationId>(operationId);
 	request.appendOctetString(Filesystem::ObjectPath(sourceRepository));
 	request.appendOctetString(Filesystem::ObjectPath(sourceFileName));
@@ -1378,7 +1379,8 @@ static FileManagementService::FileCopyOperation& registerFileCopyOperation(FileC
                                                                            FileManagementService::FileCopyOperation::State state,
                                                                            const char* sourcePath = SourceFilePath,
                                                                            const char* targetPath = TargetFilePath) {
-	const Message request(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
+	Message request(FileManagementService::ServiceType, FileManagementService::MessageType::CopyFile, Message::TC, 0);
+	request.acknowledgementFlags = Message::AcknowledgeCompletion;
 	REQUIRE(Services.fileManagement.addFileCopyOperation(operationId, ServiceTests::toFullPath(sourcePath), ServiceTests::toFullPath(targetPath), FileManagementService::FileCopyOperation::Type::COPY, request).has_value());
 	auto* operation = Services.fileManagement.findFileCopyOperation(operationId);
 	REQUIRE(operation != nullptr);
@@ -1427,6 +1429,18 @@ TEST_CASE("Copy a file TC[23,14]", "[service][st23]") {
 		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
 		CHECK(readRequestApplicationId(ServiceTests::get(0)) == CopyRequestApplicationId);
 		CHECK(fs::exists(SourceFilePath));
+		CHECK(fs::exists(TargetFilePath));
+		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
+	}
+
+	SECTION("The request doesn't ask for a completion report") {
+		Message request = createFileCopyRequest(FileManagementService::MessageType::CopyFile, OperationId,
+		                                        SourceRepository, CopiedFileName, TargetRepository, CopiedFileName);
+		request.acknowledgementFlags = 0;
+		MessageParser::execute(request);
+		Filesystem::runFileCopyTask();
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::count() == 0);
 		CHECK(fs::exists(TargetFilePath));
 		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
 	}

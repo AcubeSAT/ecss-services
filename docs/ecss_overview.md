@@ -70,6 +70,8 @@ no distinction between subservices_.
 Provides acknowledgement or failure reports for executed commands. This service essentially informs the operators about
 the status of TCs sent to the spacecraft, and reports any occurred errors during parsing or execution.
 
+The acknowledgement flags of a TC select its success reports. Failure reports don't depend on the flags.
+
 See @ref #error-handling for more information regarding error handling on this library.
 
 <b>`ST[02]`: Device access</b>

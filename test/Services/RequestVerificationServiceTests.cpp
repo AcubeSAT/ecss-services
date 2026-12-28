@@ -8,6 +8,7 @@ RequestVerificationService& reqVerifService = Services.requestVerification;
 
 TEST_CASE("TM[1,1]", "[service][st01]") {
 	Message receivedMessage = Message(RequestVerificationService::ServiceType, RequestVerificationService::MessageType::SuccessfulAcceptanceReport, Message::TC, 3);
+	receivedMessage.acknowledgementFlags = Message::AcknowledgeAcceptance;
 	reqVerifService.successAcceptanceVerification(receivedMessage);
 	REQUIRE(ServiceTests::hasOneMessage());
 
@@ -51,6 +52,7 @@ TEST_CASE("TM[1,2]", "[service][st01]") {
 
 TEST_CASE("TM[1,3]", "[service][st01]") {
 	Message receivedMessage = Message(RequestVerificationService::ServiceType, RequestVerificationService::MessageType::SuccessfulStartOfExecution, Message::TC, 3);
+	receivedMessage.acknowledgementFlags = Message::AcknowledgeStart;
 	reqVerifService.successStartExecutionVerification(receivedMessage);
 	REQUIRE(ServiceTests::hasOneMessage());
 
@@ -94,6 +96,7 @@ TEST_CASE("TM[1,4]", "[service][st01]") {
 
 TEST_CASE("TM[1,5]", "[service][st01]") {
 	Message receivedMessage = Message(RequestVerificationService::ServiceType, RequestVerificationService::MessageType::SuccessfulProgressOfExecution, Message::TC, 3);
+	receivedMessage.acknowledgementFlags = Message::AcknowledgeProgress;
 	reqVerifService.successProgressExecutionVerification(receivedMessage, 0);
 	REQUIRE(ServiceTests::hasOneMessage());
 
@@ -139,6 +142,7 @@ TEST_CASE("TM[1,6]", "[service][st01]") {
 
 TEST_CASE("TM[1,7]", "[service][st01]") {
 	Message receivedMessage = Message(RequestVerificationService::ServiceType, RequestVerificationService::MessageType::SuccessfulCompletionOfExecution, Message::TC, 3);
+	receivedMessage.acknowledgementFlags = Message::AcknowledgeCompletion;
 	reqVerifService.successCompletionExecutionVerification(receivedMessage);
 	REQUIRE(ServiceTests::hasOneMessage());
 
@@ -199,6 +203,34 @@ TEST_CASE("TM[1,10]", "[service][st01]") {
 	CHECK(response.readEnumerated(reqVerifService.ECSSSequenceFlagsBits) == ECSSSequenceFlags);     // sequence flags
 	CHECK(response.readBits(reqVerifService.PacketSequenceCountBits) == 0);                         // packet sequence count
 	CHECK(response.read<ErrorCode>() == ErrorHandler::UnknownRoutingError);                              // error code
+}
+
+TEST_CASE("The acknowledgement flags of a request select its success reports", "[service][st01]") {
+	using MessageType = RequestVerificationService::MessageType;
+	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	const auto sendSuccessReports = [&request]() {
+		reqVerifService.successAcceptanceVerification(request);
+		reqVerifService.successStartExecutionVerification(request);
+		reqVerifService.successProgressExecutionVerification(request, 0);
+		reqVerifService.successCompletionExecutionVerification(request);
+	};
+
+	SECTION("A request without flags gets no report") {
+		sendSuccessReports();
+		CHECK(ServiceTests::count() == 0);
+	}
+
+	SECTION("Each flag requests one report") {
+		const auto [flag, report] = GENERATE(table<uint8_t, MessageType>({
+		    {0b0001, MessageType::SuccessfulAcceptanceReport},
+		    {0b0010, MessageType::SuccessfulStartOfExecution},
+		    {0b0100, MessageType::SuccessfulProgressOfExecution},
+		    {0b1000, MessageType::SuccessfulCompletionOfExecution}}));
+		request.acknowledgementFlags = flag;
+		sendSuccessReports();
+		REQUIRE(ServiceTests::hasOneMessage());
+		CHECK(ServiceTests::get(0).messageType == report);
+	}
 }
 
 TEST_CASE("assembleReportMessage", "[service][st01]"){

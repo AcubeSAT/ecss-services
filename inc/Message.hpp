@@ -132,6 +132,17 @@ public:
 	uint8_t timeReferenceStatus = 0;
 
 	/**
+	 * The bits of @ref acknowledgementFlags. Each one is a request for the success report of a stage of the TC
+	 * (5.4.11.2.2a). Bit 0 in 7.4.4.1d is the most significant one.
+	 */
+	enum AcknowledgementFlag : uint8_t {
+		AcknowledgeAcceptance = 0b0001,
+		AcknowledgeStart = 0b0010,
+		AcknowledgeProgress = 0b0100,
+		AcknowledgeCompletion = 0b1000
+	};
+
+	/**
 	 * The acknowledgement flags of a TC message, added in the TC secondary header (7.4.4.1b) / (7.4.4.1d)
 	 *
 	 * The actual size is 4 bits, but a full byte is used with a mask for simplicity.

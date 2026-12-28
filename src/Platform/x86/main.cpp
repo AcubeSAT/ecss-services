@@ -129,6 +129,7 @@ int main() {
 	Message receivedMessage =
 	    Message(RequestVerificationService::ServiceType,
 	            RequestVerificationService::MessageType::SuccessfulAcceptanceReport, Message::TC, 3);
+	receivedMessage.acknowledgementFlags = Message::AcknowledgeAcceptance;
 	reqVerifService.successAcceptanceVerification(receivedMessage);
 
 	receivedMessage = Message(RequestVerificationService::ServiceType,
@@ -137,6 +138,7 @@ int main() {
 
 	receivedMessage = Message(RequestVerificationService::ServiceType,
 	                          RequestVerificationService::MessageType::SuccessfulStartOfExecution, Message::TC, 3);
+	receivedMessage.acknowledgementFlags = Message::AcknowledgeStart;
 	reqVerifService.successStartExecutionVerification(receivedMessage);
 
 	receivedMessage = Message(RequestVerificationService::ServiceType,
@@ -145,6 +147,7 @@ int main() {
 
 	receivedMessage = Message(RequestVerificationService::ServiceType,
 	                          RequestVerificationService::MessageType::SuccessfulProgressOfExecution, Message::TC, 3);
+	receivedMessage.acknowledgementFlags = Message::AcknowledgeProgress;
 	reqVerifService.successProgressExecutionVerification(receivedMessage, 0);
 
 	receivedMessage = Message(RequestVerificationService::ServiceType,
@@ -153,6 +156,7 @@ int main() {
 
 	receivedMessage = Message(RequestVerificationService::ServiceType,
 	                          RequestVerificationService::MessageType::SuccessfulCompletionOfExecution, Message::TC, 3);
+	receivedMessage.acknowledgementFlags = Message::AcknowledgeCompletion;
 	reqVerifService.successCompletionExecutionVerification(receivedMessage);
 
 	receivedMessage = Message(RequestVerificationService::ServiceType,
