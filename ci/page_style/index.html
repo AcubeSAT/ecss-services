@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ECSS Services coverage reports</title>
+    <style>
+        body {
+            background: #f5f7fa;
+            color: #162942;
+            font: 1rem/1.5 system-ui, sans-serif;
+        }
+
+        main {
+            max-width: 34rem;
+            margin: clamp(2rem, 16vh, 9rem) auto;
+            padding: 0 1rem;
+        }
+
+        h1 {
+            font-size: clamp(1.65rem, 5vw, 2.25rem);
+            letter-spacing: -0.03em;
+        }
+
+        a {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            margin-top: 0.75rem;
+            padding: 1.25rem;
+            background: white;
+            border: 1px solid #d6dfe9;
+            border-radius: 0.75rem;
+            color: #1458a3;
+            text-decoration: none;
+        }
+
+        a:hover, a:focus-visible {
+            border-color: currentColor;
+            background: #f0f6ff;
+        }
+
+        svg {
+            flex: none;
+            width: 1.75rem;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.6;
+            stroke-linejoin: round;
+        }
+
+        strong {
+            display: block;
+            font-size: 1.125rem;
+        }
+
+        small {
+            color: #495d73;
+            font-size: 0.9375rem;
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>Coverage reports</h1>
+        <a href="gcovr/index.html">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 4h7l3 3h10v13H2Z M2 10h20"/>
+            </svg>
+            <span><strong>LCOV</strong><small>Browse coverage by directory</small></span>
+        </a>
+        <a href="gcovr/gcovr.html">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 2h9l5 5v15H5Z M14 2v6h5 M8 17h8 M8 13h8"/>
+            </svg>
+            <span><strong>gcovr</strong><small>Compare coverage across files</small></span>
+        </a>
+    </main>
+</body>
+</html>

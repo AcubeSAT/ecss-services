@@ -268,9 +268,12 @@ tests:
     - lcov -q --remove coverage_total_unfiltered "${PWD}/lib/*" "${PWD}/CMakeFiles/*" "${PWD}/test/*" "${PWD}/src/main.cpp" -o coverage_total_filtered
     - gcovr -s -p -e "^.*(test|lib|main.cpp|CMakeFiles)" --html-details ./gcovr/gcovr.html --html-title "Code coverage ${CI_PROJECT_NAME}/${CI_COMMIT_REF_NAME}" --txt -
     - genhtml --demangle-cpp -t "${CI_COMMIT_REF_NAME}" --html-epilog ci/page_style/epilog.html -o ./gcovr coverage_total_filtered
+    - cp ci/page_style/custom_format.css gcovr/
+    - cp ci/page_style/index.html .
   artifacts:
     paths:
       - ./gcovr
+      - ./index.html
 
 ubsan:
   extends: .test
@@ -302,12 +305,12 @@ pages:
   script:
     - mkdir .public
     - cp -r ./docs/html ./.public/docs
-    - cp -r ./{gcovr,ikos-report,scan-build-html-report,clang-tidy-html-report,cppcheck-html-report} ./.public/
+    - cp -r ./{index.html,gcovr,ikos-report,scan-build-html-report,clang-tidy-html-report,cppcheck-html-report} ./.public/
     - mv .public public
   after_script:
     - "echo Artifacts for this build: ${CI_JOB_URL}/artifacts/browse"
     - "echo Documentation page for this branch: ${CI_PAGES_URL}/docs/"
-    - "echo Coverage Reports page for this branch: ${CI_PAGES_URL}/gcovr/"
+    - "echo Coverage reports for this branch: ${CI_PAGES_URL}/"
   artifacts:
     expose_as: 'build artifacts and documentation'
     paths:
