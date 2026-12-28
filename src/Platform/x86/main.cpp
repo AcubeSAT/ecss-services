@@ -126,46 +126,17 @@ int main() {
 
 	RequestVerificationService& reqVerifService = Services.requestVerification;
 
-	Message receivedMessage =
-	    Message(RequestVerificationService::ServiceType,
-	            RequestVerificationService::MessageType::SuccessfulAcceptanceReport, Message::TC, 3);
-	receivedMessage.acknowledgementFlags = Message::AcknowledgeAcceptance;
-	reqVerifService.successAcceptanceVerification(receivedMessage);
-
-	receivedMessage = Message(RequestVerificationService::ServiceType,
-	                          RequestVerificationService::MessageType::FailedAcceptanceReport, Message::TC, 3);
-	reqVerifService.failAcceptanceVerification(receivedMessage, ErrorHandler::UnknownAcceptanceError);
-
-	receivedMessage = Message(RequestVerificationService::ServiceType,
-	                          RequestVerificationService::MessageType::SuccessfulStartOfExecution, Message::TC, 3);
-	receivedMessage.acknowledgementFlags = Message::AcknowledgeStart;
-	reqVerifService.successStartExecutionVerification(receivedMessage);
-
-	receivedMessage = Message(RequestVerificationService::ServiceType,
-	                          RequestVerificationService::MessageType::FailedStartOfExecution, Message::TC, 3);
-	reqVerifService.failStartExecutionVerification(receivedMessage, ErrorHandler::UnknownExecutionStartError);
-
-	receivedMessage = Message(RequestVerificationService::ServiceType,
-	                          RequestVerificationService::MessageType::SuccessfulProgressOfExecution, Message::TC, 3);
-	receivedMessage.acknowledgementFlags = Message::AcknowledgeProgress;
-	reqVerifService.successProgressExecutionVerification(receivedMessage, 0);
-
-	receivedMessage = Message(RequestVerificationService::ServiceType,
-	                          RequestVerificationService::MessageType::FailedProgressOfExecution, Message::TC, 3);
-	reqVerifService.failProgressExecutionVerification(receivedMessage, ErrorHandler::UnknownExecutionProgressError, 0);
-
-	receivedMessage = Message(RequestVerificationService::ServiceType,
-	                          RequestVerificationService::MessageType::SuccessfulCompletionOfExecution, Message::TC, 3);
-	receivedMessage.acknowledgementFlags = Message::AcknowledgeCompletion;
-	reqVerifService.successCompletionExecutionVerification(receivedMessage);
-
-	receivedMessage = Message(RequestVerificationService::ServiceType,
-	                          RequestVerificationService::MessageType::FailedCompletionOfExecution, Message::TC, 3);
-	reqVerifService.failCompletionExecutionVerification(receivedMessage, ErrorHandler::UnknownExecutionCompletionError);
-
-	receivedMessage = Message(RequestVerificationService::ServiceType,
-	                          RequestVerificationService::MessageType::FailedRoutingReport, Message::TC, 3);
-	reqVerifService.failRoutingVerification(receivedMessage, ErrorHandler::UnknownRoutingError);
+	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, 3);
+	request.acknowledgementFlags = 0b1111;
+	reqVerifService.successAcceptanceVerification(request);
+	reqVerifService.failAcceptanceVerification(request, ErrorHandler::UnknownAcceptanceError);
+	reqVerifService.successStartExecutionVerification(request);
+	reqVerifService.failStartExecutionVerification(request, ErrorHandler::UnknownExecutionStartError);
+	reqVerifService.successProgressExecutionVerification(request, 0);
+	reqVerifService.failProgressExecutionVerification(request, ErrorHandler::UnknownExecutionProgressError, 0);
+	reqVerifService.successCompletionExecutionVerification(request);
+	reqVerifService.failCompletionExecutionVerification(request, ErrorHandler::UnknownExecutionCompletionError);
+	reqVerifService.failRoutingVerification(request, ErrorHandler::UnknownRoutingError);
 
 	// ST[05] (5,1 to 5,4) test [works]
 	constexpr char eventReportData[12] = "Hello World";

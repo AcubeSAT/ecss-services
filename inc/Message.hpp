@@ -132,8 +132,8 @@ public:
 	uint8_t timeReferenceStatus = 0;
 
 	/**
-	 * The bits of @ref acknowledgementFlags. Each one is a request for the success report of a stage of the TC
-	 * (5.4.11.2.2a). Bit 0 in 7.4.4.1d is the most significant one.
+	 * The bits of @ref acknowledgementFlags. Set a bit to request the matching success report of ST[01] (5.4.11.2.2a).
+	 * Bit 0 in 7.4.4.1d is the most significant one.
 	 */
 	enum AcknowledgementFlag : uint8_t {
 		AcknowledgeAcceptance = 0b0001,
@@ -795,6 +795,13 @@ public:
 	 */
 	bool assertTM(uint8_t expectedServiceType, uint8_t expectedMessageType) const {
 		return assertType(TM, expectedServiceType, expectedMessageType);
+	}
+
+	/**
+	 * Check if @p flag is set in the @ref acknowledgementFlags of a TC
+	 */
+	bool hasAcknowledgementFlag(AcknowledgementFlag flag) const {
+		return (acknowledgementFlags & flag) != 0;
 	}
 };
 

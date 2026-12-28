@@ -17,7 +17,7 @@ void RequestVerificationService::assembleReportMessage(const Message& request, M
 void RequestVerificationService::successAcceptanceVerification(const Message& request) {
 	// TM[1,1] successful acceptance verification report
 
-	if ((request.acknowledgementFlags & Message::AcknowledgeAcceptance) == 0) {
+	if (not request.hasAcknowledgementFlag(Message::AcknowledgeAcceptance)) {
 		return;
 	}
 
@@ -42,7 +42,7 @@ void RequestVerificationService::failAcceptanceVerification(const Message& reque
 void RequestVerificationService::successStartExecutionVerification(const Message& request) {
 	// TM[1,3] successful start of execution verification report
 
-	if ((request.acknowledgementFlags & Message::AcknowledgeStart) == 0) {
+	if (not request.hasAcknowledgementFlag(Message::AcknowledgeStart)) {
 		return;
 	}
 
@@ -69,7 +69,7 @@ void RequestVerificationService::failStartExecutionVerification(const Message& r
 void RequestVerificationService::successProgressExecutionVerification(const Message& request, StepId stepID) {
 	// TM[1,5] successful progress of execution verification report
 
-	if ((request.acknowledgementFlags & Message::AcknowledgeProgress) == 0) {
+	if (not request.hasAcknowledgementFlag(Message::AcknowledgeProgress)) {
 		return;
 	}
 
@@ -98,7 +98,7 @@ void RequestVerificationService::failProgressExecutionVerification(const Message
 void RequestVerificationService::successCompletionExecutionVerification(const Message& request) {
 	// TM[1,7] successful completion of execution verification report
 
-	if ((request.acknowledgementFlags & Message::AcknowledgeCompletion) == 0) {
+	if (not request.hasAcknowledgementFlag(Message::AcknowledgeCompletion)) {
 		return;
 	}
 
