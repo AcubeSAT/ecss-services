@@ -1,5 +1,7 @@
 #include <ErrorHandler.hpp>
+#include <algorithm>
 #include <catch2/catch_all.hpp>
+#include <etl/array.h>
 #include <etl/platform.h>
 #include <etl/vector.h>
 #include "Services/RequestVerificationService.hpp"
@@ -27,6 +29,38 @@ TEST_CASE("Error: Failed Acceptance", "[errors]") {
 	CHECK(report.readBits(2) == ECSSSequenceFlags);
 	CHECK(report.readBits(14) == failedMessage.packetSequenceCount);
 	CHECK(report.read<ErrorCode>() == ErrorHandler::MessageTooShort);
+}
+
+TEST_CASE("Include auxiliary data in a failed acceptance report", "[errors][st01]") {
+	const Message failedMessage(38, 32, Message::TC, 47);
+	constexpr size_t RequestIdSize = 4;
+	constexpr size_t FixedReportSize = RequestIdSize + sizeof(ErrorCode);
+	constexpr size_t MaxDataSize = ECSSMaxMessageSize - FixedReportSize;
+
+	const auto DataSize = GENERATE_COPY(size_t{3}, MaxDataSize, MaxDataSize + 1);
+	CAPTURE(DataSize);
+	etl::array<uint8_t, MaxDataSize + 1> data = {0x80};
+	data[DataSize - 1] = 0xff;
+	ErrorHandler::reportError(failedMessage, ErrorHandler::MessageTooShort, {data.data(), DataSize});
+
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooShort));
+	Message report = ServiceTests::get(0);
+	REQUIRE(report.dataSize >= FixedReportSize);
+	CHECK(ServiceTests::isVerificationReportOf(report, failedMessage));
+	CHECK(report.messageType == RequestVerificationService::MessageType::FailedAcceptanceReport);
+	report.skipBytes(RequestIdSize);
+	CHECK(report.read<ErrorCode>() == ErrorHandler::MessageTooShort);
+
+	if (DataSize > MaxDataSize) {
+		CHECK(ServiceTests::countErrors() == 2);
+		CHECK(ServiceTests::thrownError(ErrorHandler::MessageTooLarge));
+		CHECK(report.dataSize == FixedReportSize);
+	} else {
+		CHECK(ServiceTests::countErrors() == 1);
+		REQUIRE(report.dataSize == FixedReportSize + DataSize);
+		CHECK(std::equal(data.begin(), data.begin() + DataSize, report.data.begin() + FixedReportSize));
+	}
 }
 
 TEST_CASE("Error: Failed Execution Start", "[errors]") {

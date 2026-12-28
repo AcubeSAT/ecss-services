@@ -26,11 +26,17 @@ void RequestVerificationService::successAcceptanceVerification(const Message& re
 }
 
 void RequestVerificationService::failAcceptanceVerification(const Message& request,
-                                                            ErrorHandler::AcceptanceErrorType errorCode) {
+                                                            ErrorHandler::AcceptanceErrorType errorCode,
+                                                            const etl::span<const uint8_t>& auxiliaryData) {
 	Message report = createTM(RequestVerificationService::MessageType::FailedAcceptanceReport);
 
 	assembleReportMessage(request, report);
 	report.append<ErrorCode>(errorCode);
+	if (ASSERT_INTERNAL(auxiliaryData.size() <= report.data.size() - report.dataSize, ErrorHandler::MessageTooLarge)) {
+		for (const uint8_t byte: auxiliaryData) {
+			report.appendByte(byte);
+		}
+	}
 
 	handleMessage(report);
 }

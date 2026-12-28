@@ -21,8 +21,13 @@ ErrorHandler::ExecutionCompletionErrorType ErrorHandler::mapFileAccessError(File
 
 template <>
 void ErrorHandler::reportError(const Message& message, AcceptanceErrorType errorCode) {
+	reportError(message, errorCode, {});
+}
+
+void ErrorHandler::reportError(const Message& message, AcceptanceErrorType errorCode,
+                               [[maybe_unused]] const etl::span<const uint8_t>& auxiliaryData) {
 #ifdef SERVICE_REQUESTVERIFICATION
-	Services.requestVerification.failAcceptanceVerification(message, errorCode);
+	Services.requestVerification.failAcceptanceVerification(message, errorCode, auxiliaryData);
 #endif
 
 	logError(message, errorCode);
@@ -37,7 +42,7 @@ void ErrorHandler::reportError(const Message& message, ExecutionStartErrorType e
 	logError(message, errorCode);
 }
 
-void ErrorHandler::reportProgressError(const Message& message, ExecutionProgressErrorType errorCode, StepId stepID) {
+void ErrorHandler::reportProgressError(const Message& message, ExecutionProgressErrorType errorCode, [[maybe_unused]] StepId stepID) {
 #ifdef SERVICE_REQUESTVERIFICATION
 	Services.requestVerification.failProgressExecutionVerification(message, errorCode, stepID);
 #endif
