@@ -43,7 +43,7 @@ check-build:
     CLICOLOR_FORCE: 1 # Necessary for cmake to output colours
   script:
     - python3 ci/report_service_sizes.py --self-test
-    - cmake . -DCMAKE_CXX_FLAGS="-Wall -Wextra -pedantic -fdiagnostics-color=always" -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release
+    - cmake . -DCMAKE_CXX_FLAGS="-Wall -Wextra -pedantic -Werror -fdiagnostics-color=always" -DCMAKE_TOOLCHAIN_FILE=conan-build/Release/generators/conan_toolchain.cmake -DCMAKE_BUILD_TYPE=Release
     - make -j$(nproc)
 
 .firmware:

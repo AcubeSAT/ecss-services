@@ -4,6 +4,7 @@
 #include <Time/TimeStamp.hpp>
 #include <cstdint>
 #include <etl/String.hpp>
+#include <etl/bit.h>
 #include <etl/optional.h>
 #include <etl/span.h>
 #include <etl/wstring.h>
@@ -463,7 +464,7 @@ public:
 	void appendFloat(float value) {
 		static_assert(sizeof(uint32_t) == sizeof(value), "Floating point numbers must be 32 bits long");
 
-		return appendWord(reinterpret_cast<uint32_t&>(value));
+		return appendWord(etl::bit_cast<uint32_t>(value));
 	}
 
 	/**
@@ -472,7 +473,7 @@ public:
 	void appendDouble(double value) {
 		static_assert(sizeof(uint64_t) == sizeof(value), "Double numbers must be 64 bits long");
 
-		return appendUint64(reinterpret_cast<uint64_t&>(value));
+		return appendUint64(etl::bit_cast<uint64_t>(value));
 	}
 
 	/**
@@ -664,15 +665,13 @@ public:
 	float readFloat() {
 		static_assert(sizeof(uint32_t) == sizeof(float), "Floating point numbers must be 32 bits long");
 
-		uint32_t value = readWord();
-		return reinterpret_cast<float&>(value);
+		return etl::bit_cast<float>(readWord());
 	}
 
 	double readDouble() {
 		static_assert(sizeof(uint64_t) == sizeof(double), "Double numbers must be 64 bits long");
 
-		uint64_t value = readUint64();
-		return reinterpret_cast<double&>(value);
+		return etl::bit_cast<double>(readUint64());
 	}
 
 	/**
