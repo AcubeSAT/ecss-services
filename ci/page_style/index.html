@@ -4,76 +4,26 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ECSS Services coverage reports</title>
-    <style>
-        body {
-            background: #f5f7fa;
-            color: #162942;
-            font: 1rem/1.5 system-ui, sans-serif;
-        }
-
-        main {
-            max-width: 34rem;
-            margin: clamp(2rem, 16vh, 9rem) auto;
-            padding: 0 1rem;
-        }
-
-        h1 {
-            font-size: clamp(1.65rem, 5vw, 2.25rem);
-            letter-spacing: -0.03em;
-        }
-
-        a {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
-            margin-top: 0.75rem;
-            padding: 1.25rem;
-            background: white;
-            border: 1px solid #d6dfe9;
-            border-radius: 0.75rem;
-            color: #1458a3;
-            text-decoration: none;
-        }
-
-        a:hover, a:focus-visible {
-            border-color: currentColor;
-            background: #f0f6ff;
-        }
-
-        svg {
-            flex: none;
-            width: 1.75rem;
-            fill: none;
-            stroke: currentColor;
-            stroke-width: 1.6;
-            stroke-linejoin: round;
-        }
-
-        strong {
-            display: block;
-            font-size: 1.125rem;
-        }
-
-        small {
-            color: #495d73;
-            font-size: 0.9375rem;
-        }
-    </style>
+    <link rel="stylesheet" href="gcovr/gcov.css">
 </head>
 <body>
-    <main>
-        <h1>Coverage reports</h1>
-        <a href="gcovr/index.html">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M2 4h7l3 3h10v13H2Z M2 10h20"/>
+    <main class="index">
+        <h1>
+            Coverage reports
+            <svg viewBox="0 0 96 72" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path fill="#edf2ff" d="M48 6 74 21V51L48 66 22 51V21Z"/>
+                <path fill="#cddaff" d="M48 36 74 21V51L48 66Z"/>
+                <path d="M22 21 48 36V66M35 14 61 29V59M22 36 48 51 74 36"/>
+                <path d="M22 31C-20 64 14 69 57 45S103 2 61 14" stroke-width="2.5"/>
             </svg>
-            <span><strong>LCOV</strong><small>Browse coverage by directory</small></span>
+        </h1>
+        <a href="gcovr/index.html">
+            <strong>LCOV</strong>
+            <span>Browse directories and dependencies</span>
         </a>
         <a href="gcovr/gcovr.html">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 2h9l5 5v15H5Z M14 2v6h5 M8 17h8 M8 13h8"/>
-            </svg>
-            <span><strong>gcovr</strong><small>Compare coverage across files</small></span>
+            <strong>gcovr</strong>
+            <span>Compare line and branch coverage by file</span>
         </a>
     </main>
 </body>
