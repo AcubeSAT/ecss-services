@@ -52,13 +52,14 @@ static void requestPeriodicReporting(SamplingInterval reportingInterval) {
 static void addStatisticsDefinition(ParameterId parameterId, SamplingInterval samplingInterval) {
 	Statistic statistic;
 	statistic.setSelfSamplingInterval(samplingInterval);
-	Services.parameterStatistics.statisticsMap.insert({parameterId, statistic});
+	REQUIRE(Services.parameterStatistics.statisticsMap.insert({parameterId, statistic}).second);
 }
 
 static void evaluateStatisticsUntil(uint32_t endMs) {
 	uint32_t delayMs = 0;
 	for (uint32_t timeMs = 0; timeMs <= endMs; timeMs += delayMs) {
 		delayMs = Services.parameterStatistics.evaluateStatistics(delayMs);
+		REQUIRE(delayMs > 0);
 	}
 }
 
@@ -71,7 +72,7 @@ static std::map<ParameterId, ParameterSampleCount> readSampleCounts(Message repo
 	const uint16_t numOfParameters = report.readUint16();
 	for (uint16_t i = 0; i < numOfParameters; i++) {
 		const ParameterId parameterId = report.read<ParameterId>();
-		sampleCounts[parameterId] = report.read<ParameterSampleCount>();
+		REQUIRE(sampleCounts.insert({parameterId, report.read<ParameterSampleCount>()}).second);
 		report.skipBytes(ValuesSize);
 	}
 	return sampleCounts;
@@ -284,6 +285,18 @@ TEST_CASE("Enable the periodic reporting of statistics") {
 		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidSamplingRateError) == 1);
 		CHECK(Services.parameterStatistics.getPeriodicReportingStatus() == true);
 		CHECK(Services.parameterStatistics.getReportingIntervalMs() == 300);
+
+		ServiceTests::reset();
+	}
+
+	SECTION("Reject a reporting interval below the shortest one") {
+		requestPeriodicReporting(4);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidSamplingRateError) == 1);
+		CHECK(Services.parameterStatistics.getReportingIntervalMs() == 700);
+
+		requestPeriodicReporting(5);
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InvalidSamplingRateError) == 1);
+		CHECK(Services.parameterStatistics.getReportingIntervalMs() == 5);
 
 		ServiceTests::reset();
 	}
@@ -682,11 +695,12 @@ TEST_CASE("Evaluation of statistics") {
 		CHECK(statisticsMap[0].sampleCounter == 1);
 	}
 
-	SECTION("A definition of an unknown parameter gets no samples") {
+	SECTION("A definition of an unknown parameter reports an error at each sample") {
 		addStatisticsDefinition(ECSSParameterCount + 1, 100);
 
 		evaluateStatisticsUntil(700);
 
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::InternalErrorType::NonExistentParameter) == 7);
 		REQUIRE(ServiceTests::count() == 1);
 		CHECK(readSampleCounts(ServiceTests::get(0)).empty());
 	}

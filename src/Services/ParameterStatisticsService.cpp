@@ -20,6 +20,8 @@ SamplingInterval ParameterStatisticsService::evaluateStatistics(uint32_t elapsed
 			statistic.timeSinceSampleMs %= samplingIntervalMs;
 			if (auto parameter = Services.parameterManagement.getParameter(parameterId)) {
 				statistic.updateStatistics(parameter->get().getValueAsDouble());
+			} else {
+				ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::NonExistentParameter);
 			}
 		}
 		nextDelayMs = etl::min(nextDelayMs, samplingIntervalMs - statistic.timeSinceSampleMs);
@@ -105,11 +107,12 @@ void ParameterStatisticsService::enablePeriodicStatisticsReporting(Message& requ
 	}
 
 	const SamplingInterval timeInterval = request.readUint16();
-	const bool isShorterThanSampling = etl::any_of(statisticsMap.begin(), statisticsMap.end(), [timeInterval](const auto& definition) {
+	const auto isShorterThanSampling = [timeInterval](const auto& definition) {
 		return timeInterval < definition.second.selfSamplingInterval;
-	});
+	};
 
-	if (timeInterval < MinimumSamplingIntervalMs or isShorterThanSampling) {
+	if (timeInterval < MinimumSamplingIntervalMs or
+	    etl::any_of(statisticsMap.begin(), statisticsMap.end(), isShorterThanSampling)) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidSamplingRateError);
 		return;
 	}

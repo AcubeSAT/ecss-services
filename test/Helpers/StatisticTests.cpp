@@ -46,6 +46,7 @@ TEST_CASE("Statistics updating function") {
 			stat.updateStatistics(value);
 			CHECK(stat.statisticsAreInitialized());
 		}
+		CHECK(stat.sampleCounter == 0);
 
 		stat.updateStatistics(3);
 		stat.updateStatistics(etl::numeric_limits<double>::quiet_NaN());

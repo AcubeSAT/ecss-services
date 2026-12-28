@@ -92,7 +92,7 @@ public:
 		 */
 		NonExistentHousekeeping = 13,
 		/**
-		 * Attempt to access an invalid parameter in ST[03]
+		 * Attempt to access an invalid parameter in ST[03] or ST[04]
 		 */
 		NonExistentParameter = 14,
 		/**

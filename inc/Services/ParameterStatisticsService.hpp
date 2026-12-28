@@ -108,7 +108,7 @@ public:
 
 	/**
 	 * Sample each parameter at its own interval. With periodic reporting enabled, also send a TM[4,2] at the end of
-	 * each reporting interval and reset the statistics.
+	 * each reporting interval and reset the statistics, as per 6.4.6.2h.
 	 *
 	 * Call this function with periodic reporting disabled as well, to keep the statistics up to date for TC[4,1].
 	 *
