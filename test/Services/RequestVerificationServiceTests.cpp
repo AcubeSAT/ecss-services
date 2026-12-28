@@ -1,6 +1,8 @@
 #include <Message.hpp>
 #include <Services/RequestVerificationService.hpp>
 #include <catch2/catch_all.hpp>
+#include <utility>
+#include <vector>
 #include "ServiceTests.hpp"
 
 
@@ -205,32 +207,70 @@ TEST_CASE("TM[1,10]", "[service][st01]") {
 	CHECK(response.read<ErrorCode>() == ErrorHandler::UnknownRoutingError);                              // error code
 }
 
-TEST_CASE("The acknowledgement flags of a request select its success reports", "[service][st01]") {
-	using MessageType = RequestVerificationService::MessageType;
+static Message receiveRequest(uint8_t acknowledgementFlags) {
+	constexpr uint8_t PUSVersion = 0x20;
+	constexpr SequenceCount RequestSequenceCount = 77;
 	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	const auto sendSuccessReports = [&request]() {
+	request.packetSequenceCount = RequestSequenceCount;
+	String<CCSDSMaxMessageSize> packet = MessageParser::compose(request);
+	packet[CCSDSPrimaryHeaderSize] = static_cast<char>(PUSVersion | acknowledgementFlags);
+	ServiceTests::updateCRC(packet);
+	return MessageParser::parse({reinterpret_cast<const uint8_t*>(packet.data()), packet.size()});
+}
+
+static std::vector<int> getReportTypes(const Message& request) {
+	std::vector<int> reportTypes;
+	for (uint64_t report = 0; report < ServiceTests::count(); report++) {
+		CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(report), request));
+		reportTypes.push_back(ServiceTests::get(report).messageType);
+	}
+	return reportTypes;
+}
+
+TEST_CASE("The acknowledgement flags of a request select its success reports", "[service][st01]") {
+	using Report = RequestVerificationService::MessageType;
+	const int flags = GENERATE(range(0b0000, 0b10000));
+	CAPTURE(flags);
+	const Message request = receiveRequest(flags);
+
+	SECTION("Each success report depends on its own flag") {
+		const std::vector<std::pair<int, int>> flagsAndReports = {
+		    {0b0001, Report::SuccessfulAcceptanceReport},
+		    {0b0010, Report::SuccessfulStartOfExecution},
+		    {0b0100, Report::SuccessfulProgressOfExecution},
+		    {0b1000, Report::SuccessfulCompletionOfExecution}};
+		std::vector<int> requestedReports;
+		for (const auto& [flag, report]: flagsAndReports) {
+			if ((flags & flag) != 0) {
+				requestedReports.push_back(report);
+			}
+		}
+
 		reqVerifService.successAcceptanceVerification(request);
 		reqVerifService.successStartExecutionVerification(request);
 		reqVerifService.successProgressExecutionVerification(request, 0);
 		reqVerifService.successCompletionExecutionVerification(request);
-	};
-
-	SECTION("A request without flags gets no report") {
-		sendSuccessReports();
-		CHECK(ServiceTests::count() == 0);
+		CHECK(getReportTypes(request) == requestedReports);
 	}
 
-	SECTION("Each flag requests one report") {
-		const auto [flag, report] = GENERATE(table<uint8_t, MessageType>({
-		    {0b0001, MessageType::SuccessfulAcceptanceReport},
-		    {0b0010, MessageType::SuccessfulStartOfExecution},
-		    {0b0100, MessageType::SuccessfulProgressOfExecution},
-		    {0b1000, MessageType::SuccessfulCompletionOfExecution}}));
-		request.acknowledgementFlags = flag;
-		sendSuccessReports();
-		REQUIRE(ServiceTests::hasOneMessage());
-		CHECK(ServiceTests::get(0).messageType == report);
+	SECTION("Failure reports are sent for any flags") {
+		const std::vector<int> failureReports = {Report::FailedAcceptanceReport, Report::FailedStartOfExecution,
+		                                         Report::FailedProgressOfExecution, Report::FailedCompletionOfExecution,
+		                                         Report::FailedRoutingReport};
+		reqVerifService.failAcceptanceVerification(request, ErrorHandler::UnknownAcceptanceError);
+		reqVerifService.failStartExecutionVerification(request, ErrorHandler::UnknownExecutionStartError);
+		reqVerifService.failProgressExecutionVerification(request, ErrorHandler::UnknownExecutionProgressError, 0);
+		reqVerifService.failCompletionExecutionVerification(request, ErrorHandler::UnknownExecutionCompletionError);
+		reqVerifService.failRoutingVerification(request, ErrorHandler::UnknownRoutingError);
+		CHECK(getReportTypes(request) == failureReports);
 	}
+}
+
+TEST_CASE("A success report without its flag leaves no gap in the message type counter", "[service][st01]") {
+	reqVerifService.successAcceptanceVerification(receiveRequest(0));
+	reqVerifService.successAcceptanceVerification(receiveRequest(Message::AcknowledgeAcceptance));
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::get(0).messageTypeCounter == 0);
 }
 
 TEST_CASE("assembleReportMessage", "[service][st01]"){

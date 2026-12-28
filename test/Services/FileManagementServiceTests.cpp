@@ -1406,6 +1406,103 @@ TEST_CASE("Reject a truncated TC[23,14] or TC[23,15] before registering the oper
 	fs::remove_all("st23");
 }
 
+TEST_CASE("The acknowledgement flags of TC[23,14] and TC[23,15] select TM[1,7]", "[service][st23]") {
+	using Type = FileManagementService::MessageType;
+	constexpr int allFlags = 0b1111;
+	constexpr uint8_t singleInstruction = 1;
+	constexpr SequenceCount requestSequenceCount = 77;
+	ServiceTests::reset();
+	createCopiedFile();
+
+	const auto type = GENERATE(Type::CopyFile, Type::MoveFile);
+	const auto [flags, reportCount] = GENERATE(table<int, uint64_t>({
+	    {0b0000, 0},
+	    {0b0111, 0},
+	    {0b1000, 1},
+	    {0b1111, 1}}));
+	CAPTURE(type, flags);
+	const int otherFlags = flags ^ allFlags;
+	Message request = createFileCopyRequest(type, OperationId, SourceRepository, CopiedFileName,
+	                                        TargetRepository, CopiedFileName);
+	request.applicationId = ApplicationId;
+	request.packetSequenceCount = requestSequenceCount;
+	request.acknowledgementFlags = flags;
+	const String<CCSDSMaxMessageSize> packet = MessageParser::compose(request);
+
+	const auto checkReports = [&request, expectedCount = reportCount]() {
+		Filesystem::runFileCopyTask();
+		CHECK(ServiceTests::hasNoErrors());
+		CHECK(fs::exists(TargetFilePath));
+		REQUIRE(ServiceTests::count() == expectedCount);
+		if (expectedCount != 0) {
+			CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
+			CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(0), request));
+		}
+	};
+
+	SECTION("The ground sends the request") {
+		Message receivedRequest = MessageParser::parse({reinterpret_cast<const uint8_t*>(packet.data()), packet.size()});
+		MessageParser::execute(receivedRequest);
+		checkReports();
+	}
+
+	SECTION("ST[11] releases the request") {
+		const Time::DefaultCUC releaseTime = TimeGetter::getCurrentTimeDefaultCUC() + std::chrono::seconds(100);
+		Message insertRequest(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
+		insertRequest.acknowledgementFlags = otherFlags;
+		insertRequest.appendUint16(singleInstruction);
+		insertRequest.appendDefaultCUCTimeStamp(releaseTime);
+		insertRequest.appendString(packet);
+		MessageParser::execute(insertRequest);
+
+		Message enableRequest(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::EnableTimeBasedScheduleExecutionFunction, Message::TC, ApplicationId);
+		MessageParser::execute(enableRequest);
+		Services.timeBasedScheduling.executeScheduledActivity(releaseTime);
+		checkReports();
+	}
+
+	SECTION("ST[19] releases the request") {
+		constexpr EventDefinitionId eventDefinitionId = 1;
+		Message addRequest(EventActionService::ServiceType, EventActionService::MessageType::AddEventAction, Message::TC, ApplicationId);
+		addRequest.acknowledgementFlags = otherFlags;
+		addRequest.appendUint8(singleInstruction);
+		addRequest.append<ApplicationProcessId>(ApplicationId);
+		addRequest.append<EventDefinitionId>(eventDefinitionId);
+		addRequest.appendString(packet);
+		MessageParser::execute(addRequest);
+
+		Message enableRequest(EventActionService::ServiceType, EventActionService::MessageType::EnableEventAction, Message::TC, ApplicationId);
+		enableRequest.appendUint8(singleInstruction);
+		enableRequest.append<ApplicationProcessId>(ApplicationId);
+		enableRequest.append<EventDefinitionId>(eventDefinitionId);
+		MessageParser::execute(enableRequest);
+		Services.eventAction.executeAction(eventDefinitionId);
+		checkReports();
+	}
+
+	fs::remove_all("st23");
+}
+
+TEST_CASE("A failed TC[23,14] or TC[23,15] sends TM[1,8] for any acknowledgement flags", "[service][st23]") {
+	using Type = FileManagementService::MessageType;
+	ServiceTests::reset();
+	createCopiedFile();
+	std::ofstream(TargetFilePath) << CopiedFileContents;
+
+	const auto type = GENERATE(Type::CopyFile, Type::MoveFile);
+	Message request = createFileCopyRequest(type, OperationId, SourceRepository, CopiedFileName,
+	                                        TargetRepository, CopiedFileName);
+	request.acknowledgementFlags = GENERATE(0b0000, 0b1111);
+	MessageParser::execute(request);
+	Filesystem::runFileCopyTask();
+	CHECK(ServiceTests::thrownError(ErrorHandler::ExecutionCompletionErrorType::DestinationFileAlreadyExists));
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::FailedCompletionOfExecution);
+	CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(0), request));
+
+	fs::remove_all("st23");
+}
+
 TEST_CASE("Copy a file TC[23,14]", "[service][st23]") {
 	constexpr int expectedErrors = 1;
 	ServiceTests::reset();
@@ -1429,18 +1526,6 @@ TEST_CASE("Copy a file TC[23,14]", "[service][st23]") {
 		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
 		CHECK(readRequestApplicationId(ServiceTests::get(0)) == CopyRequestApplicationId);
 		CHECK(fs::exists(SourceFilePath));
-		CHECK(fs::exists(TargetFilePath));
-		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
-	}
-
-	SECTION("The request doesn't ask for a completion report") {
-		Message request = createFileCopyRequest(FileManagementService::MessageType::CopyFile, OperationId,
-		                                        SourceRepository, CopiedFileName, TargetRepository, CopiedFileName);
-		request.acknowledgementFlags = 0;
-		MessageParser::execute(request);
-		Filesystem::runFileCopyTask();
-		CHECK(ServiceTests::hasNoErrors());
-		CHECK(ServiceTests::count() == 0);
 		CHECK(fs::exists(TargetFilePath));
 		CHECK(Services.fileManagement.findFileCopyOperation(OperationId) == nullptr);
 	}
