@@ -2,6 +2,7 @@
 #define PROJECT_ERRORHANDLER_HPP
 
 #include <etl/exception.h>
+#include <etl/span.h>
 #include <type_traits>
 #include "Helpers/Filesystem.hpp"
 #include "Helpers/TypeDefinitions.hpp"
@@ -12,8 +13,6 @@ class Message;
 /**
  * A class that handles unexpected software errors, including internal errors or errors due to
  * invalid & incorrect input data.
- *
- * @todo (#28) Add auxiliary data field to errors
  */
 class ErrorHandler {
 private:
@@ -714,6 +713,15 @@ public:
 	 */
 	template <typename ErrorType>
 	static void reportError(const Message& message, ErrorType errorCode);
+
+	/**
+	 * Report a failed acceptance with auxiliary data (ECSS 6.1.4.3).
+	 *
+	 * @param message The rejected request
+	 * @param errorCode The acceptance failure code
+	 * @param auxiliaryData The bytes defined for this code, in transmission order
+	 */
+	static void reportError(const Message& message, AcceptanceErrorType errorCode, const etl::span<const uint8_t>& auxiliaryData);
 
 	/**
 	 * Report a failure about the progress of the execution of a request

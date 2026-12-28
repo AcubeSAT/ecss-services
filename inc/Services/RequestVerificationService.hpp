@@ -1,6 +1,7 @@
 #ifndef ECSS_SERVICES_REQUESTVERIFICATIONSERVICE_HPP
 #define ECSS_SERVICES_REQUESTVERIFICATIONSERVICE_HPP
 
+#include <etl/span.h>
 #include "ECSS_Definitions.hpp"
 #include "ErrorHandler.hpp"
 #include "Message.hpp"
@@ -13,8 +14,7 @@
  * should be called, hasn't been implemented yet. In main.cpp there are some random calls with
  * dummy values.
  *
- * @todo (#224) See if the deduced data defined from the standard should still be ignored. This deduced
- * data exists only in reports that send failure signs(for examp le the TM[1,2])
+ * @todo (#224) Investigate auxiliary data for failed execution and routing reports.
  *
  * @ingroup Services
  */
@@ -78,14 +78,15 @@ public:
 	void successAcceptanceVerification(const Message& request);
 
 	/**
-	 * TM[1,2] failed acceptance verification report
+	 * Send a TM[1,2] failed acceptance verification report (ECSS Figure 8-2).
+	 * If the data exceeds the remaining space, log MessageTooLarge and omit the data.
 	 *
-	 * @param request Contains the necessary data to send the report.
-	 * The data is actually some data members of Message that contain the basic
-	 * info of the telecommand packet that failed to be accepted
-	 * @param errorCode The cause of creating this type of report
+	 * @param request The rejected request
+	 * @param errorCode The acceptance failure code
+	 * @param auxiliaryData Optional bytes to append without a length field
 	 */
-	void failAcceptanceVerification(const Message& request, ErrorHandler::AcceptanceErrorType errorCode);
+	void failAcceptanceVerification(const Message& request, ErrorHandler::AcceptanceErrorType errorCode,
+	                                const etl::span<const uint8_t>& auxiliaryData = {});
 
 	/**
 	 * TM[1,3] successful start of execution verification report
