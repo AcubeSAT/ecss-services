@@ -55,6 +55,10 @@ target_link_libraries(common
 target_compile_definitions(common PRIVATE LOGLEVEL_ERROR)
 set_target_properties(common PROPERTIES EXPORT_COMPILE_COMMANDS ON)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Generic" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(common PRIVATE -fno-rtti)
+endif()
+
 # Specify the .cpp files for the executables
 IF (X86_BUILD)
     file(GLOB_RECURSE x86_main_SRC "src/Platform/x86/*.cpp")
