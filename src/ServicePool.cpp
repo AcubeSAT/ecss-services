@@ -3,14 +3,7 @@
 ServicePool Services = ServicePool(); // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 void ServicePool::reset() {
-	// Call the destructor
-	this->~ServicePool();
-
-	// Call the constructor
-	// Note the usage of "placement new" that replaces the contents of the Services variable.
-	// This is not dangerous usage, since all the memory that will be used for this has been
-	// statically allocated from before.
-	new (this) ServicePool();
+	resetInPlace(this);
 }
 
 etl::optional<uint16_t> ServicePool::getAndUpdateMessageTypeCounter(ServiceTypeNum serviceType, MessageTypeNum messageType,

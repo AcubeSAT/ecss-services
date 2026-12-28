@@ -86,6 +86,28 @@ static void enableEventAction(EventDefinitionId eventDefinitionID, ApplicationPr
 	executeSuccessfully(enableDefinition);
 }
 
+TEST_CASE("Reset event-action without changing event reporting or telemetry counters", "[service][st19]") {
+	const Message Action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	addEventAction(EventReportService::MCUStart, Action);
+	auto& eventAction = Services.eventAction;
+	REQUIRE(eventAction.eventActionDefinitionMap.size() == SingleDefinition);
+	eventAction.setEventActionFunctionStatus(false);
+	Services.eventReport.disableAllEvents();
+	eventAction.eventActionStatusReport();
+	REQUIRE(ServiceTests::hasOneMessage());
+
+	Services.resetService(&ServicePool::eventAction);
+
+	CHECK(eventAction.eventActionDefinitionMap.empty());
+	CHECK(eventAction.getEventActionFunctionStatus());
+	CHECK(Services.eventReport.getStateOfEvents().none());
+
+	eventAction.eventActionStatusReport();
+	REQUIRE(ServiceTests::count() == 2);
+	CHECK(ServiceTests::get(1).messageTypeCounter == 1);
+	CHECK(ServiceTests::get(1).packetSequenceCount == 1);
+}
+
 TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 	ServiceTests::reset();
 	SECTION("Add an event-action definition to check if the values are inserted correctly") {
