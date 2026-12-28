@@ -6,10 +6,8 @@ find_package(etl CONFIG REQUIRED)
 find_package(logger CONFIG REQUIRED COMPONENTS log_common log_x86)
 
 add_custom_target(check
-        COMMAND ./cppcheck.sh
-        COMMAND ./clang-tidy.sh
-        COMMAND ./cppcheck-misra.sh
-        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/ci")
+        COMMAND ci/check.sh "${PROJECT_BINARY_DIR}"
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
 if(NOT MSVC)
     add_compile_options(-Wvla) 
@@ -55,6 +53,7 @@ target_link_libraries(common
         PUBLIC etl log_common
 )
 target_compile_definitions(common PRIVATE LOGLEVEL_ERROR)
+set_target_properties(common PROPERTIES EXPORT_COMPILE_COMMANDS ON)
 
 # Specify the .cpp files for the executables
 IF (X86_BUILD)

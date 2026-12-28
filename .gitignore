@@ -10,9 +10,6 @@ conan-build
 # Dump and continuous integration files
 *.dump
 __pycache__
-/ci/cppcheckdata.py
-/ci/misra.py
-/ci/report.msr
 
 # Prerequisites
 *.d
