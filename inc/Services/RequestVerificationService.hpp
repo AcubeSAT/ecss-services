@@ -69,6 +69,8 @@ public:
 	/**
 	 * TM[1,1] successful acceptance verification report
 	 *
+	 * Send the report if the request has the @ref Message::AcknowledgeAcceptance flag (6.1.4.2d).
+	 *
 	 * @param request Contains the necessary data to send the report.
 	 * The data is actually some data members of Message that contain the basic info
 	 * of the telecommand packet that accepted successfully
@@ -88,6 +90,8 @@ public:
 	/**
 	 * TM[1,3] successful start of execution verification report
 	 *
+	 * Send the report if the request has the @ref Message::AcknowledgeStart flag (6.1.5.1.1b).
+	 *
 	 * @param request Contains the necessary data to send the report.
 	 * The data is actually some data members of Message that contain the basic info
 	 * of the telecommand packet that its start of execution is successful
@@ -106,6 +110,8 @@ public:
 
 	/**
 	 * TM[1,5] successful progress of execution verification report
+	 *
+	 * Send the report if the request has the @ref Message::AcknowledgeProgress flag (6.1.5.2.1b).
 	 *
 	 * @param request Contains the necessary data to send the report.
 	 * The data is actually some data members of Message that contain the basic info
@@ -134,6 +140,8 @@ public:
 
 	/**
 	 * TM[1,7] successful completion of execution verification report
+	 *
+	 * Send the report if the request has the @ref Message::AcknowledgeCompletion flag (6.1.5.3.1b).
 	 *
 	 * @param request Contains the necessary data to send the report.
 	 * The data is actually data members of Message that contain the basic info of the

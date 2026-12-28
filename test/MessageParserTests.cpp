@@ -287,26 +287,30 @@ TEST_CASE("TM spacecraft time reference status round trip", "[MessageParser]") {
 TEST_CASE("TC acknowledgement flags round trip", "[MessageParser]") {
 	constexpr ApplicationProcessUserId SourceId = 5;
 	constexpr SequenceCount PacketSequenceCount = 22;
+	constexpr uint8_t PUSVersion = 0x20U;
 	constexpr uint8_t AllAcknowledgementFlags = 0x0FU;
-	constexpr uint8_t OtherAcknowledgementFlags = 0x01U;
-	constexpr uint8_t PUSVersionAndAllAcknowledgementFlags = 0x2FU;
+	const int acknowledgementFlags = GENERATE(range(0x00, 0x10));
 	Message message(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, SourceId);
 	message.packetSequenceCount = PacketSequenceCount;
-	message.acknowledgementFlags = AllAcknowledgementFlags;
+	message.acknowledgementFlags = acknowledgementFlags;
 
 	String<CCSDSMaxMessageSize> createdPacket = MessageParser::compose(message);
-	CHECK(static_cast<uint8_t>(createdPacket[CCSDSPrimaryHeaderSize]) == PUSVersionAndAllAcknowledgementFlags);
+	CHECK(static_cast<uint8_t>(createdPacket[CCSDSPrimaryHeaderSize]) == (PUSVersion | acknowledgementFlags));
 
 	Message parsedMessage = MessageParser::parse(viewBytes(createdPacket));
-	CHECK(parsedMessage.acknowledgementFlags == AllAcknowledgementFlags);
+	CHECK(parsedMessage.acknowledgementFlags == acknowledgementFlags);
 
 	String<CCSDSMaxMessageSize> recomposedPacket = MessageParser::compose(parsedMessage);
 	CHECK(recomposedPacket.size() == createdPacket.size());
 	CHECK(memcmp(recomposedPacket.data(), createdPacket.data(), createdPacket.size()) == 0);
 
 	Message messageWithOtherFlags = parsedMessage;
-	messageWithOtherFlags.acknowledgementFlags = OtherAcknowledgementFlags;
+	messageWithOtherFlags.acknowledgementFlags ^= AllAcknowledgementFlags;
 	CHECK_FALSE(parsedMessage == messageWithOtherFlags);
+
+	Message messageWithExtraBits = message;
+	messageWithExtraBits.acknowledgementFlags |= 0xF0U;
+	CHECK(MessageParser::compose(messageWithExtraBits) == createdPacket);
 }
 
 TEST_CASE("TC packet too short returns empty message", "[MessageParser]") {

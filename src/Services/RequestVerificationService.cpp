@@ -15,7 +15,9 @@ void RequestVerificationService::assembleReportMessage(const Message& request, M
 }
 
 void RequestVerificationService::successAcceptanceVerification(const Message& request) {
-	// TM[1,1] successful acceptance verification report
+	if (not request.hasAcknowledgementFlag(Message::AcknowledgeAcceptance)) {
+		return;
+	}
 
 	Message report = createTM(RequestVerificationService::MessageType::SuccessfulAcceptanceReport);
 
@@ -25,18 +27,18 @@ void RequestVerificationService::successAcceptanceVerification(const Message& re
 
 void RequestVerificationService::failAcceptanceVerification(const Message& request,
                                                             ErrorHandler::AcceptanceErrorType errorCode) {
-	// TM[1,2] failed acceptance verification report
-
 	Message report = createTM(RequestVerificationService::MessageType::FailedAcceptanceReport);
 
 	assembleReportMessage(request, report);
-	report.append<ErrorCode>(errorCode); // error code
+	report.append<ErrorCode>(errorCode);
 
 	handleMessage(report);
 }
 
 void RequestVerificationService::successStartExecutionVerification(const Message& request) {
-	// TM[1,3] successful start of execution verification report
+	if (not request.hasAcknowledgementFlag(Message::AcknowledgeStart)) {
+		return;
+	}
 
 	Message report = createTM(RequestVerificationService::MessageType::SuccessfulStartOfExecution);
 
@@ -47,24 +49,24 @@ void RequestVerificationService::successStartExecutionVerification(const Message
 
 void RequestVerificationService::failStartExecutionVerification(const Message& request,
                                                                 ErrorHandler::ExecutionStartErrorType errorCode) {
-	// TM[1,4] failed start of execution verification report
-
 	Message report = createTM(RequestVerificationService::MessageType::FailedStartOfExecution);
 
 	assembleReportMessage(request, report);
 
-	report.append<ErrorCode>(errorCode); // error code
+	report.append<ErrorCode>(errorCode);
 
 	handleMessage(report);
 }
 
 void RequestVerificationService::successProgressExecutionVerification(const Message& request, StepId stepID) {
-	// TM[1,5] successful progress of execution verification report
+	if (not request.hasAcknowledgementFlag(Message::AcknowledgeProgress)) {
+		return;
+	}
 
 	Message report = createTM(RequestVerificationService::MessageType::SuccessfulProgressOfExecution);
 
 	assembleReportMessage(request, report);
-	report.append<StepId>(stepID); // step ID
+	report.append<StepId>(stepID);
 
 	handleMessage(report);
 }
@@ -72,19 +74,19 @@ void RequestVerificationService::successProgressExecutionVerification(const Mess
 void RequestVerificationService::failProgressExecutionVerification(const Message& request,
                                                                    ErrorHandler::ExecutionProgressErrorType errorCode,
                                                                    StepId stepID) {
-	// TM[1,6] failed progress of execution verification report
-
 	Message report = createTM(RequestVerificationService::MessageType::FailedProgressOfExecution);
 
 	assembleReportMessage(request, report);
-	report.append<StepId>(stepID);      // step ID
-	report.append<ErrorCode>(errorCode); // error code
+	report.append<StepId>(stepID);
+	report.append<ErrorCode>(errorCode);
 
 	handleMessage(report);
 }
 
 void RequestVerificationService::successCompletionExecutionVerification(const Message& request) {
-	// TM[1,7] successful completion of execution verification report
+	if (not request.hasAcknowledgementFlag(Message::AcknowledgeCompletion)) {
+		return;
+	}
 
 	Message report = createTM(RequestVerificationService::MessageType::SuccessfulCompletionOfExecution);
 
@@ -95,24 +97,20 @@ void RequestVerificationService::successCompletionExecutionVerification(const Me
 
 void RequestVerificationService::failCompletionExecutionVerification(
     const Message& request, ErrorHandler::ExecutionCompletionErrorType errorCode) {
-	// TM[1,8] failed completion of execution verification report
-
 	Message report = createTM(RequestVerificationService::MessageType::FailedCompletionOfExecution);
 
 	assembleReportMessage(request, report);
-	report.append<ErrorCode>(errorCode); // error code
+	report.append<ErrorCode>(errorCode);
 
 	handleMessage(report);
 }
 
 void RequestVerificationService::failRoutingVerification(const Message& request,
                                                          ErrorHandler::RoutingErrorType errorCode) {
-	// TM[1,10] failed routing verification report
-
 	Message report = createTM(RequestVerificationService::MessageType::FailedRoutingReport);
 
 	assembleReportMessage(request, report);
-	report.append<ErrorCode>(errorCode); // error code
+	report.append<ErrorCode>(errorCode);
 
 	handleMessage(report);
 }
