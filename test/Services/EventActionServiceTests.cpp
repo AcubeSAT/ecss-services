@@ -108,6 +108,23 @@ TEST_CASE("Reset event-action without changing event reporting or telemetry coun
 	CHECK(ServiceTests::get(1).packetSequenceCount == 1);
 }
 
+TEST_CASE("Keep enabled event actions when resetting event reporting", "[service][st05][st19]") {
+	const Message DisableAction(EventActionService::ServiceType, EventActionService::MessageType::DisableEventActionFunction,
+	                            Message::TC, ApplicationId);
+	addEventAction(EventReportService::MCUStart, DisableAction);
+	enableEventAction(EventReportService::MCUStart);
+	Services.eventReport.disableAllEvents();
+
+	Services.resetService(&ServicePool::eventReport);
+
+	REQUIRE(Services.eventAction.getEventActionFunctionStatus());
+	Services.eventReport.highSeverityAnomalyReport(EventReportService::MCUStart, "");
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::get(0).serviceType == EventReportService::ServiceType);
+	CHECK(ServiceTests::get(0).messageType == EventReportService::MessageType::HighSeverityAnomalyReport);
+	CHECK_FALSE(Services.eventAction.getEventActionFunctionStatus());
+}
+
 TEST_CASE("Add event-action definitions TC[19,1]", "[service][st19]") {
 	ServiceTests::reset();
 	SECTION("Add an event-action definition to check if the values are inserted correctly") {
