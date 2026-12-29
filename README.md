@@ -111,45 +111,48 @@ We do not recommend using a Conan plugin for your IDE, as it may tamper with the
 
 ## Tests
 
-For the command-line build, run all unit tests from the repository root.
+If you built the project from the command line, you can run all the unit tests from the root of the repository.
 
 ```bash
 ./build/Debug/tests
 ```
 
-In CLion, run the `tests` target.
+In CLion, you can run the same suite by selecting the `tests` target.
 
 ## Static Analysis
 
-Run `make check` in the build directory, for example `build/Debug`, to run Cppcheck and clang-tidy.
-See the summary for the result of each check.
+You can run Cppcheck and clang-tidy together with `make check` in your build directory, for example `build/Debug`.
+At the end of the output, you'll see a summary of which checks passed and which failed.
 
 ### Cppcheck
 
-Run Cppcheck from the repository root. Use Python 3 for formatted output.
+To run Cppcheck on its own, use the following command from the root of the repository.
 
 ```bash
 ./ci/cppcheck.sh
 ```
 
-Read the findings in the terminal. For the full report, open `report.xml` or convert it to HTML
-with `cppcheck-htmlreport`.
+With Python 3 installed, you'll see the formatted results directly in your terminal. If you'd like to go through
+the full report, you can open `report.xml` or convert it to HTML with `cppcheck-htmlreport`.
 
 ### clang-tidy
 
-On Debian or Ubuntu, install clang-tidy with `sudo apt-get install clang-tidy`.
-
-Run the checks in `ci/.clang-tidy` from the repository root. Pass the directory with `compile_commands.json`
-to the script. For the CLion build, replace `build/Debug` with `cmake-build-debug/Debug`.
+On Debian or Ubuntu, you can install clang-tidy with `sudo apt-get install clang-tidy`. To use the configuration
+in `ci/.clang-tidy`, run the following command from the root of the repository.
 
 ```bash
 ./ci/clang-tidy.sh build/Debug
 ```
 
-Read the diagnostics in the terminal or open the saved log from the repository root.
+The argument to the script is the directory containing `compile_commands.json`. If you followed the CLion
+instructions above, use `cmake-build-debug/Debug` instead of `build/Debug`.
+
+If the output is too long to read in the terminal, you can search the saved log with `less` from the root of
+the repository.
 
 ```bash
 less -R clang-tidy-output.log
 ```
 
-Type `/error:` and press Enter to search for errors. Press `n` for the next match.
+To find the errors among the warnings and notes, type `/error:` and press Enter. You can then press `n` to move
+to the next match.
