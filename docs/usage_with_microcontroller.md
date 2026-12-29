@@ -230,10 +230,8 @@ void TimeBasedSchedulingService::notifyNewActivityAddition() {
 
 The function is called by the constructor of the class, making sure that the statistics will be initialized properly
 after creating an instance of the ST04 Service. This function should be implemented according to the specific
-needs, structure and parameters of an individual project. It basically iterates over the statistics list and initializes
-statistics for parameters of selected IDs. An example is provided below. Let's assume that we have stored the
-parameter IDs, and we use a data structure to store the statistics. Our initialization function, based on such
-structure should look like this:
+needs, structure and parameters of an individual project. Add a statistic for each selected parameter ID and set its
+sampling interval in milliseconds, up to the reporting interval. For example:
 
 ```cpp
 namespace PlatformParameters {
@@ -243,20 +241,24 @@ namespace PlatformParameters {
     };
 }
 
-namespace ParameterStatistics {
-	static etl::array<Statistic, ECSSMaxStatisticParameters> statistics = {
-	    Statistic(),
-	    Statistic(),
-	};
-}
-
 void ParameterStatisticsService::initializeStatisticsMap() {
-	using namespace PlatformParameters;
-	uint16_t statisticParameterIDs[] = {parameterIDs::onBoardMinute, parameterIDs::temperature};
-	uint8_t idIndex = 0;
+    Statistic statistic;
+    statistic.setSelfSamplingInterval(100);
+    statisticsMap.insert({PlatformParameters::OnBoardMinute, statistic});
+    statisticsMap.insert({PlatformParameters::Temperature, statistic});
+}
+```
 
-    for (auto& statistic: ParameterStatistics::statistics) {
-        statisticsMap.insert({statisticParameterIDs[idIndex++], statistic});
+To sample the parameters and send the periodic reports, call @ref ParameterStatisticsService::evaluateStatistics
+periodically with the time since the last call in milliseconds. For example, in a FreeRTOS task:
+
+```cpp
+void statisticsTask() {
+    const uint32_t delayMs = 100;
+
+    while (true) {
+        Services.parameterStatistics.evaluateStatistics(delayMs);
+        vTaskDelay(pdMS_TO_TICKS(delayMs));
     }
 }
 ```

@@ -22,6 +22,11 @@ private:
 	 */
 	static inline constexpr uint16_t InitialReportingIntervalMs = 700;
 	/**
+	 * The shortest sampling or reporting interval in milliseconds. Also the sampling interval of definitions without
+	 * one, to avoid a division by zero in evaluateStatistics().
+	 */
+	static inline constexpr SamplingInterval MinimumSamplingIntervalMs = 5;
+	/**
 	 * The time at which the evaluation of statistics is initialized. It is basically the time when the statistics
 	 * are reset.
 	 */
@@ -38,7 +43,13 @@ private:
 	SamplingInterval reportingIntervalMs = InitialReportingIntervalMs;
 
 	/**
+	 * Time since the last periodic report in milliseconds
+	 */
+	uint32_t timeSinceReportMs = 0;
+
+	/**
 	 * Initializer of the statistics map, so that its content can be accessed by FreeRTOS tasks.
+	 * Set reportingIntervalMs here to change the initial reporting interval.
 	 */
 	void initializeStatisticsMap();
 
@@ -81,18 +92,30 @@ public:
 	}
 
 	/**
-	 * Sets the value of the periodic statistics reporting status
+	 * Set the value of the periodic statistics reporting status and start a new reporting interval
 	 */
 	inline void setPeriodicReportingStatus(bool status) {
+		timeSinceReportMs = 0;
 		periodicStatisticsReportingStatus = status;
 	}
 
 	/**
-	 * Returns the periodic statistics reporting status
+	 * Return the periodic statistics reporting interval in milliseconds
 	 */
 	inline SamplingInterval getReportingIntervalMs() const {
 		return reportingIntervalMs;
 	}
+
+	/**
+	 * Sample each parameter at its own interval. With periodic reporting enabled, also send a TM[4,2] at the end of
+	 * each reporting interval and reset the statistics, as per 6.4.6.2h.
+	 *
+	 * Call this function with periodic reporting disabled as well, to keep the statistics up to date for TC[4,1].
+	 *
+	 * @param elapsedMs The time since the previous call in milliseconds
+	 * @return The time until the next sample or report in milliseconds
+	 */
+	SamplingInterval evaluateStatistics(uint32_t elapsedMs);
 
 	/**
 	 * TC[4,1] report the parameter statistics, by calling parameterStatisticsReport()
@@ -126,12 +149,14 @@ public:
 	void resetParameterStatistics();
 
 	/**
-	 * TC[4,4] enable periodic parameter statistics reporting
+	 * TC[4,4] enable periodic parameter statistics reporting. As per 6.4.6.2d, reject a reporting interval shorter than
+	 * the sampling interval of any definition. Keep the samples since the last reset for the first report.
 	 */
 	void enablePeriodicStatisticsReporting(Message& request);
 
 	/**
-	 * TC[4,5] disable periodic parameter statistics reporting
+	 * TC[4,5] disable periodic parameter statistics reporting. Keep the reporting interval, to check the sampling
+	 * intervals of TC[4,6] against it.
 	 */
 	void disablePeriodicStatisticsReporting(const Message& request);
 

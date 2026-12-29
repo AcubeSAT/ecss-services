@@ -2,10 +2,41 @@
 #ifdef SERVICE_PARAMETER
 #include "ServicePool.hpp"
 #include "Services/ParameterStatisticsService.hpp"
+#include "etl/algorithm.h"
+#include "etl/limits.h"
 
 ParameterStatisticsService::ParameterStatisticsService() : evaluationStartTime(TimeGetter::getCurrentTimeDefaultCUC()) {
 	initializeStatisticsMap();
 	serviceType = ServiceType;
+}
+
+SamplingInterval ParameterStatisticsService::evaluateStatistics(uint32_t elapsedMs) {
+	uint32_t nextDelayMs = etl::numeric_limits<SamplingInterval>::max();
+
+	for (auto& [parameterId, statistic]: statisticsMap) {
+		const uint32_t samplingIntervalMs = etl::max(statistic.selfSamplingInterval, MinimumSamplingIntervalMs);
+		statistic.timeSinceSampleMs += elapsedMs;
+		if (statistic.timeSinceSampleMs >= samplingIntervalMs) {
+			statistic.timeSinceSampleMs %= samplingIntervalMs;
+			if (auto parameter = Services.parameterManagement.getParameter(parameterId)) {
+				statistic.updateStatistics(parameter->get().getValueAsDouble());
+			} else {
+				ErrorHandler::reportInternalError(ErrorHandler::InternalErrorType::NonExistentParameter);
+			}
+		}
+		nextDelayMs = etl::min(nextDelayMs, samplingIntervalMs - statistic.timeSinceSampleMs);
+	}
+
+	if (periodicStatisticsReportingStatus) {
+		timeSinceReportMs += elapsedMs;
+		if (timeSinceReportMs >= reportingIntervalMs) {
+			timeSinceReportMs %= reportingIntervalMs;
+			reportParameterStatistics(true);
+		}
+		nextDelayMs = etl::min(nextDelayMs, reportingIntervalMs - timeSinceReportMs);
+	}
+
+	return static_cast<SamplingInterval>(nextDelayMs);
 }
 
 void ParameterStatisticsService::reportParameterStatistics(Message& request) {
@@ -71,21 +102,23 @@ void ParameterStatisticsService::resetParameterStatistics() {
 }
 
 void ParameterStatisticsService::enablePeriodicStatisticsReporting(Message& request) {
-	Time::RelativeTime constexpr SamplingParameterInterval = 5;
-
 	if (!request.assertTC(ServiceType, MessageType::EnablePeriodicParameterReporting)) {
 		return;
 	}
 
 	const SamplingInterval timeInterval = request.readUint16();
+	const auto isShorterThanSampling = [timeInterval](const auto& definition) {
+		return timeInterval < definition.second.selfSamplingInterval;
+	};
 
-	if (timeInterval < SamplingParameterInterval) {
+	if (timeInterval < MinimumSamplingIntervalMs or
+	    etl::any_of(statisticsMap.begin(), statisticsMap.end(), isShorterThanSampling)) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidSamplingRateError);
 		return;
 	}
 
-	periodicStatisticsReportingStatus = true;
 	reportingIntervalMs = timeInterval;
+	setPeriodicReportingStatus(true);
 }
 
 void ParameterStatisticsService::disablePeriodicStatisticsReporting(const Message& request) {
@@ -94,7 +127,6 @@ void ParameterStatisticsService::disablePeriodicStatisticsReporting(const Messag
 	}
 
 	periodicStatisticsReportingStatus = false;
-	reportingIntervalMs = 0;
 }
 
 void ParameterStatisticsService::addOrUpdateStatisticsDefinitions(Message& request) {
@@ -116,7 +148,7 @@ void ParameterStatisticsService::addOrUpdateStatisticsDefinitions(Message& reque
 		SamplingInterval interval = 0;
 		if (SupportsSamplingInterval) {
 			interval = request.read<SamplingInterval>();
-			if (interval < reportingIntervalMs) {
+			if (interval < MinimumSamplingIntervalMs or interval > reportingIntervalMs) {
 				ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::InvalidSamplingRateError);
 				continue;
 			}
@@ -132,7 +164,6 @@ void ParameterStatisticsService::addOrUpdateStatisticsDefinitions(Message& reque
 				newStatistic.setSelfSamplingInterval(interval);
 			}
 			statisticsMap.insert({currentId, newStatistic});
-			// TODO(#260): start the evaluation of statistics for this parameter.
 		} else {
 			if (SupportsSamplingInterval) {
 				statisticsMap.at(currentId).setSelfSamplingInterval(interval);

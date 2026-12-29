@@ -1,6 +1,7 @@
 #include "Helpers/Statistic.hpp"
 #include "Services/ParameterStatisticsService.hpp"
 #include "catch2/catch_all.hpp"
+#include "etl/limits.h"
 
 TEST_CASE("Statistics updating function") {
 	SECTION("values in one by one") {
@@ -36,6 +37,24 @@ TEST_CASE("Statistics updating function") {
 		CHECK(stat.max == 8.35);
 		CHECK(stat.min == 1.09);
 		CHECK(stat.mean == Catch::Approx(4.99501).epsilon(0.00001));
+	}
+
+	SECTION("Values that aren't finite are ignored") {
+		Statistic stat;
+		for (const double value: {etl::numeric_limits<double>::quiet_NaN(), etl::numeric_limits<double>::infinity(),
+		                          -etl::numeric_limits<double>::infinity()}) {
+			stat.updateStatistics(value);
+			CHECK(stat.statisticsAreInitialized());
+		}
+		CHECK(stat.sampleCounter == 0);
+
+		stat.updateStatistics(3);
+		stat.updateStatistics(etl::numeric_limits<double>::quiet_NaN());
+		stat.updateStatistics(5);
+		CHECK(stat.sampleCounter == 2);
+		CHECK(stat.min == 3);
+		CHECK(stat.max == 5);
+		CHECK(stat.mean == 4);
 	}
 }
 

@@ -909,7 +909,7 @@ TEST_CASE("TC[11,12] Summary report scheduled activities by ID", "[service][st11
 			Time::DefaultCUC receivedReleaseTime(response.readDefaultCUCTimeStamp());
 			ApplicationProcessUserId receivedSourceID = response.read<ApplicationProcessUserId>();
 			ApplicationProcessId receivedApplicationID = response.read<ApplicationProcessId>();
-			SequenceCount receivedSequenceCount = response.read<ParameterSampleCount>();
+			SequenceCount receivedSequenceCount = response.read<SequenceCount>();
 
 			if (i == 0) {
 				REQUIRE(receivedReleaseTime == scheduledActivities.at(0)->requestReleaseTime);
@@ -978,7 +978,7 @@ TEST_CASE("TM[11,13] time-based schedule summary report", "[service][st11]") {
 			Time::DefaultCUC receivedReleaseTime(response.readDefaultCUCTimeStamp());
 			ApplicationProcessUserId receivedSourceID = response.read<ApplicationProcessUserId>();
 			ApplicationProcessId receivedApplicationID = response.read<ApplicationProcessId>();
-			SequenceCount receivedSequenceCount = response.read<ParameterSampleCount>();
+			SequenceCount receivedSequenceCount = response.read<SequenceCount>();
 
 			if (i == 0) {
 				REQUIRE(receivedReleaseTime == scheduledActivities.at(0)->requestReleaseTime);

@@ -91,7 +91,7 @@ public:
 		 */
 		NonExistentHousekeeping = 13,
 		/**
-		 * Attempt to access an invalid parameter in ST[03]
+		 * Attempt to access an invalid parameter in ST[03] or ST[04]
 		 */
 		NonExistentParameter = 14,
 		/**
@@ -326,8 +326,8 @@ public:
 		 */
 		ExceededMaxNumberOfSimplyCommutatedParameters = 31,
 		/**
-		 * Attempt to set a reporting rate which is smaller than the parameter sampling rate.
-		 * ST[04]
+		 * Attempt to use a sampling interval longer than the reporting interval, or an interval shorter than the
+		 * minimum (ST[04])
 		 */
 		InvalidSamplingRateError = 32,
 		/**
