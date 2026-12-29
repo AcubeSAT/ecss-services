@@ -82,9 +82,8 @@ may fail for unrelated firmware, XPS, or ATSAM reasons.
    ```shell
    conan build . --output-folder=build --build=missing --update --settings=build_type=Debug
    ```
-6. Run the tests or the produced executable:
+6. Run the example application or skip to [Tests](#tests).
    ```shell
-   build/Debug/tests
    build/Debug/x86_services
    ```
 
@@ -110,39 +109,50 @@ conan install . --output-folder=cmake-build-debug -u --build="*" -pr conan-profi
 
 We do not recommend using a Conan plugin for your IDE, as it may tamper with the default configuration for this repository.
 
-## Static Analysis
-Before pushing online, you can run the static analysis tools locally to avoid waiting for the CI jobs to finish.
-You can do so by running `make check` in the build directory, for example `build/Debug`.
-The command runs `ci/cppcheck.sh` and `ci/clang-tidy.sh`. A summary then lists each check as passed or failed.
-This will create two output files, `clang-tidy-output.log` and `report.xml`, which you can inspect to see the results.
-You have to search for errors in `clang-tidy-output.log`, as it includes warnings and notes.
-The `report.xml` is a cppcheck report, which you can convert to HTML with `cppcheck-htmlreport`, or open locally.
-Any item in that file will cause failure of the pipeline.
-
 ## Tests
-Before pushing online, you can run the tests locally to avoid waiting for the CI jobs to finish.
-You can do this by running:
+
+If you built the project from the command line, you can run all the unit tests from the root of the repository.
+
+```bash
+./build/Debug/tests
+```
+
+In CLion, you can run the same suite by selecting the `tests` target.
+
+## Static Analysis
+
+You can run Cppcheck and clang-tidy together with `make check` in your build directory, for example `build/Debug`.
+At the end of the output, you'll see a summary of which checks passed and which failed.
+
+### Cppcheck
+
+To run Cppcheck on its own, use the following command from the root of the repository.
 
 ```bash
 ./ci/cppcheck.sh
 ```
 
+With Python 3 installed, you'll see the formatted results directly in your terminal. If you'd like to go through
+the full report, you can open `report.xml` or convert it to HTML with `cppcheck-htmlreport`.
 
 ### clang-tidy
-Make sure clang-tidy is installed. It can be installed with the following command:
-```bash
-sudo apt-get install clang-tidy
-```
 
-For clang-tidy to run according to the set configuration in `ci/.clang-tidy`, run the following command from the root
-of the repository:
+On Debian or Ubuntu, you can install clang-tidy with `sudo apt-get install clang-tidy`. To use the configuration
+in `ci/.clang-tidy`, run the following command from the root of the repository.
 
 ```bash
-./ci/clang-tidy.sh <build-directory>
+./ci/clang-tidy.sh build/Debug
 ```
-where the `<build-directory>` is the directory where the `compile_commands.json` file is located. This is usually 
-the `cmake-build-debug` directory if CLion is used, or the `build` directory if the CLI is used.
-CMake 3.20 or later creates the file during configuration.
 
-Finally, check the output files for errors. The `clang-tidy-output.log` file will contain all the warnings, notes 
-and errors. Any error in that file will cause failure of the pipeline.
+The argument to the script is the directory containing `compile_commands.json`. If you followed the CLion
+instructions above, use `cmake-build-debug/Debug` instead of `build/Debug`.
+
+If the output is too long to read in the terminal, you can search the saved log with `less` from the root of
+the repository.
+
+```bash
+less -R clang-tidy-output.log
+```
+
+To find the errors among the warnings and notes, type `/error:` and press Enter. You can then press `n` to move
+to the next match.
