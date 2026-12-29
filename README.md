@@ -132,28 +132,24 @@ Run Cppcheck from the repository root. Use Python 3 for formatted output.
 ./ci/cppcheck.sh
 ```
 
-Read the findings in the terminal or the CI job log. For the full report, open `report.xml` or convert it to HTML
+Read the findings in the terminal. For the full report, open `report.xml` or convert it to HTML
 with `cppcheck-htmlreport`.
 
-CI can reuse results for unchanged source files on the same branch. To keep line numbers accurate, CI will recheck
-edited files even for whitespace changes. A change under `inc/` will trigger a full scan. Local runs use a temporary
-directory by default.
-
 ### clang-tidy
-Make sure clang-tidy is installed. It can be installed with the following command:
-```bash
-sudo apt-get install clang-tidy
-```
 
-For clang-tidy to run according to the set configuration in `ci/.clang-tidy`, run the following command from the root
-of the repository:
+On Debian or Ubuntu, install clang-tidy with `sudo apt-get install clang-tidy`.
+
+Run the checks in `ci/.clang-tidy` from the repository root. Pass the directory with `compile_commands.json`
+to the script. For the CLion build, replace `build/Debug` with `cmake-build-debug/Debug`.
 
 ```bash
-./ci/clang-tidy.sh <build-directory>
+./ci/clang-tidy.sh build/Debug
 ```
-where the `<build-directory>` is the directory where the `compile_commands.json` file is located. This is usually 
-the `cmake-build-debug` directory if CLion is used, or the `build` directory if the CLI is used.
-CMake 3.20 or later creates the file during configuration.
 
-Finally, check the output files for errors. The `clang-tidy-output.log` file will contain all the warnings, notes 
-and errors. Any error in that file will cause failure of the pipeline.
+Read the diagnostics in the terminal or open the saved log from the repository root.
+
+```bash
+less -R clang-tidy-output.log
+```
+
+Type `/error:` and press Enter to search for errors. Press `n` for the next match.
