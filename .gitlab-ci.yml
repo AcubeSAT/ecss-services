@@ -157,8 +157,34 @@ cppcheck:
   needs: []
   image: spacedot/cppcheck:2.8
   stage: analyze
+  variables:
+    CPPCHECK_BUILD_DIR: build/cppcheck
+  cache:
+    key:
+      prefix: cppcheck-$CI_COMMIT_REF_SLUG
+      files:
+        - .gitlab-ci.yml
+        - ci/*
+    paths:
+      - $CPPCHECK_BUILD_DIR/*.a[0-9]
+      - $CPPCHECK_BUILD_DIR/*.ctu-info
+      - $CPPCHECK_BUILD_DIR/revision
   before_script:
     - cppcheck --version
+    - mkdir -p "$CPPCHECK_BUILD_DIR"
+    - |
+      if [ -f "$CPPCHECK_BUILD_DIR/revision" ]; then
+        revision=$(cat "$CPPCHECK_BUILD_DIR/revision")
+        if git diff --quiet "$revision" HEAD -- inc 2>/dev/null; then
+          git diff --no-renames --name-only -z "$revision" HEAD -- src | while IFS= read -r -d '' source; do
+            name=$(basename "$source" .cpp)
+            rm -f "$CPPCHECK_BUILD_DIR/$name".a[0-9]*
+          done
+        else
+          rm -f "$CPPCHECK_BUILD_DIR"/*.a[0-9]*
+        fi
+      fi
+    - echo "$CI_COMMIT_SHA" > "$CPPCHECK_BUILD_DIR/revision"
   script:
     - ci/cppcheck.sh "$(nproc)"
   after_script:

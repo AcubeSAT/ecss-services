@@ -111,22 +111,24 @@ conan install . --output-folder=cmake-build-debug -u --build="*" -pr conan-profi
 We do not recommend using a Conan plugin for your IDE, as it may tamper with the default configuration for this repository.
 
 ## Static Analysis
-Before pushing online, you can run the static analysis tools locally to avoid waiting for the CI jobs to finish.
-You can do so by running `make check` in the build directory, for example `build/Debug`.
-The command runs `ci/cppcheck.sh` and `ci/clang-tidy.sh`. A summary then lists each check as passed or failed.
-This will create two output files, `clang-tidy-output.log` and `report.xml`, which you can inspect to see the results.
-You have to search for errors in `clang-tidy-output.log`, as it includes warnings and notes.
-The `report.xml` is a cppcheck report, which you can convert to HTML with `cppcheck-htmlreport`, or open locally.
-Any item in that file will cause failure of the pipeline.
 
-## Tests
-Before pushing online, you can run the tests locally to avoid waiting for the CI jobs to finish.
-You can do this by running:
+Run `make check` in the build directory, for example `build/Debug`, to run Cppcheck and clang-tidy.
+See the summary for the result of each check.
+
+### Cppcheck
+
+Run Cppcheck from the repository root. Use Python 3 for formatted output.
 
 ```bash
 ./ci/cppcheck.sh
 ```
 
+Read the findings in the terminal or the CI job log. For the full report, open `report.xml` or convert it to HTML
+with `cppcheck-htmlreport`.
+
+CI can reuse results for unchanged source files on the same branch. To keep line numbers accurate, CI will recheck
+edited files even for whitespace changes. A change under `inc/` will trigger a full scan. Local runs use a temporary
+directory by default.
 
 ### clang-tidy
 Make sure clang-tidy is installed. It can be installed with the following command:
