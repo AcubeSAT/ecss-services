@@ -82,9 +82,8 @@ may fail for unrelated firmware, XPS, or ATSAM reasons.
    ```shell
    conan build . --output-folder=build --build=missing --update --settings=build_type=Debug
    ```
-6. Run the tests or the produced executable:
+6. Run the example application or skip to [Tests](#tests).
    ```shell
-   build/Debug/tests
    build/Debug/x86_services
    ```
 
@@ -109,6 +108,16 @@ conan install . --output-folder=cmake-build-debug -u --build="*" -pr conan-profi
 4. If your CMake project doesn't reload automatically, reload it manually (Tools -> CMake -> Reload CMake Project).
 
 We do not recommend using a Conan plugin for your IDE, as it may tamper with the default configuration for this repository.
+
+## Tests
+
+For the command-line build, run all unit tests from the repository root.
+
+```bash
+./build/Debug/tests
+```
+
+In CLion, run the `tests` target.
 
 ## Static Analysis
 
