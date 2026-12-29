@@ -2,6 +2,9 @@
 #include <cmath>
 
 void Statistic::updateStatistics(double value) {
+	if (not std::isfinite(value)) {
+		return;
+	}
 	if (value > max) {
 		max = value;
 		timeOfMaxValue = TimeGetter::getCurrentTimeDefaultCUC();
@@ -38,6 +41,7 @@ void Statistic::appendStatisticsToMessage(Message& report) const {
 
 void Statistic::setSelfSamplingInterval(SamplingInterval samplingInterval) {
 	this->selfSamplingInterval = samplingInterval;
+	this->timeSinceSampleMs = 0;
 }
 
 void Statistic::resetStatistics() {
