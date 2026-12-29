@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.18)
+
+execute_process(COMMAND "${NM}" -A -u -C "${ARCHIVE}"
+        OUTPUT_VARIABLE symbols ERROR_VARIABLE diagnostics RESULT_VARIABLE result)
+string(REPLACE "\n" ";" diagnostics "${diagnostics}")
+list(FILTER diagnostics EXCLUDE REGEX ": no symbols$")
+if(NOT result STREQUAL "0" OR diagnostics)
+    message(FATAL_ERROR "Could not inspect ${ARCHIVE} with ${NM}\n${diagnostics}")
+endif()
+
+set(buffer_allocators "strdup|strndup|wcsdup|v?asn?i?printf|open_w?memstream")
+set(allocators "malloc|calloc|realloc|reallocf|free|cfree|memalign|valloc|pvalloc|${buffer_allocators}")
+set(c_heap "${allocators}|_(${allocators})_r|aligned_alloc|posix_memalign|reallocarray|(__)?get(line|delim)")
+set(cxx_heap "operator (new|delete)(\\[\\])?\\(.*\\)|__cxa_allocate_exception")
+string(REPLACE "\n" ";" symbols "${symbols}")
+list(FILTER symbols INCLUDE REGEX " [Uwv] (${c_heap}|${cxx_heap}|pvPortMalloc|pvPortCalloc|vPortFree)$")
+if(symbols)
+    list(JOIN symbols "\n" references)
+    message(FATAL_ERROR "Heap references in the ECSS library\n${references}")
+endif()

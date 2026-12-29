@@ -24,7 +24,7 @@ class ECSSServicesRecipe(ConanFile):
     default_options = {"shared": False, "fPIC": True, "platform_definitions_path": "inc/Platform/x86/"}
 
     # Sources are located in the same place as this recipe, copy them to the recipe
-    exports_sources = "CMakeLists.txt", "src/*", "inc/*"
+    exports_sources = "CMakeLists.txt", "src/*", "inc/*", "ci/check_heap.cmake"
     generators = "CMakeDeps"
 
     def set_version(self):

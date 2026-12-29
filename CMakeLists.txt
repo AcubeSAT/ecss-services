@@ -56,7 +56,13 @@ target_compile_definitions(common PRIVATE LOGLEVEL_ERROR)
 set_target_properties(common PROPERTIES EXPORT_COMPILE_COMMANDS ON)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Generic" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(common PRIVATE -fno-rtti)
+    target_compile_options(common PRIVATE -fno-rtti -fno-exceptions)
+    set(heap_check "${CMAKE_CURRENT_SOURCE_DIR}/ci/check_heap.cmake")
+    set_property(TARGET common APPEND PROPERTY LINK_DEPENDS "${heap_check}")
+    add_custom_command(TARGET common POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DARCHIVE=$<TARGET_FILE:common>"
+                    -P "${heap_check}"
+            VERBATIM)
 endif()
 
 # Specify the .cpp files for the executables
