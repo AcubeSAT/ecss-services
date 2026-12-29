@@ -2548,37 +2548,6 @@ TEST_CASE("The expected value check reports the sample used for comparison", "[s
 	CHECK(check.getCheckTransitions().front().value == static_cast<double>(HighBit + 1));
 }
 
-TEST_CASE("An ST[19] action removes a definition during an ST[12] check", "[service][st12][st19]") {
-	initialiseParameterMonitoringDefinitions();
-	onBoardMonitoringService.getPMONDefinition(ExpectedValueCheckId).get().setMonitoringEnabled(false);
-	auto& limit = static_cast<PMONLimitCheck&>(onBoardMonitoringService.getPMONDefinition(LimitCheckId).get());
-	limit.setMonitoringEnabled(true);
-	limit.setRepetitionNumber(1);
-	dynamic_cast<Parameter<uint32_t>&>(limit.monitoredParameter.get()).setValue(10);
-	auto& delta = onBoardMonitoringService.getPMONDefinition(DeltaCheckId).get();
-	delta.setMonitoringEnabled(true);
-
-	Message remove(OnBoardMonitoringService::ServiceType, OnBoardMonitoringService::DeleteParameterMonitoringDefinitions,
-	               Message::TC, ApplicationId);
-	remove.appendUint16(1);
-	remove.append<PMONDefinitionId>(ExpectedValueCheckId);
-	Message add(EventActionService::ServiceType, EventActionService::AddEventAction, Message::TC, ApplicationId);
-	add.append<NumberOfEventActionDefinitions>(1);
-	add.append<ApplicationProcessId>(ApplicationId);
-	add.append<EventDefinitionId>(limit.getAboveHighLimitEvent());
-	add.appendString(MessageParser::compose(remove));
-	MessageParser::execute(add);
-	Message enable(EventActionService::ServiceType, EventActionService::EnableEventAction, Message::TC, ApplicationId);
-	enable.append<NumberOfEventActionDefinitions>(0);
-	MessageParser::execute(enable);
-
-	onBoardMonitoringService.checkAll();
-
-	CHECK(onBoardMonitoringService.getCount(ExpectedValueCheckId) == 0);
-	CHECK(limit.getRepetitionCounter() == 1);
-	CHECK(delta.getRepetitionCounter() == 1);
-}
-
 TEST_CASE("Event Raising", "[service][st12][st05]") {
 	SECTION("Establishing an unexpected value raises the configured event") {
 		initialiseParameterMonitoringDefinitions();

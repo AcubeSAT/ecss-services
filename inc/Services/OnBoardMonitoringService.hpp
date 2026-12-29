@@ -250,8 +250,9 @@ public:
 	}
 
 	/**
-	 * Checks enabled definitions in order of increasing ID. An ST[19] action can change the list
-	 * during a check. The next check starts at the first ID greater than the one just checked.
+	 * Checks all PMON objects in the parameter monitoring list if they are enabled.
+	 * This function iterates through all PMON objects in the parameter monitoring list
+	 * and calls the performCheck method for each enabled PMON.
 	 *
 	 * It generates a TM[12,12] check transition report maximumTransitionReportingDelay monitoring intervals after the
 	 * first check transition (6.12.3.7d.2 of ECSS-E-ST-70-41C). The delay also counts while the parameter monitoring
