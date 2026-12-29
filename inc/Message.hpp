@@ -96,6 +96,11 @@ public:
 	PacketType packetType = PacketType::TM;
 
 	/**
+	 * Reserve the all-ones APID for CCSDS idle packets.
+	 */
+	inline static constexpr ApplicationProcessId IdleApplicationId = 0x07FFU;
+
+	/**
 	 * The application process ID of the message added in the primary header and acting as
 	 * - The source ID of a TM packet
 	 * - The destination ID of a TC packet

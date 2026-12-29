@@ -21,3 +21,8 @@ void Service::handleMessage(Message& message) {
 	releaseMessage(message);
 #endif
 }
+
+void Service::sendIdlePacket() {
+	Message packet(0, 0, Message::TM, Message::IdleApplicationId);
+	releaseMessage(packet);
+}

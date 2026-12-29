@@ -11,6 +11,10 @@ static_assert(sizeof(ServiceTypeNum) == 1);
 static_assert(sizeof(MessageTypeNum) == 1);
 
 void MessageParser::execute(Message& message) { //cppcheck-suppress[constParameter,constParameterReference]
+	if (message.applicationId == Message::IdleApplicationId) {
+		return;
+	}
+
 	switch (message.serviceType) {
 
 #ifdef SERVICE_HOUSEKEEPING
@@ -146,7 +150,9 @@ Message MessageParser::parsePacket(const etl::span<const uint8_t>& packet, bool 
 	if (not ASSERT_INTERNAL(versionNumber == 0U, ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
-	if (not ASSERT_INTERNAL(secondaryHeaderFlag, ErrorHandler::UnacceptablePacket)) {
+	const bool Idle = APID == Message::IdleApplicationId;
+	const bool ValidHeader = Idle ? packetType == Message::TM and not secondaryHeaderFlag : secondaryHeaderFlag;
+	if (not ASSERT_INTERNAL(ValidHeader, ErrorHandler::UnacceptablePacket)) {
 		return {};
 	}
 	if (not ASSERT_INTERNAL(sequenceFlags == 0x3U, ErrorHandler::UnacceptablePacket)) {
@@ -155,6 +161,9 @@ Message MessageParser::parsePacket(const etl::span<const uint8_t>& packet, bool 
 
 	Message message(0, 0, packetType, APID);
 	message.packetSequenceCount = packetSequenceCount;
+	if (Idle) {
+		return message;
+	}
 
 	uint32_t payloadLength = PacketDataLength;
 	if constexpr (ECSSCRCIncluded) {
@@ -268,24 +277,31 @@ String<CCSDSMaxMessageSize> MessageParser::composeECSS(const Message& message, u
 
 String<CCSDSMaxMessageSize> MessageParser::compose(const Message& message) {
 	etl::array<uint8_t, CCSDSPrimaryHeaderSize> header = {};
+	const bool Idle = message.applicationId == Message::IdleApplicationId;
+	if (Idle and not ASSERT_INTERNAL(message.packetType == Message::TM, ErrorHandler::UnacceptablePacket)) {
+		return {""};
+	}
 
-	// First, compose the ECSS part
-	String<CCSDSMaxMessageSize> ecssMessage = MessageParser::composeECSS(message);
+	constexpr uint8_t IdleData[] = {0};
+	const bool IncludeCRC = ECSSCRCIncluded and not Idle;
+	const auto PacketData = Idle ? String<CCSDSMaxMessageSize>(IdleData, sizeof(IdleData)) : composeECSS(message);
 
 	// TODO(#59): Proper error handling if assert fails
 	// Sanity check that there is enough space for the string
-	if (not ASSERT_INTERNAL((ecssMessage.size() + CCSDSPrimaryHeaderSize) <= CCSDSMaxMessageSize, ErrorHandler::StringTooLarge)) {
+	if (not ASSERT_INTERNAL((PacketData.size() + CCSDSPrimaryHeaderSize) <= CCSDSMaxMessageSize, ErrorHandler::StringTooLarge)) {
 		return {""};
 	}
 
 	// Parts of the header
 	ApplicationProcessId packetId = message.applicationId;
-	packetId |= (1U << 11U);                                              // Secondary header flag
+	if (not Idle) {
+		packetId |= (1U << 11U);
+	}
 	packetId |= (message.packetType == Message::TC) ? (1U << 12U) : (0U); // Ignore-MISRA
 	SequenceCount const packetSequenceControl = message.packetSequenceCount | (3U << 14U);
-	uint16_t packetDataLength = ecssMessage.size() - 1;
+	uint16_t packetDataLength = PacketData.size() - 1;
 
-	if constexpr (ECSSCRCIncluded) {
+	if (IncludeCRC) {
 		if (not ASSERT_INTERNAL(packetDataLength <= std::numeric_limits<uint16_t>::max() - CRCHelper::CRCField, ErrorHandler::StringTooLarge)) {
 			return {""};
 		}
@@ -302,11 +318,10 @@ String<CCSDSMaxMessageSize> MessageParser::compose(const Message& message) {
 
 	// Compile the final message by appending the header
 	String<CCSDSMaxMessageSize> ccsdsMessage(header.data(), CCSDSPrimaryHeaderSize);
-	ccsdsMessage.append(ecssMessage);
+	ccsdsMessage.append(PacketData);
 
-
-	if constexpr (ECSSCRCIncluded) {
-		const CRCSize crcField = CRCHelper::calculateCRC(reinterpret_cast<uint8_t*>(ccsdsMessage.data()), CCSDSPrimaryHeaderSize + ecssMessage.size());
+	if (IncludeCRC) {
+		const CRCSize crcField = CRCHelper::calculateCRC(reinterpret_cast<const uint8_t*>(ccsdsMessage.data()), ccsdsMessage.size());
 		etl::array<uint8_t, CRCHelper::CRCField> crcMessage = {static_cast<uint8_t>(crcField >> 8U), static_cast<uint8_t>
 		                                            (crcField &  0xFF)};
 		ccsdsMessage.append(crcMessage.data(), crcMessage.size());
