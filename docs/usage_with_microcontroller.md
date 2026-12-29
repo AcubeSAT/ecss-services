@@ -344,6 +344,12 @@ application processes adds them in `initializePacketSelectionSubServiceStructure
 controlledApplications.push_back(otherApplicationId);
 ```
 
+8. @ref OnBoardMonitoringService::initializeMonitoringDefinitions
+
+Implement this method for each platform with ST[12] enabled. Use parameter IDs registered by ST[20].
+The ST[12] constructor will load the definitions at startup and on `Services.reset()`.
+Leave the method empty for platforms without default checks.
+
 ## Receiving messages
 
 After making sure that your code compiles, you need to provide a way of feeding received TC into the services. This can
@@ -355,7 +361,7 @@ MessageParser::parse(etl::span<const uint8_t>(data, size));
 
 You can use the rest of the @ref MessageParser functions if you have a more specific use-case.
 
-8. @ref MemoryManagementService::initializeMemoryVector
+9. @ref MemoryManagementService::initializeMemoryVector
 
 `initializeMemoryVector` is a function member of the class MemoryManagementService and is invoked in the constructor of the class.
 It's purpose is to initialize the memory vector that will include all the instances of the different types of memories.
