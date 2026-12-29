@@ -124,7 +124,7 @@ private:
 	/**
 	 * If true, parameter monitoring is enabled
 	 */
-	bool parameterMonitoringFunctionStatus = true;
+	bool parameterMonitoringFunctionStatus;
 
 	/**
 	 * The number of monitoring intervals since a check recorded the first transition of the check transition list.
@@ -188,13 +188,12 @@ public:
 		DisableParameterMonitoringFunctions = 16,
 	};
 
-	OnBoardMonitoringService() {
-		serviceType = ServiceType;
-	}
+	OnBoardMonitoringService() : OnBoardMonitoringService(true) {}
 
 	explicit OnBoardMonitoringService(const bool initialParameterMonitoringFunctionStatus)
 	    : parameterMonitoringFunctionStatus(initialParameterMonitoringFunctionStatus) {
 		serviceType = ServiceType;
+		initializeMonitoringDefinitions();
 	}
 
 	/**
