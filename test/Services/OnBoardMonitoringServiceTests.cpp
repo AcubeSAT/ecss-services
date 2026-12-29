@@ -4,6 +4,7 @@
 #include <catch2/catch_all.hpp>
 #include <etl/array.h>
 #include <limits>
+#include "Helpers/LazyParameter.hpp"
 #include "ServiceTests.hpp"
 #include "etl/functional.h"
 
@@ -605,6 +606,26 @@ TEST_CASE("Delete Parameter Monitoring Definitions") {
 		MessageParser::execute(request);
 
 		CHECK(onBoardMonitoringService.getCount(PMONId) == 1);
+
+		ServiceTests::reset();
+		Services.reset();
+	}
+
+	SECTION("Reject telemetry without deleting a disabled definition") {
+		initialiseParameterMonitoringDefinitions();
+		REQUIRE_FALSE(onBoardMonitoringService.getPMONDefinition(LimitCheckId).get().isMonitoringEnabled());
+
+		constexpr uint16_t numberOfIds = 1;
+
+		Message request(OnBoardMonitoringService::ServiceType,
+		                OnBoardMonitoringService::MessageType::DeleteParameterMonitoringDefinitions, Message::TM, ApplicationId);
+		request.appendUint16(numberOfIds);
+		request.append<PMONDefinitionId>(LimitCheckId);
+
+		MessageParser::execute(request);
+
+		CHECK(ServiceTests::countThrownErrors(ErrorHandler::OtherMessageType) == 1);
+		CHECK(onBoardMonitoringService.getCount(LimitCheckId) == 1);
 
 		ServiceTests::reset();
 		Services.reset();
@@ -2507,6 +2528,24 @@ TEST_CASE("Check Transition Report", "[service][st12]") {
 		ServiceTests::reset();
 		Services.reset();
 	}
+}
+
+TEST_CASE("The expected value check reports the sample used for comparison", "[service][st12]") {
+	constexpr uint64_t HighBit = uint64_t{1} << 53U;
+	uint8_t reads = 0;
+	auto getter = [&reads]() -> uint64_t {
+		return HighBit + ++reads;
+	};
+	LazyParameter<uint64_t> parameter(getter);
+	PMONExpectedValueCheck check(ExpectedValueCheckMonitoredParameterId, 1, 1, 1, PMON::NoEventDefinitionId);
+	check.monitoredParameter = etl::ref<ParameterBase>(parameter);
+
+	check.performCheck();
+
+	CHECK(reads == 1);
+	CHECK(check.getCheckingStatus() == PMON::ExpectedValue);
+	REQUIRE(check.getCheckTransitions().size() == 1);
+	CHECK(check.getCheckTransitions().front().value == static_cast<double>(HighBit + 1));
 }
 
 TEST_CASE("Event Raising", "[service][st12][st05]") {
