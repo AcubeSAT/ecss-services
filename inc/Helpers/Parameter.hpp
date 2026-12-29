@@ -34,6 +34,16 @@
  */
 class ParameterBase {
 public:
+	struct NumericValue {
+		uint64_t asUint64;
+		double asDouble;
+	};
+
+	/**
+	 * Converts one sample for the bit mask and the ST[12] transition report.
+	 */
+	virtual NumericValue getNumericValue() = 0;
+
 	/**
 	 * Appends the parameter as an ECSS value to an ECSS Message
 	 */
@@ -59,7 +69,9 @@ public:
 	 * If the value is out of range, then the closest int64_t or uint64_t limit is returned. If the value is NaN,
 	 * then 0 is returned.
 	 */
-	virtual uint64_t getValueAsUint64() = 0;
+	uint64_t getValueAsUint64() {
+		return getNumericValue().asUint64;
+	}
 
 protected:
 	template <typename T>
@@ -124,8 +136,13 @@ public:
 		return toDouble(currentValue);
 	}
 
-	inline uint64_t getValueAsUint64() override {
-		return toUint64(currentValue);
+	inline NumericValue getNumericValue() override {
+		if constexpr (std::is_arithmetic_v<DataType> || std::is_enum_v<DataType>) {
+			const auto value = currentValue;
+			return {toUint64(value), toDouble(value)};
+		} else {
+			return {toUint64(currentValue), toDouble(currentValue)};
+		}
 	}
 
 	inline void setValueFromMessage(Message& message) override {
