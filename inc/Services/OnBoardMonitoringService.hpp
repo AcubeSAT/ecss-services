@@ -161,6 +161,11 @@ private:
 	 */
 	void reportCheckTransitionsBeforeChange(const PMON& pmon);
 
+	/**
+	 * Load the platform's monitoring definitions from its registered parameters.
+	 */
+	void initializeMonitoringDefinitions();
+
 public:
 	inline static constexpr ServiceTypeNum ServiceType = 12;
 
