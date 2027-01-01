@@ -28,85 +28,58 @@ bool EventReportService::isNumberOfEventsValid(uint16_t tcNumberOfEvents) {
 	return true;
 }
 
+void EventReportService::sendEventReport(MessageType type, EventDefinitionId eventID,
+                                         const String<ECSSEventDataAuxiliaryMaxSize>& data) {
+	Message report = createTM(type);
+	report.append<EventDefinitionId>(eventID);
+	report.appendEventData(data);
+
+#ifdef SERVICE_EVENTACTION
+	Services.eventAction.executeAction(eventID);
+#endif
+
+	handleMessage(report);
+}
 
 void EventReportService::informativeEventReport(Event eventID, const String<ECSSEventDataAuxiliaryMaxSize>& data) {
-	if (!validateParameters(eventID)) {
-		//Add ST[01] handling
-		return;
-	}
-	if (enabledEvents[static_cast<EventDefinitionId>(eventID)]) {
-		Message report = createTM(EventReportService::MessageType::InformativeEventReport);
-		report.append<EventDefinitionId>(eventID);
-		report.appendEventData(data);
-
-		#ifdef SERVICE_EVENTACTION
-		Services.eventAction.executeAction(eventID);
-		#endif
-
-		handleMessage(report);
+	if (validateParameters(eventID) && enabledEvents.test(eventID)) {
+		sendEventReport(MessageType::InformativeEventReport, eventID, data);
 	}
 }
 
 void EventReportService::lowSeverityAnomalyReport(Event eventID, const String<ECSSEventDataAuxiliaryMaxSize>& data) {
 	if (!validateParameters(eventID)) {
-		//Add ST[01] handling
 		return;
 	}
 	lowSeverityEventCount++;
-	if (enabledEvents[static_cast<EventDefinitionId>(eventID)]) {
+	if (enabledEvents.test(eventID)) {
 		lowSeverityReportCount++;
-		Message report = createTM(EventReportService::MessageType::LowSeverityAnomalyReport);
-		report.append<EventDefinitionId>(eventID);
-		report.appendEventData(data);
 		lastLowSeverityReportID = static_cast<EventDefinitionId>(eventID);
-
-		#ifdef SERVICE_EVENTACTION
-		Services.eventAction.executeAction(eventID);
-		#endif
-
-		handleMessage(report);
+		sendEventReport(MessageType::LowSeverityAnomalyReport, eventID, data);
 	}
 }
 
 void EventReportService::mediumSeverityAnomalyReport(Event eventID, const String<ECSSEventDataAuxiliaryMaxSize>& data) {
 	if (!validateParameters(eventID)) {
-		//Add ST[01] handling
 		return;
 	}
 	mediumSeverityEventCount++;
-	if (enabledEvents[static_cast<EventDefinitionId>(eventID)]) {
+	if (enabledEvents.test(eventID)) {
 		mediumSeverityReportCount++;
-		Message report = createTM(EventReportService::MessageType::MediumSeverityAnomalyReport);
-		report.append<EventDefinitionId>(eventID);
-		report.appendEventData(data);
 		lastMediumSeverityReportID = static_cast<EventDefinitionId>(eventID);
-
-		#ifdef SERVICE_EVENTACTION
-		Services.eventAction.executeAction(eventID);
-		#endif
-
-		handleMessage(report);
+		sendEventReport(MessageType::MediumSeverityAnomalyReport, eventID, data);
 	}
 }
 
 void EventReportService::highSeverityAnomalyReport(Event eventID, const String<ECSSEventDataAuxiliaryMaxSize>& data) {
 	if (!validateParameters(eventID)) {
-		//Add ST[01] handling
 		return;
 	}
 	highSeverityEventCount++;
-	if (enabledEvents[static_cast<EventDefinitionId>(eventID)]) {
+	if (enabledEvents.test(eventID)) {
 		highSeverityReportCount++;
-		Message report = createTM(EventReportService::MessageType::HighSeverityAnomalyReport);
-		report.append<EventDefinitionId>(eventID);
-		report.appendEventData(data);
 		lastHighSeverityReportID = static_cast<EventDefinitionId>(eventID);
-
-		#ifdef SERVICE_EVENTACTION
-		Services.eventAction.executeAction(eventID);
-		#endif
-
-		handleMessage(report);
+		sendEventReport(MessageType::HighSeverityAnomalyReport, eventID, data);
 	}
 }
 
@@ -114,27 +87,17 @@ void EventReportService::enableReportGeneration(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::EnableReportGenerationOfEvents)) {
 		return;
 	}
-
-	uint16_t const tcNumberOfEvents = message.readUint16();
-	if (not isNumberOfEventsValid(tcNumberOfEvents)) {
-		return;
-	}
-	for (uint16_t i = 0; i < tcNumberOfEvents; i++) {
-		const auto eventID = message.read<EventDefinitionId>();
-		if (!isValid(eventID)) {
-			ErrorHandler::reportError(message, ErrorHandler::UnknownEventDefinition);
-			continue;
-		}
-		enabledEvents[eventID] = true;
-	}
-	disabledEventsCount = countDisabledEvents();
+	setReportGeneration(message, true);
 }
 
 void EventReportService::disableReportGeneration(Message& message) {
 	if (!message.assertTC(ServiceType, MessageType::DisableReportGenerationOfEvents)) {
 		return;
 	}
+	setReportGeneration(message, false);
+}
 
+void EventReportService::setReportGeneration(Message& message, bool enabled) {
 	uint16_t const tcNumberOfEvents = message.readUint16();
 	if (not isNumberOfEventsValid(tcNumberOfEvents)) {
 		return;
@@ -146,7 +109,7 @@ void EventReportService::disableReportGeneration(Message& message) {
 			ErrorHandler::reportError(message, ErrorHandler::UnknownEventDefinition);
 			continue;
 		}
-		enabledEvents[eventID] = false;
+		enabledEvents.set(eventID, enabled);
 	}
 	disabledEventsCount = countDisabledEvents();
 }
@@ -163,7 +126,7 @@ void EventReportService::listOfDisabledEventsReport() {
 
 	report.appendHalfword(countDisabledEvents());
 	for (size_t i = 1; i <= NumberOfEvents; i++) {
-		if (not enabledEvents[i]) {
+		if (not enabledEvents.test(i)) {
 			report.append<EventDefinitionId>(i);
 		}
 	}

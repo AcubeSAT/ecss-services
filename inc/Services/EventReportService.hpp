@@ -282,6 +282,18 @@ public:
      * @param message Contains the necessary parameters to call the suitable subservice
      */
     void execute(Message& message);
+
+private:
+    /**
+     * Run the configured ST[19] action before sending the report for an enabled event.
+     */
+    void sendEventReport(MessageType type, EventDefinitionId eventID,
+                         const String<ECSSEventDataAuxiliaryMaxSize>& data);
+
+    /**
+     * Enable or disable report generation for the event IDs in TC[5,5] or TC[5,6].
+     */
+    void setReportGeneration(Message& message, bool enabled);
 };
 
 #endif // ECSS_SERVICES_EVENTREPORTSERVICE_HPP
