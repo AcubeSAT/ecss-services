@@ -2,9 +2,12 @@
 #define ECSS_SERVICES_SERVICEPOOL_HPP
 
 #include <etl/flat_map.h>
+#include <etl/memory.h>
 #include <etl/optional.h>
 #include <etl/utility.h>
+#include <type_traits>
 #include "ECSS_Configuration.hpp"
+#include "Service.hpp"
 #include "Services/DummyService.hpp"
 #include "Services/EventActionService.hpp"
 #include "Services/EventReportService.hpp"
@@ -46,6 +49,15 @@ class ServicePool {
 	 * For more info, see: ECSS-E-ST-70-41C, Figure 7-6, the CCSDS packet overview
 	 */
 	inline static const uint8_t MaxPacketSequenceCounterBit = 14U;
+
+	/**
+	 * Reconstruct the pool or one of its services in the same storage.
+	 */
+	template <typename T>
+	static void resetInPlace(T* instance) {
+		etl::destroy_at(instance);
+		etl::construct_at(instance);
+	}
 
 public:
 #ifdef SERVICE_DUMMY
@@ -118,12 +130,23 @@ public:
 	ServicePool() = default;
 
 	/**
-	 * Reset all the services and their contents/properties to the original values
-	 *
-	 * @note This performs the reset in-place, i.e. no new memory is allocated. As such, all
-	 * Services already stored as values will point to the "new" Services after a reset.
+	 * Reset all services and telemetry counters in place.
 	 */
 	void reset();
+
+	/**
+	 * Reset one service in place. Preserve the other services and the pool's telemetry counters.
+	 * Call only while the service is idle and no other task can access it.
+	 *
+	 * @param member Service to reset, for example `&ServicePool::eventAction`.
+	 */
+	template <typename T>
+	void resetService(T ServicePool::*member) {
+		static_assert(std::is_base_of_v<Service, T>);
+		if (member != nullptr) {
+			resetInPlace(&(this->*member));
+		}
+	}
 
 	/**
 	 * Get and increase the "message type counter" for the next message of a type
