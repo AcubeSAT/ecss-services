@@ -571,6 +571,10 @@ public:
 		 * Attempt to add an event-action definition whose request is addressed to another application process (ST[19])
 		 */
 		EventActionRequestForOtherApplicationProcess = 93,
+		/**
+		 * The requested application process has no configured on-board connection test (ST[17]).
+		 */
+		UnsupportedConnectionTest = 94,
 	};
 
 	/**

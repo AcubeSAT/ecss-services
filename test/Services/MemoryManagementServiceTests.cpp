@@ -9,6 +9,7 @@
 #include <Message.hpp>
 #include <Services/MemoryManagementService.hpp>
 #include <catch2/catch_all.hpp>
+#include "Helpers/AllReportTypes.hpp"
 #include "Helpers/CRCHelper.hpp"
 #include "Platform/x86/Helpers/TestMemory.hpp"
 #include "ServiceTests.hpp"
@@ -431,7 +432,12 @@ TEST_CASE("Address object data reports to the requester", "[service][st06]") {
 
 TEST_CASE("Do not release an object report without a destination counter", "[service][st06]") {
 	initializeObject();
-	for (ApplicationProcessUserId destination = 0; destination < ECSSTotalMessageTypes; destination++) {
+	size_t remainingCounters = ECSSTotalMessageTypes;
+	for (const auto& service: AllReportTypes::MessagesOfService) {
+		REQUIRE(remainingCounters >= service.reportTypes.size());
+		remainingCounters -= service.reportTypes.size();
+	}
+	for (ApplicationProcessUserId destination = 0; destination <= remainingCounters; destination++) {
 		const auto counter = Services.getAndUpdateMessageTypeCounter(
 		    MemoryManagementService::ServiceType, MemoryManagementService::DumpedObjectMemoryDataReport, destination);
 		REQUIRE(counter.has_value());
@@ -439,7 +445,7 @@ TEST_CASE("Do not release an object report without a destination counter", "[ser
 	}
 
 	Message request = createObjectRequest(MemoryManagementService::DumpObjectMemoryData, MemoryObjectPath, OneInstruction);
-	request.sourceId = ECSSTotalMessageTypes;
+	request.sourceId = static_cast<ApplicationProcessUserId>(remainingCounters + 1U);
 	appendAreaInstruction(request, StartOfObject, OneByte);
 	MessageParser::execute(request);
 	CHECK(ServiceTests::thrownError(ErrorHandler::MapFull));

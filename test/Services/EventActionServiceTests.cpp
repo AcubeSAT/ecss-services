@@ -397,8 +397,10 @@ TEST_CASE("Add an event-action definition whose request is of a type this build 
 	enableEventAction(DefinitionID);
 	Services.eventAction.executeAction(DefinitionID);
 	REQUIRE(ServiceTests::countErrors() == SingleError);
-	CHECK(ServiceTests::thrownError(ErrorHandler::OtherMessageType));
-	CHECK(ServiceTests::count() == 0);
+	CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
+	REQUIRE(ServiceTests::hasOneMessage());
+	CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(0), ReportTypeAction));
+	CHECK(ServiceTests::get(0).messageType == RequestVerificationService::FailedAcceptanceReport);
 }
 
 TEST_CASE("Add event-action definitions with a request larger than a definition can hold TC[19,1]", "[service][st19]") {

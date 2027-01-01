@@ -93,7 +93,94 @@ TEST_CASE("TC parsing from its secondary header and data", "[MessageParser]") {
 	CHECK(MessageParser::parseECSSTC(viewBytes(UnpaddedRequest)).dataSize == RequestData.size());
 }
 
+static void receiveTestRequest(const Message& request) {
+	const auto Packet = MessageParser::compose(request);
+	Message parsedRequest = MessageParser::parse(viewBytes(Packet));
+	REQUIRE(parsedRequest == request);
+	Services.requestVerification.successAcceptanceVerification(parsedRequest);
+	MessageParser::execute(parsedRequest);
+}
+
+TEST_CASE("Acknowledge and execute ST[17] requests only at the destination APID", "[MessageParser][st17]") {
+	constexpr ApplicationProcessId OtherApplicationId = 0x401;
+	constexpr ApplicationProcessUserId SourceId = std::numeric_limits<ApplicationProcessUserId>::max();
+	const auto type = GENERATE(TestService::AreYouAliveTest, TestService::OnBoardConnectionTest);
+	const auto destination = GENERATE_COPY(ApplicationId, OtherApplicationId);
+	Message request(TestService::ServiceType, type, Message::TC, destination, SourceId);
+	request.acknowledgementFlags = Message::AcknowledgeAcceptance;
+	if (type == TestService::OnBoardConnectionTest) {
+		request.append<ApplicationProcessId>(3);
+	}
+	receiveTestRequest(request);
+
+	if (destination != ApplicationId) {
+		CHECK(ServiceTests::count() == 0);
+		return;
+	}
+
+	REQUIRE(ServiceTests::count() == 2);
+	const auto& acceptance = ServiceTests::get(0);
+	CHECK(ServiceTests::isVerificationReportOf(acceptance, request));
+	CHECK(acceptance.messageType == RequestVerificationService::SuccessfulAcceptanceReport);
+	CHECK(acceptance.destinationId == SourceId);
+
+	const auto ReportPacket = MessageParser::compose(ServiceTests::get(1));
+	const Message Report = MessageParser::parse(viewBytes(ReportPacket));
+	CHECK(Report.applicationId == ApplicationId);
+	CHECK(Report.destinationId == SourceId);
+	if (type == TestService::AreYouAliveTest) {
+		CHECK(Report.serviceType == TestService::ServiceType);
+		CHECK(Report.messageType == TestService::AreYouAliveTestReport);
+		CHECK(Report.dataSize == 0);
+	} else {
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnsupportedConnectionTest));
+		CHECK(ServiceTests::isVerificationReportOf(Report, request));
+		CHECK(Report.messageType == RequestVerificationService::FailedStartOfExecution);
+	}
+}
+
+TEST_CASE("Reject malformed ST[17] requests without acknowledging acceptance", "[MessageParser][st17]") {
+	constexpr ApplicationProcessUserId SourceId = 0x1234;
+	const auto type = GENERATE(TestService::AreYouAliveTest, TestService::OnBoardConnectionTest);
+	Message request(TestService::ServiceType, type, Message::TC, ApplicationId, SourceId);
+	request.acknowledgementFlags = GENERATE(0, 1);
+	request.dataSize = type == TestService::AreYouAliveTest ? 1 : GENERATE(0, 1, 3);
+	receiveTestRequest(request);
+
+	const bool MissingId = type == TestService::OnBoardConnectionTest && request.dataSize < sizeof(ApplicationProcessId);
+	CHECK(ServiceTests::thrownError(MissingId ? ErrorHandler::MessageTooShort : ErrorHandler::UnacceptableMessage));
+	REQUIRE(ServiceTests::hasOneMessage());
+	const auto& report = ServiceTests::get(0);
+	CHECK(ServiceTests::isVerificationReportOf(report, request));
+	CHECK(report.messageType == RequestVerificationService::FailedAcceptanceReport);
+	CHECK(report.destinationId == SourceId);
+}
+
+TEST_CASE("Reject unknown ST[17] requests only at the destination APID", "[MessageParser][st17]") {
+	constexpr ApplicationProcessUserId SourceId = 5;
+	constexpr MessageTypeNum UnknownRequest = 5;
+	constexpr ApplicationProcessId OtherApplicationId = 3;
+	const auto destination = GENERATE_COPY(ApplicationId, OtherApplicationId);
+	Message request(TestService::ServiceType, UnknownRequest, Message::TC, destination, SourceId);
+	request.acknowledgementFlags = Message::AcknowledgeAcceptance;
+	receiveTestRequest(request);
+
+	if (destination != ApplicationId) {
+		CHECK(ServiceTests::count() == 0);
+		CHECK(ServiceTests::hasNoErrors());
+		return;
+	}
+
+	CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
+	REQUIRE(ServiceTests::hasOneMessage());
+	const auto& report = ServiceTests::get(0);
+	CHECK(ServiceTests::isVerificationReportOf(report, request));
+	CHECK(report.messageType == RequestVerificationService::FailedAcceptanceReport);
+	CHECK(report.destinationId == SourceId);
+}
+
 TEST_CASE("Send an idle packet without advancing the telemetry sequence count", "[MessageParser]") {
+	const Message Request(TestService::ServiceType, TestService::AreYouAliveTest, Message::TC);
 	constexpr uint8_t Expected[] = {0x07, 0xFF, 0xC0, 0x00, 0x00, 0x00, 0x00};
 
 	Services.testService.sendIdlePacket();
@@ -103,7 +190,7 @@ TEST_CASE("Send an idle packet without advancing the telemetry sequence count", 
 	CHECK(memcmp(Packet.data(), Expected, sizeof(Expected)) == 0);
 	CHECK(MessageParser::parse(viewBytes(Packet)) == ServiceTests::get(0));
 
-	Services.testService.areYouAliveReport();
+	Services.testService.areYouAlive(Request);
 	REQUIRE(ServiceTests::count() == 2);
 	CHECK(ServiceTests::get(1).packetSequenceCount == 0);
 }

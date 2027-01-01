@@ -210,7 +210,8 @@ TEST_CASE("TM[1,10]", "[service][st01]") {
 static Message receiveRequest(uint8_t acknowledgementFlags) {
 	constexpr uint8_t PUSVersion = 0x20;
 	constexpr SequenceCount RequestSequenceCount = 77;
-	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	constexpr ApplicationProcessUserId SourceId = 0x1234;
+	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId, SourceId);
 	request.packetSequenceCount = RequestSequenceCount;
 	String<CCSDSMaxMessageSize> packet = MessageParser::compose(request);
 	packet[CCSDSPrimaryHeaderSize] = static_cast<char>(PUSVersion | acknowledgementFlags);
@@ -222,6 +223,7 @@ static std::vector<int> getReportTypes(const Message& request) {
 	std::vector<int> reportTypes;
 	for (uint64_t report = 0; report < ServiceTests::count(); report++) {
 		CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(report), request));
+		CHECK(ServiceTests::get(report).destinationId == request.sourceId);
 		reportTypes.push_back(ServiceTests::get(report).messageType);
 	}
 	return reportTypes;

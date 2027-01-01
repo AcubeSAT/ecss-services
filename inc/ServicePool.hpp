@@ -38,6 +38,11 @@ class ServicePool {
 	etl::flat_map<MessageTypeKey, uint16_t, ECSSTotalMessageTypes> messageTypeCounter;
 
 	/**
+	 * Find or insert a counter. Use the pointer before the next insertion into the flat map.
+	 */
+	uint16_t* findOrCreateCounter(ServiceTypeNum serviceType, MessageTypeNum messageType, ApplicationProcessUserId destinationId);
+
+	/**
 	 * A counter for messages that corresponds to the total number of TM packets sent from an APID
 	 */
 	uint16_t packetSequenceCounter = 0;
@@ -125,9 +130,10 @@ public:
 #endif
 
 	/**
-	 * The default ServicePool constructor
+	 * Reserve a counter for each enabled report type at destination zero.
+	 * Keep these reports available even when replies use all remaining counters.
 	 */
-	ServicePool() = default;
+	ServicePool();
 
 	/**
 	 * Reset all services and telemetry counters in place.
@@ -147,6 +153,12 @@ public:
 			resetInPlace(&(this->*member));
 		}
 	}
+
+	/**
+	 * Reserve a counter without advancing it. Return false if there is no space for a new counter.
+	 */
+	[[nodiscard]] bool reserveMessageTypeCounter(ServiceTypeNum serviceType, MessageTypeNum messageType,
+	                                             ApplicationProcessUserId destinationId);
 
 	/**
 	 * Get and increase the "message type counter" for the next message of a type

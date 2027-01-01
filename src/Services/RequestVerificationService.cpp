@@ -2,10 +2,16 @@
 #ifdef SERVICE_REQUESTVERIFICATION
 
 #include "Services/RequestVerificationService.hpp"
-
+#ifdef SERVICE_TEST
+#include "Services/TestService.hpp"
+#endif
 
 void RequestVerificationService::assembleReportMessage(const Message& request, Message& report) {
-
+#ifdef SERVICE_TEST
+	if (request.serviceType == TestService::ServiceType) {
+		report.destinationId = request.sourceId;
+	}
+#endif
 	report.appendEnumerated(CCSDSPacketVersionBits, CCSDSPacketVersion);
 	report.appendEnumerated(PacketTypeBits, request.packetType);
 	report.appendBits(SecondaryHeaderFlagBits, SecondaryHeaderFlag);
@@ -18,6 +24,11 @@ void RequestVerificationService::successAcceptanceVerification(const Message& re
 	if (not request.hasAcknowledgementFlag(Message::AcknowledgeAcceptance)) {
 		return;
 	}
+#ifdef SERVICE_TEST
+	if (request.serviceType == TestService::ServiceType && !TestService::prepareAcceptance(request)) {
+		return;
+	}
+#endif
 
 	Message report = createTM(RequestVerificationService::MessageType::SuccessfulAcceptanceReport);
 

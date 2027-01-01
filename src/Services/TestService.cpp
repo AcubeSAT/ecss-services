@@ -4,33 +4,41 @@
 #include "ServicePool.hpp"
 #include "Services/TestService.hpp"
 
+bool TestService::prepareAcceptance(const Message& request) {
+	if (!accepts(request, false)) {
+		return false;
+	}
+	if (request.messageType == AreYouAliveTest) {
+		return Services.reserveMessageTypeCounter(ServiceType, AreYouAliveTestReport, request.sourceId);
+	}
+	return Services.reserveMessageTypeCounter(RequestVerificationService::ServiceType,
+	                                          RequestVerificationService::FailedStartOfExecution, request.sourceId);
+}
+
 void TestService::areYouAlive(const Message& request) {
-	if (!request.assertTC(TestService::ServiceType, TestService::MessageType::AreYouAliveTest)) {
-		return;
+	if (request.assertTC(ServiceType, AreYouAliveTest) && accepts(request, true)) {
+		areYouAliveReport(request);
 	}
-	areYouAliveReport();
 }
 
-void TestService::areYouAliveReport() {
-	Message report = createTM(TestService::MessageType::AreYouAliveTestReport);
+void TestService::areYouAliveReport(const Message& request) {
+	Message report = createTM(AreYouAliveTestReport, request);
 	handleMessage(report);
 }
 
-void TestService::onBoardConnection(Message& request) {
-	if (!request.assertTC(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest)) {
-		return;
+void TestService::onBoardConnection(const Message& request) {
+	if (request.assertTC(ServiceType, OnBoardConnectionTest) && accepts(request, true)) {
+		ErrorHandler::reportError(request, ErrorHandler::UnsupportedConnectionTest);
 	}
-	const ApplicationProcessId applicationProcessId = request.read<ApplicationProcessId>();
-	onBoardConnectionReport(applicationProcessId);
 }
 
-void TestService::onBoardConnectionReport(ApplicationProcessId applicationProcessId) {
-	Message report = createTM(TestService::MessageType::OnBoardConnectionTestReport);
-	report.append<ApplicationProcessId>(applicationProcessId);
+void TestService::onBoardConnectionReport(ApplicationProcessId testedId, const Message& request) {
+	Message report = createTM(OnBoardConnectionTestReport, request);
+	report.append<ApplicationProcessId>(testedId);
 	handleMessage(report);
 }
 
-void TestService::execute(Message& message) {
+void TestService::execute(const Message& message) {
 	switch (message.messageType) {
 		case AreYouAliveTest:
 			areYouAlive(message);
@@ -39,8 +47,27 @@ void TestService::execute(Message& message) {
 			onBoardConnection(message);
 			break;
 		default:
-			ErrorHandler::reportInternalError(ErrorHandler::OtherMessageType);
+			accepts(message, true);
 	}
+}
+
+bool TestService::accepts(const Message& request, bool reportFailure) {
+	if (request.applicationId != ApplicationId || request.packetType != Message::TC || request.serviceType != ServiceType) {
+		return false;
+	}
+
+	if (request.messageType == AreYouAliveTest && request.dataSize == 0) {
+		return true;
+	}
+	if (request.messageType == OnBoardConnectionTest && request.dataSize == sizeof(ApplicationProcessId)) {
+		return true;
+	}
+
+	if (reportFailure) {
+		const bool MissingId = request.messageType == OnBoardConnectionTest && request.dataSize < sizeof(ApplicationProcessId);
+		ErrorHandler::reportError(request, MissingId ? ErrorHandler::MessageTooShort : ErrorHandler::UnacceptableMessage);
+	}
+	return false;
 }
 
 #endif

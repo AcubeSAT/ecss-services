@@ -1,21 +1,41 @@
 #include "ServicePool.hpp"
+#include "Helpers/AllReportTypes.hpp"
 
 ServicePool Services = ServicePool(); // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
+uint16_t* ServicePool::findOrCreateCounter(ServiceTypeNum serviceType, MessageTypeNum messageType, ApplicationProcessUserId destinationId) {
+	const auto type = static_cast<uint16_t>((serviceType << 8U) | messageType);
+	const MessageTypeKey key{destinationId, type};
+	const auto counter = messageTypeCounter.full() ? messageTypeCounter.find(key) : messageTypeCounter.insert({key, 0}).first;
+	return counter == messageTypeCounter.end() ? nullptr : &counter->second;
+}
+
+ServicePool::ServicePool() {
+	for (const auto& [serviceType, reportTypes]: AllReportTypes::MessagesOfService) {
+		for (const auto reportType: reportTypes) {
+			if (not ASSERT_INTERNAL(reserveMessageTypeCounter(serviceType, reportType, 0), ErrorHandler::MapFull)) {
+				return;
+			}
+		}
+	}
+}
 
 void ServicePool::reset() {
 	resetInPlace(this);
 }
 
+bool ServicePool::reserveMessageTypeCounter(ServiceTypeNum serviceType, MessageTypeNum messageType, ApplicationProcessUserId destinationId) {
+	return findOrCreateCounter(serviceType, messageType, destinationId) != nullptr;
+}
+
 etl::optional<uint16_t> ServicePool::getAndUpdateMessageTypeCounter(ServiceTypeNum serviceType, MessageTypeNum messageType,
                                                                   ApplicationProcessUserId destinationId) {
-	const auto type = static_cast<uint16_t>((serviceType << 8U) | messageType);
-	const MessageTypeKey key{destinationId, type};
-	const auto counter = messageTypeCounter.full() ? messageTypeCounter.find(key) : messageTypeCounter.insert({key, 0}).first;
-	if (not ASSERT_INTERNAL(counter != messageTypeCounter.end(), ErrorHandler::MapFull)) {
+	auto* counter = findOrCreateCounter(serviceType, messageType, destinationId);
+	if (not ASSERT_INTERNAL(counter != nullptr, ErrorHandler::MapFull)) {
 		return etl::nullopt;
 	}
 
-	return counter->second++;
+	return (*counter)++;
 }
 
 uint16_t ServicePool::getAndUpdatePacketSequenceCounter() {

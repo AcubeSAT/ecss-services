@@ -274,18 +274,21 @@ TEST_CASE("Execute every activity whose release time is reached", "[service][st1
 	const Time::DefaultCUC Now(TimeGetter::getCurrentTimeDefaultCUC());
 	const Time::DefaultCUC ReleaseTime = Now + ReleaseDelay;
 	const Time::DefaultCUC LaterReleaseTime = Now + LaterReleaseDelay;
-	const Message AreYouAliveRequest(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
-	Message onBoardConnectionRequest(TestService::ServiceType, TestService::MessageType::OnBoardConnectionTest, Message::TC, ApplicationId);
-	onBoardConnectionRequest.append<ApplicationProcessId>(ApplicationId);
-	insertActivity(onBoardConnectionRequest, ReleaseTime, FirstSequenceCount);
-	insertActivity(AreYouAliveRequest, Now + EarlierReleaseDelay, SecondSequenceCount);
-	insertActivity(AreYouAliveRequest, LaterReleaseTime, LaterSequenceCount);
+	constexpr ApplicationProcessUserId EarlierSourceId = 5;
+	constexpr ApplicationProcessUserId LaterSourceId = 7;
+	const Message EarlierRequest(TestService::ServiceType, TestService::AreYouAliveTest, Message::TC, ApplicationId, EarlierSourceId);
+	const Message LaterRequest(TestService::ServiceType, TestService::AreYouAliveTest, Message::TC, ApplicationId, LaterSourceId);
+	insertActivity(LaterRequest, ReleaseTime, FirstSequenceCount);
+	insertActivity(EarlierRequest, Now + EarlierReleaseDelay, SecondSequenceCount);
+	insertActivity(EarlierRequest, LaterReleaseTime, LaterSequenceCount);
 	enableScheduleExecution();
 
 	CHECK(timeBasedService.executeScheduledActivity(ReleaseTime) == LaterReleaseTime);
 	REQUIRE(ServiceTests::count() == NumberOfDueActivities);
-	CHECK(ServiceTests::get(0).messageType == TestService::MessageType::AreYouAliveTestReport);
-	CHECK(ServiceTests::get(1).messageType == TestService::MessageType::OnBoardConnectionTestReport);
+	CHECK(ServiceTests::get(0).messageType == TestService::AreYouAliveTestReport);
+	CHECK(ServiceTests::get(0).destinationId == EarlierSourceId);
+	CHECK(ServiceTests::get(1).messageType == TestService::AreYouAliveTestReport);
+	CHECK(ServiceTests::get(1).destinationId == LaterSourceId);
 
 	const auto ScheduledActivities = unit_test::Tester::scheduledActivities(timeBasedService);
 	REQUIRE(ScheduledActivities.size() == SingleActivity);
@@ -508,7 +511,7 @@ TEST_CASE("TC[11,4] Activity insertion with a request larger than an activity ca
 	Message receivedMessage(TimeBasedSchedulingService::ServiceType, TimeBasedSchedulingService::MessageType::InsertActivities, Message::TC, ApplicationId);
 	receivedMessage.appendUint16(SingleInstruction);
 
-	SECTION("The largest request") {
+	SECTION("Schedule the largest request and reject its extra TC[17,1] data at execution") {
 		appendInstruction(receivedMessage, ReleaseTime, request);
 		MessageParser::execute(receivedMessage);
 
@@ -519,9 +522,11 @@ TEST_CASE("TC[11,4] Activity insertion with a request larger than an activity ca
 
 		enableScheduleExecution();
 		CHECK(timeBasedService.executeScheduledActivity(ReleaseTime) == Time::DefaultCUC::max());
-		CHECK(ServiceTests::hasNoErrors());
+		CHECK(ServiceTests::countErrors() == SingleError);
+		CHECK(ServiceTests::thrownError(ErrorHandler::UnacceptableMessage));
 		REQUIRE(ServiceTests::hasOneMessage());
-		CHECK(ServiceTests::get(0).messageType == TestService::MessageType::AreYouAliveTestReport);
+		CHECK(ServiceTests::isVerificationReportOf(ServiceTests::get(0), request));
+		CHECK(ServiceTests::get(0).messageType == RequestVerificationService::FailedAcceptanceReport);
 	}
 
 	SECTION("One byte larger than the largest request") {

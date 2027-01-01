@@ -126,7 +126,7 @@ int main() {
 
 	RequestVerificationService& reqVerifService = Services.requestVerification;
 
-	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, 3);
+	Message request(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
 	request.acknowledgementFlags = 0b1111;
 	reqVerifService.successAcceptanceVerification(request);
 	reqVerifService.failAcceptanceVerification(request, ErrorHandler::UnknownAcceptanceError);
