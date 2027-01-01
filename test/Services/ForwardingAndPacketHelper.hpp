@@ -77,6 +77,11 @@ namespace ForwardingAndPacketHelper {
 	void validAllReportsOfApp(Message& request);
 
 	/**
+	 * Check the selected reports for the hosting application against every reporting service.
+	 */
+	void checkAllReportsOfApp(const ApplicationProcessConfiguration& configuration);
+
+	/**
 	 * Appends a request for validInvalidApplications. The first two application processes ask for all their report
 	 * types, and the third for the report types of services.
 	 */

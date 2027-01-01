@@ -321,14 +321,7 @@ TEST_CASE("Add report types to the Application Process Configuration") {
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::hasNoErrors());
-		auto& definitions = realTimeForwarding.applicationProcessConfiguration.definitions;
-		REQUIRE(definitions.size() == ECSSMaxServiceTypeDefinitions);
-
-		for (auto serviceType: ForwardingAndPacketHelper::allServices) {
-			REQUIRE(std::equal(definitions[std::make_pair(ApplicationId, serviceType)].begin(),
-			                   definitions[std::make_pair(ApplicationId, serviceType)].end(),
-			                   AllReportTypes::findReportTypes(serviceType).begin()));
-		}
+		ForwardingAndPacketHelper::checkAllReportsOfApp(realTimeForwarding.applicationProcessConfiguration);
 
 		ServiceTests::reset();
 	}

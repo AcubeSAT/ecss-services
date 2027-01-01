@@ -18,6 +18,7 @@
 #include "Services/StorageAndRetrievalService.hpp"
 #include "Services/TestService.hpp"
 #include "Services/TimeBasedSchedulingService.hpp"
+#include "etl/algorithm.h"
 
 namespace AllReportTypes {
 	[[maybe_unused]] constexpr MessageTypeNum ST01Reports[] = {
@@ -164,12 +165,14 @@ namespace AllReportTypes {
 	constexpr etl::span<const ServiceReportTypes> MessagesOfService(ReportingServices);
 
 	ReportTypes findReportTypes(ServiceTypeNum serviceType) {
-		for (const auto& service: ReportingServices) {
-			if (service.serviceType == serviceType) {
-				return service.reportTypes;
-			}
+		const auto HasServiceType = [serviceType](const ServiceReportTypes& service) {
+			return service.serviceType == serviceType;
+		};
+		const auto* reportingService = etl::find_if(std::begin(ReportingServices), std::end(ReportingServices), HasServiceType);
+		if (reportingService == std::end(ReportingServices)) {
+			return {};
 		}
-		return {};
+		return reportingService->reportTypes;
 	}
 
 } // namespace AllReportTypes

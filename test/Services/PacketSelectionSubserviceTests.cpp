@@ -422,14 +422,7 @@ TEST_CASE("Add report types to the packet selection subservice") {
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::count() == 0);
-		auto& definitions = packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions;
-		REQUIRE(definitions.size() == ECSSMaxServiceTypeDefinitions);
-
-		for (auto serviceType: ForwardingAndPacketHelper::allServices) {
-			REQUIRE(std::equal(definitions[std::make_pair(ApplicationId, serviceType)].begin(),
-			                   definitions[std::make_pair(ApplicationId, serviceType)].end(),
-			                   AllReportTypes::findReportTypes(serviceType).begin()));
-		}
+		ForwardingAndPacketHelper::checkAllReportsOfApp(packetSelection.packetStoreAppProcessConfig.at(packetStoreID));
 
 		resetPacketSelection();
 	}
