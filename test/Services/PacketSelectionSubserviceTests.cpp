@@ -633,9 +633,15 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 	}
 
 	SECTION("Empty the application process storage-control configuration (N1 = 0)") {
+		constexpr uint8_t OtherPacketStoreSuffix = '2';
 		auto packetStoreID = addPacketStoreToPacketSelection();
+		auto otherPacketStoreID = addPacketStoreToPacketSelection(OtherPacketStoreSuffix);
 		populatePacketSelection(packetStoreID, ApplicationId);
-		REQUIRE(packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions.size() == std::size(ForwardingAndPacketHelper::services));
+		populatePacketSelection(otherPacketStoreID, ApplicationId);
+		auto& configurations = packetSelection.packetStoreAppProcessConfig;
+		REQUIRE(configurations[packetStoreID].definitions.size() == std::size(ForwardingAndPacketHelper::services));
+		const auto& forwarding = Services.realTimeForwarding.applicationProcessConfiguration;
+		REQUIRE(forwarding.isApplicationEnabled(ApplicationId));
 
 		Message request(StorageAndRetrievalService::ServiceType,
 		                StorageAndRetrievalService::MessageType::DeleteReportTypesFromAppProcessConfiguration,
@@ -646,7 +652,9 @@ TEST_CASE("Delete report types from the packet selection subservice") {
 		MessageParser::execute(request);
 
 		CHECK(ServiceTests::count() == 0);
-		REQUIRE(packetSelection.packetStoreAppProcessConfig[packetStoreID].definitions.empty());
+		CHECK(configurations[packetStoreID].definitions.empty());
+		CHECK(configurations[otherPacketStoreID].definitions.size() == std::size(ForwardingAndPacketHelper::services));
+		CHECK(forwarding.isApplicationEnabled(ApplicationId));
 
 		resetPacketSelection();
 	}

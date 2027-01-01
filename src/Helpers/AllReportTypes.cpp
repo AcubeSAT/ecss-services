@@ -164,14 +164,12 @@ namespace AllReportTypes {
 	constexpr etl::span<const ServiceReportTypes> MessagesOfService(ReportingServices);
 
 	ReportTypes findReportTypes(ServiceTypeNum serviceType) {
-		const auto HasServiceType = [serviceType](const ServiceReportTypes& service) {
-			return service.serviceType == serviceType;
-		};
-		const auto* reportingService = std::find_if(std::begin(ReportingServices), std::end(ReportingServices), HasServiceType);
-		if (reportingService == std::end(ReportingServices)) {
-			return {};
+		for (const auto& service: ReportingServices) {
+			if (service.serviceType == serviceType) {
+				return service.reportTypes;
+			}
 		}
-		return reportingService->reportTypes;
+		return {};
 	}
 
 } // namespace AllReportTypes

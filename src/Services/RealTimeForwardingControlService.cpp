@@ -7,86 +7,14 @@ void RealTimeForwardingControlService::addReportTypesToAppProcessConfiguration(M
 	if (!request.assertTC(ServiceType, MessageType::AddReportTypesToAppProcessConfiguration)) {
 		return;
 	}
-	uint8_t const numOfApplications = request.readUint8();
-
-	for (uint8_t currentApplicationNumber = 0; currentApplicationNumber < numOfApplications; currentApplicationNumber++) {
-		const ApplicationProcessId applicationID = request.read<ApplicationProcessId>();
-		uint8_t const numOfServices = request.readUint8();
-
-		if (not applicationProcessConfiguration.checkApplicationOfAppProcessConfigValid(request, applicationID,
-		numOfServices, controlledApplications)) {
-			continue;
-		}
-
-		if (numOfServices == 0) {
-			applicationProcessConfiguration.addAllReportsOfApplication(applicationID);
-			continue;
-		}
-
-		for (uint8_t currentServiceNumber = 0; currentServiceNumber < numOfServices; currentServiceNumber++) {
-			const ServiceTypeNum serviceType = request.read<ServiceTypeNum>();
-			uint8_t const numOfMessages = request.readUint8();
-
-			if (not applicationProcessConfiguration.checkServiceCanBeAdded(request, numOfMessages, serviceType)) {
-				continue;
-			}
-
-			if (numOfMessages == 0) {
-				applicationProcessConfiguration.addAllReportsOfService(applicationID, serviceType);
-				continue;
-			}
-
-			for (uint8_t currentMessageNumber = 0; currentMessageNumber < numOfMessages; currentMessageNumber++) {
-				MessageTypeNum const messageType = request.read<MessageTypeNum>();
-
-				applicationProcessConfiguration.checkAndAddReport(request, applicationID, serviceType, messageType);
-			}
-		}
-	}
+	applicationProcessConfiguration.addReportTypes(request, controlledApplications);
 }
 
 void RealTimeForwardingControlService::deleteReportTypesFromAppProcessConfiguration(Message& request) {
 	if (!request.assertTC(ServiceType, MessageType::DeleteReportTypesFromAppProcessConfiguration)) {
 		return;
 	}
-
-	uint8_t const numOfApplications = request.readUint8();
-	if (numOfApplications == 0) {
-		applicationProcessConfiguration.definitions.clear();
-		return;
-	}
-
-	for (uint8_t currentApplicationNumber = 0; currentApplicationNumber < numOfApplications; currentApplicationNumber++) {
-		const ApplicationProcessId applicationID = request.read<ApplicationProcessId>();
-		uint8_t const numOfServices = request.readUint8();
-
-		if (numOfServices == 0) {
-			applicationProcessConfiguration.deleteApplicationProcess(request, applicationID);
-			continue;
-		}
-		if (not applicationProcessConfiguration.checkApplicationInConfiguration(request, applicationID, numOfServices)) {
-			continue;
-		}
-
-		for (uint8_t currentServiceNumber = 0; currentServiceNumber < numOfServices; currentServiceNumber++) {
-			const ServiceTypeNum serviceType = request.read<ServiceTypeNum>();
-			uint8_t const numOfMessages = request.readUint8();
-
-			if (numOfMessages == 0) {
-				applicationProcessConfiguration.deleteServiceType(request, applicationID, serviceType);
-				continue;
-			}
-			if (not applicationProcessConfiguration.checkServiceTypeInConfiguration(request, applicationID, serviceType, numOfMessages)) {
-				continue;
-			}
-
-			for (uint8_t currentMessageNumber = 0; currentMessageNumber < numOfMessages; currentMessageNumber++) {
-				const MessageTypeNum messageType = request.read<MessageTypeNum>();
-
-				applicationProcessConfiguration.deleteReportType(request, applicationID, serviceType, messageType);
-			}
-		}
-	}
+	applicationProcessConfiguration.deleteReportTypes(request);
 }
 
 void RealTimeForwardingControlService::reportAppProcessConfigurationContent(const Message& request) {
