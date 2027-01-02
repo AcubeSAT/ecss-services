@@ -66,9 +66,9 @@ private:
 		SequenceCount sequenceCount = 0; ///< Packet sequence count
 		ApplicationProcessUserId sourceID = 0;       ///< Packet source ID
 
-		bool operator!=(const RequestID& rightSide) const {
-			return (sequenceCount != rightSide.sequenceCount) or (applicationID != rightSide.applicationID) or
-			       (sourceID != rightSide.sourceID);
+		bool operator==(const RequestID& rightSide) const {
+			return (sequenceCount == rightSide.sequenceCount) and (applicationID == rightSide.applicationID) and
+			       (sourceID == rightSide.sourceID);
 		}
 	};
 

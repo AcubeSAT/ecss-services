@@ -129,8 +129,8 @@ TimeBasedSchedulingService::RequestID TimeBasedSchedulingService::readRequestID(
 }
 
 TimeBasedSchedulingService::ScheduledActivities::iterator TimeBasedSchedulingService::findActivity(const RequestID& requestID) {
-	return etl::find_if_not(scheduledActivities.begin(), scheduledActivities.end(), [&requestID](const ScheduledActivity& activity) {
-		return requestID != activity.requestID;
+	return etl::find_if(scheduledActivities.begin(), scheduledActivities.end(), [&requestID](const ScheduledActivity& activity) {
+		return requestID == activity.requestID;
 	});
 }
 
