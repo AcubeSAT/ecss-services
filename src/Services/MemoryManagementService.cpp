@@ -74,25 +74,19 @@ void MemoryManagementService::loadRawData(Message& request) {
 	}
 }
 
-void MemoryManagementService::RawDataMemoryManagement::dumpRawData(Message& request) {
-	if (!request.assertTC(ServiceType, MessageType::DumpRawMemoryData)) {
-		return;
-	}
-
-	Message report = mainService.createTM(MemoryManagementService::MessageType::DumpRawMemoryDataReport);
-
-	MemoryId memoryID = request.read<MemoryId>();
+void MemoryManagementService::RawDataMemoryManagement::reportRawData(Message& request) {
+	const bool dump = request.messageType == DumpRawMemoryData;
+	Message report = mainService.createTM(dump ? DumpRawMemoryDataReport : CheckRawMemoryDataReport);
+	const MemoryId memoryID = request.read<MemoryId>();
 
 	auto memoryOpt = mainService.getMemoryFromId(memoryID);
 
 	if (!memoryOpt.has_value()) {
-		// @todo(#257): Send a failed start of execution
 		return;
 	}
 
 	const auto& memory = memoryOpt.value().get();
 
-	etl::array<ReadData, ECSSMaxStringSize> readData = {};
 	uint16_t const iterationCount = request.readUint16();
 
 	report.append<MemoryId>(memoryID);
@@ -102,7 +96,7 @@ void MemoryManagementService::RawDataMemoryManagement::dumpRawData(Message& requ
 		const MemoryAddress memoryAddress = request.read<MemoryAddress>();
 		const MemoryDataLength readLength = request.read<MemoryDataLength>();
 
-		if (readLength > readData.size()) {
+		if (readLength > ECSSMaxStringSize) {
 			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::UnableToHandleMemoryDataLength);
 			continue;
 		}
@@ -112,67 +106,39 @@ void MemoryManagementService::RawDataMemoryManagement::dumpRawData(Message& requ
 			continue;
 		}
 
-		for (std::size_t i = 0; i < readLength; i++) {
-			readData[i] = memory.readData(memoryAddress, i);
+		report.append<MemoryAddress>(memoryAddress);
+		etl::span<uint8_t> data;
+		if (dump) {
+			data = report.reserveOctetString(readLength);
+		} else {
+			report.append<MemoryDataLength>(readLength);
 		}
 
-		report.append<MemoryAddress>(memoryAddress);
-		report.appendOctetString(String<ECSSMaxFixedOctetStringSize>(readData.data(), readLength));
-		report.append<CRCSize>(CRCHelper::calculateCRC(readData.data(), readLength));
+		CRCHelper::Engine checksum;
+		for (std::size_t i = 0; i < readLength; i++) {
+			const ReadData byte = memory.readData(memoryAddress, i);
+			checksum.add(byte);
+			if (not data.empty()) {
+				data[i] = byte;
+			}
+		}
+		report.append<CRCSize>(checksum.value());
 	}
 
 	mainService.handleMessage(report);
 	request.resetRead();
 }
 
+void MemoryManagementService::RawDataMemoryManagement::dumpRawData(Message& request) {
+	if (request.assertTC(ServiceType, DumpRawMemoryData)) {
+		reportRawData(request);
+	}
+}
+
 void MemoryManagementService::RawDataMemoryManagement::checkRawData(Message& request) {
-	if (!request.assertTC(ServiceType, MessageType::CheckRawMemoryData)) {
-		return;
+	if (request.assertTC(ServiceType, CheckRawMemoryData)) {
+		reportRawData(request);
 	}
-
-	Message report = mainService.createTM(MemoryManagementService::MessageType::CheckRawMemoryDataReport);
-	const MemoryId memoryID = request.read<MemoryId>();
-
-	auto memoryOpt = mainService.getMemoryFromId(memoryID);
-
-	if (!memoryOpt.has_value()) {
-		// @todo(#257): Send a failed start of execution
-		return;
-	}
-
-	auto& memory = memoryOpt.value().get();
-
-	etl::array<ReadData, ECSSMaxStringSize> readData = {};
-	uint16_t const iterationCount = request.readUint16();
-
-	report.append<MemoryId>(memoryID);
-	report.appendUint16(iterationCount);
-
-	for (std::size_t j = 0; j < iterationCount; j++) {
-		const MemoryAddress memoryAddress = request.read<MemoryAddress>();
-		const MemoryDataLength readLength = request.read<MemoryDataLength>();
-
-		if (readLength > readData.size()) {
-			ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::UnableToHandleMemoryDataLength);
-			continue;
-		}
-		if (!memory.isValidAddress(memoryAddress) ||
-		    !memory.isValidAddress(memoryAddress + readLength)) {
-			ErrorHandler::reportError(request, ErrorHandler::AddressOutOfRange);
-			continue;
-		}
-
-		for (std::size_t i = 0; i < readLength; i++) {
-			readData[i] = memory.readData(memoryAddress, i);
-		}
-
-		report.append<MemoryAddress>(memoryAddress);
-		report.append<MemoryDataLength>(readLength);
-		report.append<CRCSize>(CRCHelper::calculateCRC(readData.data(), readLength));
-	}
-
-	mainService.handleMessage(report);
-	request.resetRead();
 }
 
 #ifdef SERVICE_MEMORY_OBJECTS

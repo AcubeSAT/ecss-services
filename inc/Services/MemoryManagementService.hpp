@@ -55,6 +55,11 @@ public:
 	private:
 		MemoryManagementService& mainService; // NOLINT(cppcoreguidelines-avoid-const-or-ref-data-members) // Used to access main class's members
 
+		/**
+		 * Report the requested raw memory areas in TM[6,6] or their checksums in TM[6,10].
+		 */
+		void reportRawData(Message& request);
+
 	public:
 		explicit RawDataMemoryManagement(MemoryManagementService& parent);
 
