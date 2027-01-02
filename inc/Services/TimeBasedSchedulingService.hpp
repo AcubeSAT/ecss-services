@@ -96,15 +96,32 @@ private:
 	 */
 	inline static constexpr uint16_t ReleaseTimeSize = sizeof(uint32_t);
 
+	using ScheduledActivities = etl::list<ScheduledActivity, ECSSMaxNumberOfTimeSchedActivities>;
+
 	/**
 	 * @brief Hold the scheduled activities
 	 *
 	 * @details The scheduled activities in this list are ordered by their release time, as the
 	 * standard requests.
 	 */
-	etl::list<ScheduledActivity, ECSSMaxNumberOfTimeSchedActivities> scheduledActivities;
+	ScheduledActivities scheduledActivities;
 
 	using ScheduledActivityReferences = etl::reference_flat_multiset<const ScheduledActivity, ECSSMaxNumberOfTimeSchedActivities>;
+
+	/**
+	 * Read one request identifier in the order specified by ST[11].
+	 */
+	static RequestID readRequestID(Message& request);
+
+	/**
+	 * Find the scheduled activity for a request identifier.
+	 */
+	ScheduledActivities::iterator findActivity(const RequestID& requestID);
+
+	/**
+	 * Send a detailed or summary report for the requested activities.
+	 */
+	void reportActivitiesByID(Message& request);
 
 	/**
 	 * @brief Define a friend in order to be able to access private members during testing
