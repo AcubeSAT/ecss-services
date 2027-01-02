@@ -21,6 +21,7 @@ TEST_CASE("Informative Event Report TM[5,1]", "[service][st05]") {
 	// Checks for the data-members of the report Message created
 	CHECK(report.serviceType == EventReportService::ServiceType);
 	CHECK(report.messageType == EventReportService::MessageType::InformativeEventReport);
+	CHECK(eventReportService.lastInformativeReportTime == report.timeTag);
 	CHECK(report.packetType == Message::TM); // packet type(TM = 0, TC = 1)
 	REQUIRE(report.dataSize == ECSSEventDataAuxiliaryMaxSize + sizeof(EventDefinitionId));
 	// Check for the value that is stored in <<data>> array(data-member of object response)
@@ -39,6 +40,7 @@ TEST_CASE("Low Severity Anomaly Report TM[5,2]", "[service][st05]") {
 	// Checks for the data-members of the report Message created
 	CHECK(report.serviceType == EventReportService::ServiceType);
 	CHECK(report.messageType == EventReportService::MessageType::LowSeverityAnomalyReport);
+	CHECK(eventReportService.lastLowSeverityReportTime == report.timeTag);
 	CHECK(report.packetType == Message::TM); // packet type(TM = 0, TC = 1)
 	REQUIRE(report.dataSize == ECSSEventDataAuxiliaryMaxSize + sizeof(EventDefinitionId));
 	// Check for the value that is stored in <<data>> array(data-member of object response)
@@ -57,6 +59,7 @@ TEST_CASE("Medium Severity Anomaly Report TM[5,3]", "[service][st05]") {
 	// Checks for the data-members of the report Message created
 	CHECK(report.serviceType == EventReportService::ServiceType);
 	CHECK(report.messageType == EventReportService::MessageType::MediumSeverityAnomalyReport);
+	CHECK(eventReportService.lastMediumSeverityReportTime == report.timeTag);
 	CHECK(report.packetType == Message::TM); // packet type(TM = 0, TC = 1)
 	REQUIRE(report.dataSize == ECSSEventDataAuxiliaryMaxSize + sizeof(EventDefinitionId));
 	// Check for the value that is stored in <<data>> array(data-member of object response)
@@ -75,12 +78,65 @@ TEST_CASE("High Severity Anomaly Report TM[5,4]", "[service][st05]") {
 	// Checks for the data-members of the report Message created
 	CHECK(report.serviceType == EventReportService::ServiceType);
 	CHECK(report.messageType == EventReportService::MessageType::HighSeverityAnomalyReport);
+	CHECK(eventReportService.lastHighSeverityReportTime == report.timeTag);
 	CHECK(report.packetType == Message::TM); // packet type(TM = 0, TC = 1)
 	REQUIRE(report.dataSize == ECSSEventDataAuxiliaryMaxSize + sizeof(EventDefinitionId));
 	// Check for the value that is stored in <<data>> array(data-member of object response)
 	CHECK(report.read<EventDefinitionId>() == 1);
 	report.readCString(checkString, 10);
 	CHECK(strcmp(checkString, eventReportData) == 0);
+}
+
+TEST_CASE("Keep the last event report time for each severity", "[service][st05]") {
+	const UTCTimestamp Epoch(Time::Epoch.year, Time::Epoch.month, Time::Epoch.day, 0, 0, 0);
+	ServiceTests::setMockTime(Epoch);
+	eventReportService.raiseEvent(EventReportService::WWDGReset, "");
+	REQUIRE(eventReportService.lastLowSeverityReportTime == Time::DefaultCUC{});
+
+	ServiceTests::resetMockTime();
+	eventReportService.raiseEvent(EventReportService::MCUStart, "");
+	REQUIRE(ServiceTests::count() == 2);
+	CHECK(eventReportService.lastLowSeverityReportTime == Time::DefaultCUC{});
+	CHECK(eventReportService.lastHighSeverityReportTime == ServiceTests::get(1).timeTag);
+
+	ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
+	eventReportService.raiseEvent(EventReportService::ParameterOutOfLimits, "");
+	ServiceTests::resetMockTime();
+	eventReportService.listOfDisabledEventsReport();
+	REQUIRE(ServiceTests::count() == 4);
+	CHECK(eventReportService.lastLowSeverityReportTime == ServiceTests::get(2).timeTag);
+	CHECK(eventReportService.lastHighSeverityReportTime == ServiceTests::get(1).timeTag);
+	CHECK_FALSE(eventReportService.lastInformativeReportTime.has_value());
+	CHECK_FALSE(eventReportService.lastMediumSeverityReportTime.has_value());
+
+	Services.reset();
+	CHECK_FALSE(eventReportService.lastLowSeverityReportTime.has_value());
+	CHECK_FALSE(eventReportService.lastHighSeverityReportTime.has_value());
+}
+
+TEST_CASE("Keep the time of an event report with forwarding disabled", "[service][st05][st14]") {
+	Services.realTimeForwarding.applicationProcessConfiguration.definitions.clear();
+	eventReportService.raiseEvent(EventReportService::AssertionFail, "");
+
+	CHECK(ServiceTests::count() == 0);
+	CHECK(eventReportService.lastMediumSeverityReportTime == Time::DefaultCUC(ServiceTests::getMockTime()));
+}
+
+TEST_CASE("Do not count an event report without a message type counter", "[service][st05]") {
+	for (ApplicationProcessUserId destination = 0; destination < ECSSTotalMessageTypes; destination++) {
+		const auto Counter = Services.getAndUpdateMessageTypeCounter(
+		    EventReportService::ServiceType, EventReportService::InformativeEventReport, destination);
+		REQUIRE(Counter.has_value());
+	}
+
+	eventReportService.raiseEvent(EventReportService::AssertionFail, "");
+
+	CHECK(ServiceTests::thrownError(ErrorHandler::MapFull));
+	CHECK(ServiceTests::count() == 0);
+	CHECK(eventReportService.mediumSeverityEventCount == 1);
+	CHECK(eventReportService.mediumSeverityReportCount == 0);
+	CHECK(eventReportService.lastMediumSeverityReportID == UnknownEventDefinitionId);
+	CHECK_FALSE(eventReportService.lastMediumSeverityReportTime.has_value());
 }
 
 TEST_CASE("Enable Report Generation TC[5,5]", "[service][st05]") {
