@@ -28,8 +28,8 @@ bool EventReportService::isNumberOfEventsValid(uint16_t tcNumberOfEvents) {
 	return true;
 }
 
-void EventReportService::sendEventReport(MessageType type, EventDefinitionId eventID,
-                                         const String<ECSSEventDataAuxiliaryMaxSize>& data) {
+EventReportService::ReportTime EventReportService::sendEventReport(MessageType type, EventDefinitionId eventID,
+                                                                   const String<ECSSEventDataAuxiliaryMaxSize>& data) {
 	Message report = createTM(type);
 	report.append<EventDefinitionId>(eventID);
 	report.appendEventData(data);
@@ -38,12 +38,18 @@ void EventReportService::sendEventReport(MessageType type, EventDefinitionId eve
 	Services.eventAction.executeAction(eventID);
 #endif
 
-	handleMessage(report);
+	if (not handleMessage(report)) {
+		return etl::nullopt;
+	}
+	return report.timeTag;
 }
 
 void EventReportService::informativeEventReport(Event eventID, const String<ECSSEventDataAuxiliaryMaxSize>& data) {
-	if (validateParameters(eventID) && enabledEvents.test(eventID)) {
-		sendEventReport(MessageType::InformativeEventReport, eventID, data);
+	if (!validateParameters(eventID) || !enabledEvents.test(eventID)) {
+		return;
+	}
+	if (const auto TimeTag = sendEventReport(MessageType::InformativeEventReport, eventID, data)) {
+		lastInformativeReportTime = *TimeTag;
 	}
 }
 
@@ -52,10 +58,13 @@ void EventReportService::lowSeverityAnomalyReport(Event eventID, const String<EC
 		return;
 	}
 	lowSeverityEventCount++;
-	if (enabledEvents.test(eventID)) {
+	if (!enabledEvents.test(eventID)) {
+		return;
+	}
+	if (const auto TimeTag = sendEventReport(MessageType::LowSeverityAnomalyReport, eventID, data)) {
 		lowSeverityReportCount++;
 		lastLowSeverityReportID = static_cast<EventDefinitionId>(eventID);
-		sendEventReport(MessageType::LowSeverityAnomalyReport, eventID, data);
+		lastLowSeverityReportTime = *TimeTag;
 	}
 }
 
@@ -64,10 +73,13 @@ void EventReportService::mediumSeverityAnomalyReport(Event eventID, const String
 		return;
 	}
 	mediumSeverityEventCount++;
-	if (enabledEvents.test(eventID)) {
+	if (!enabledEvents.test(eventID)) {
+		return;
+	}
+	if (const auto TimeTag = sendEventReport(MessageType::MediumSeverityAnomalyReport, eventID, data)) {
 		mediumSeverityReportCount++;
 		lastMediumSeverityReportID = static_cast<EventDefinitionId>(eventID);
-		sendEventReport(MessageType::MediumSeverityAnomalyReport, eventID, data);
+		lastMediumSeverityReportTime = *TimeTag;
 	}
 }
 
@@ -76,10 +88,13 @@ void EventReportService::highSeverityAnomalyReport(Event eventID, const String<E
 		return;
 	}
 	highSeverityEventCount++;
-	if (enabledEvents.test(eventID)) {
+	if (!enabledEvents.test(eventID)) {
+		return;
+	}
+	if (const auto TimeTag = sendEventReport(MessageType::HighSeverityAnomalyReport, eventID, data)) {
 		highSeverityReportCount++;
 		lastHighSeverityReportID = static_cast<EventDefinitionId>(eventID);
-		sendEventReport(MessageType::HighSeverityAnomalyReport, eventID, data);
+		lastHighSeverityReportTime = *TimeTag;
 	}
 }
 
