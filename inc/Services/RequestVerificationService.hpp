@@ -181,5 +181,11 @@ public:
 	 * @param report Contains the appended bits to be stored
 	 */
 	void assembleReportMessage(const Message& request, Message& report);
+
+private:
+	/**
+	 * Send a verification failure with only the request identifier and error code.
+	 */
+	void sendFailureReport(const Message& request, MessageType type, ErrorCode errorCode);
 };
 #endif // ECSS_SERVICES_REQUESTVERIFICATIONSERVICE_HPP
