@@ -57,6 +57,7 @@ public:
 
 		/**
 		 * Report the requested raw memory areas in TM[6,6] or their checksums in TM[6,10].
+		 * @todo (#257) Report a failed start of execution for an unknown memory ID.
 		 */
 		void reportRawData(Message& request);
 
