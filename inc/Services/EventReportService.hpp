@@ -2,7 +2,9 @@
 #define ECSS_SERVICES_EVENTREPORTSERVICE_HPP
 
 #include <etl/bitset.h>
+#include <etl/optional.h>
 #include "Service.hpp"
+#include "Time/TimeStamp.hpp"
 
 /**
  * Implementation of ST[05] event reporting service
@@ -97,6 +99,16 @@ public:
     uint16_t lastMediumSeverityReportID = LastElementID;
 
     uint16_t lastHighSeverityReportID = LastElementID;
+
+    /**
+     * Generation time of the last report at each severity (ECSS 6.5.6a.1(e)).
+     * Leave the time unset until the first report of that severity.
+     */
+    using ReportTime = etl::optional<Time::DefaultCUC>;
+    ReportTime lastInformativeReportTime;
+    ReportTime lastLowSeverityReportTime;
+    ReportTime lastMediumSeverityReportTime;
+    ReportTime lastHighSeverityReportTime;
 
     EventReportService()
     {
@@ -282,6 +294,20 @@ public:
      * @param message Contains the necessary parameters to call the suitable subservice
      */
     void execute(Message& message);
+
+private:
+    /**
+     * Run the configured ST[19] action before sending the report for an enabled event.
+     *
+     * @return The report time tag, or etl::nullopt if finalization failed.
+     */
+    ReportTime sendEventReport(MessageType type, EventDefinitionId eventID,
+                               const String<ECSSEventDataAuxiliaryMaxSize>& data);
+
+    /**
+     * Enable or disable report generation for the event IDs in TC[5,5] or TC[5,6].
+     */
+    void setReportGeneration(Message& message, bool enabled);
 };
 
 #endif // ECSS_SERVICES_EVENTREPORTSERVICE_HPP

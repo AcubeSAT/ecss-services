@@ -1,9 +1,9 @@
 #include "Service.hpp"
 #include "ServicePool.hpp"
 
-void Service::handleMessage(Message& message) {
+bool Service::handleMessage(Message& message) {
 	if (not message.finalize()) {
-		return;
+		return false;
 	}
 
 	platformSpecificHandleMessage(message);
@@ -20,6 +20,7 @@ void Service::handleMessage(Message& message) {
 #else
 	releaseMessage(message);
 #endif
+	return true;
 }
 
 void Service::sendIdlePacket() {

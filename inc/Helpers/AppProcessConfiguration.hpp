@@ -52,6 +52,18 @@ public:
 	etl::flat_map<AppServiceKey, ReportTypeDefinitions, ECSSMaxApplicationsServicesCombinations> definitions;
 
 	/**
+	 * Add the report types from TC[14,1] or TC[15,3] for the controlled application processes.
+	 * Start at the application process count in \p request.
+	 */
+	void addReportTypes(Message& request, const etl::span<const ApplicationProcessId>& controlledApplications);
+
+	/**
+	 * Delete the report types from TC[14,2] or TC[15,4].
+	 * Start at the application process count in \p request. Clear this configuration if the count is zero.
+	 */
+	void deleteReportTypes(Message& request);
+
+	/**
 	 * Adds all report types of the specified application process definition, to the application process configuration.
 	 * Existing definitions of those service types are replaced.
 	 */
