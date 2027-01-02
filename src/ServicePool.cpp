@@ -13,7 +13,8 @@ uint16_t* ServicePool::findOrCreateCounter(ServiceTypeNum serviceType, MessageTy
 ServicePool::ServicePool() {
 	for (const auto& [serviceType, reportTypes]: AllReportTypes::MessagesOfService) {
 		for (const auto reportType: reportTypes) {
-			if (not ASSERT_INTERNAL(reserveMessageTypeCounter(serviceType, reportType, 0), ErrorHandler::MapFull)) {
+			const bool Reserved = reserveMessageTypeCounter(serviceType, reportType, 0);
+			if (not ASSERT_INTERNAL(Reserved, ErrorHandler::MapFull)) {
 				return;
 			}
 		}
