@@ -52,9 +52,11 @@ protected:
 	}
 
 	/**
-	 * Finalizes a message, lets ST[15] store it, and releases it if ST[14] forwards it
+	 * Finalize the message for storage by ST[15] and forwarding by ST[14].
+	 *
+	 * @return True on successful finalization, even with forwarding disabled.
 	 */
-	void handleMessage(Message& message);
+	bool handleMessage(Message& message);
 
 	/**
 	 * This function declared only to remind us that every service must have a function like

@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -223,6 +224,39 @@ TEST_CASE("TC[6,9]", "[service][st06]") {
 	CHECK(checksum == CRCHelper::calculateCRC(testString_2, readSize));
 }
 
+TEST_CASE("Dump and check raw memory areas of zero and maximum length", "[service][st06]") {
+	ServiceTests::reset();
+	const auto type = GENERATE(MemoryManagementService::DumpRawMemoryData, MemoryManagementService::CheckRawMemoryData);
+	const auto length = GENERATE(MemoryDataLength{0}, ECSSMaxStringSize);
+	constexpr MemoryAddress StartAddress = 0;
+	constexpr uint16_t OneArea = 1;
+	auto bytes = testMemory.getDummyArea().first(length);
+	std::iota(bytes.begin(), bytes.end(), 0);
+
+	Message request(MemoryManagementService::ServiceType, type, Message::TC, ApplicationId);
+	request.append<MemoryId>(TEST_MEMORY);
+	request.appendUint16(OneArea);
+	request.append<MemoryAddress>(StartAddress);
+	request.append<MemoryDataLength>(length);
+	MessageParser::execute(request);
+
+	REQUIRE(ServiceTests::hasOneMessage());
+	Message report = ServiceTests::get(0);
+	CHECK(report.read<MemoryId>() == TEST_MEMORY);
+	CHECK(report.readUint16() == OneArea);
+	CHECK(report.read<MemoryAddress>() == StartAddress);
+	if (type == MemoryManagementService::DumpRawMemoryData) {
+		CHECK(report.messageType == MemoryManagementService::DumpRawMemoryDataReport);
+		const auto data = report.readOctetStringView();
+		REQUIRE(data.has_value());
+		CHECK(std::equal(data->begin(), data->end(), bytes.begin(), bytes.end()));
+	} else {
+		CHECK(report.messageType == MemoryManagementService::CheckRawMemoryDataReport);
+		CHECK(report.read<MemoryDataLength>() == length);
+	}
+	CHECK(report.read<CRCSize>() == CRCHelper::calculateCRC(bytes.data(), length));
+	CHECK(report.readPosition == report.dataSize);
+}
 
 constexpr const char* ObjectDirectory = "st06";
 

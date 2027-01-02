@@ -3,6 +3,8 @@
 #include <limits>
 #include "ForwardingAndPacketHelper.hpp"
 #include "Helpers/AllReportTypes.hpp"
+#include "catch2/catch_all.hpp"
+
 namespace ForwardingAndPacketHelper {
 	/**
 	 * In validInvalidAllReportsOfService and validInvalidAllReportsOfApp, the first application processes that ask for
@@ -114,6 +116,22 @@ namespace ForwardingAndPacketHelper {
 		for (auto appID: applications) {
 			request.append<ApplicationProcessId>(appID);
 			request.appendUint8(AllServiceTypes);
+		}
+	}
+
+	void checkAllReportsOfApp(const ApplicationProcessConfiguration& configuration) {
+		REQUIRE(configuration.definitions.size() == std::size(allServices));
+		for (const auto serviceType: allServices) {
+			CAPTURE(serviceType);
+			REQUIRE(configuration.isServiceAdded(ApplicationId, serviceType));
+		}
+
+		for (const auto& [serviceType, reportTypes]: AllReportTypes::MessagesOfService) {
+			CAPTURE(serviceType);
+			REQUIRE(not reportTypes.empty());
+			const auto Definition = configuration.definitions.find(std::make_pair(ApplicationId, serviceType));
+			REQUIRE(Definition != configuration.definitions.end());
+			CHECK(std::equal(Definition->second.begin(), Definition->second.end(), reportTypes.begin(), reportTypes.end()));
 		}
 	}
 

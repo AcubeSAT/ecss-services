@@ -2100,6 +2100,8 @@ TEST_CASE("Changing the packet store type to circular") {
 	}
 
 	SECTION("Failed changing of type to circular") {
+		const auto initialType = GENERATE(PacketStore::Bounded, PacketStore::Circular);
+		CAPTURE(initialType == PacketStore::Circular);
 		initializePacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
 		auto correctPacketStoreIds = validPacketStoreIds();
@@ -2109,7 +2111,7 @@ TEST_CASE("Changing the packet store type to circular") {
 		int count = 0;
 		for (auto& packetStoreId: correctPacketStoreIds) {
 			auto& packetStore = storageAndRetrieval.getPacketStore(packetStoreId);
-			packetStore.packetStoreType = PacketStore::Bounded;
+			packetStore.packetStoreType = initialType;
 			packetStore.storageEnabled = (count == 0);
 			setByTimeRangeRetrievalStatus(packetStore, count == 1);
 			packetStore.openRetrievalStatus = (count == 2) ? PacketStore::InProgress : PacketStore::Suspended;
@@ -2135,10 +2137,9 @@ TEST_CASE("Changing the packet store type to circular") {
 			CHECK(ServiceTests::countThrownErrors(expectedErrors[i]) == 1);
 		}
 
-		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[0]).packetStoreType == PacketStore::Bounded);
-		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[1]).packetStoreType == PacketStore::Bounded);
-		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[2]).packetStoreType == PacketStore::Bounded);
-		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[3]).packetStoreType == PacketStore::Bounded);
+		for (const auto& packetStoreId: correctPacketStoreIds) {
+			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).packetStoreType == initialType);
+		}
 
 		ServiceTests::reset();
 		Services.reset();
@@ -2188,6 +2189,8 @@ TEST_CASE("Changing the packet store type to bounded") {
 	}
 
 	SECTION("Failed changing of type to bounded") {
+		const auto initialType = GENERATE(PacketStore::Bounded, PacketStore::Circular);
+		CAPTURE(initialType == PacketStore::Bounded);
 		initializePacketStores();
 		REQUIRE(storageAndRetrieval.currentNumberOfPacketStores() == 4);
 		auto correctPacketStoreIds = validPacketStoreIds();
@@ -2196,7 +2199,7 @@ TEST_CASE("Changing the packet store type to bounded") {
 
 		int count = 0;
 		for (auto& packetStoreId: correctPacketStoreIds) {
-			storageAndRetrieval.getPacketStore(packetStoreId).packetStoreType = PacketStore::Circular;
+			storageAndRetrieval.getPacketStore(packetStoreId).packetStoreType = initialType;
 			storageAndRetrieval.getPacketStore(packetStoreId).storageEnabled = (count == 0);
 			setByTimeRangeRetrievalStatus(storageAndRetrieval.getPacketStore(packetStoreId), count == 1);
 			storageAndRetrieval.getPacketStore(packetStoreId).openRetrievalStatus =
@@ -2223,10 +2226,9 @@ TEST_CASE("Changing the packet store type to bounded") {
 			CHECK(ServiceTests::countThrownErrors(expectedErrors[i]) == 1);
 		}
 
-		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[0]).packetStoreType == PacketStore::Circular);
-		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[1]).packetStoreType == PacketStore::Circular);
-		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[2]).packetStoreType == PacketStore::Circular);
-		REQUIRE(storageAndRetrieval.getPacketStore(correctPacketStoreIds[3]).packetStoreType == PacketStore::Circular);
+		for (const auto& packetStoreId: correctPacketStoreIds) {
+			REQUIRE(storageAndRetrieval.getPacketStore(packetStoreId).packetStoreType == initialType);
+		}
 
 		ServiceTests::reset();
 		Services.reset();

@@ -693,6 +693,34 @@ TEST_CASE("Disable event-action function TC[19,9]", "[service][st19]") {
 	setEventActionFunction(false);
 }
 
+TEST_CASE("Execute the event action before sending TM[5,3]", "[service][st05][st19]") {
+	constexpr EventDefinitionId DefinitionID = EventReportService::AssertionFail;
+	const Message Action(TestService::ServiceType, TestService::MessageType::AreYouAliveTest, Message::TC, ApplicationId);
+	addEventAction(DefinitionID, Action);
+	enableEventAction(DefinitionID);
+
+	Services.eventReport.raiseEvent(DefinitionID, "");
+	REQUIRE(ServiceTests::count() == 2);
+	CHECK(ServiceTests::get(0).serviceType == TestService::ServiceType);
+	CHECK(ServiceTests::get(0).messageType == TestService::MessageType::AreYouAliveTestReport);
+	CHECK(ServiceTests::get(1).serviceType == EventReportService::ServiceType);
+	CHECK(ServiceTests::get(1).messageType == EventReportService::MessageType::MediumSeverityAnomalyReport);
+	CHECK(Services.eventReport.lastMediumSeverityReportTime == ServiceTests::get(1).timeTag);
+
+	Message disableReport(EventReportService::ServiceType,
+	                      EventReportService::MessageType::DisableReportGenerationOfEvents, Message::TC, ApplicationId);
+	disableReport.appendUint16(SingleDefinition);
+	disableReport.append<EventDefinitionId>(DefinitionID);
+	executeSuccessfully(disableReport);
+
+	ServiceTests::setMockTime(UTCTimestamp(2024, 4, 10, 10, 15, 0));
+	Services.eventReport.raiseEvent(DefinitionID, "");
+	CHECK(ServiceTests::count() == 2);
+	CHECK(Services.eventReport.mediumSeverityEventCount == 2);
+	CHECK(Services.eventReport.mediumSeverityReportCount == 1);
+	CHECK(Services.eventReport.lastMediumSeverityReportTime == ServiceTests::get(1).timeTag);
+}
+
 TEST_CASE("Execute a TC request", "[service][st19]") {
 	ServiceTests::reset();
 	SECTION("Action: Delete the event-action definition that follows it") {

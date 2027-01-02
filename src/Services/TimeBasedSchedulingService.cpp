@@ -120,6 +120,20 @@ void TimeBasedSchedulingService::timeShiftAllActivities(Message& request) {
 	}
 }
 
+TimeBasedSchedulingService::RequestID TimeBasedSchedulingService::readRequestID(Message& request) {
+	RequestID receivedRequestID;
+	receivedRequestID.sourceID = request.read<ApplicationProcessUserId>();
+	receivedRequestID.applicationID = request.read<ApplicationProcessId>();
+	receivedRequestID.sequenceCount = request.read<SequenceCount>();
+	return receivedRequestID;
+}
+
+TimeBasedSchedulingService::ScheduledActivities::iterator TimeBasedSchedulingService::findActivity(const RequestID& requestID) {
+	return etl::find_if(scheduledActivities.begin(), scheduledActivities.end(), [&requestID](const ScheduledActivity& activity) {
+		return requestID == activity.requestID;
+	});
+}
+
 void TimeBasedSchedulingService::timeShiftActivitiesByID(Message& request) {
 	if (!request.assertTC(ServiceType, MessageType::TimeShiftActivitiesById)) {
 		return;
@@ -131,15 +145,9 @@ void TimeBasedSchedulingService::timeShiftActivitiesByID(Message& request) {
 	etl::vector<ScheduledActivity*, ECSSMaxNumberOfTimeSchedActivities> activitiesToShift;
 	uint16_t iterationCount = request.readUint16();
 	while (iterationCount-- != 0) {
-		RequestID receivedRequestID;
-		receivedRequestID.sourceID = request.read<ApplicationProcessUserId>();
-		receivedRequestID.applicationID = request.read<ApplicationProcessId>();
-		receivedRequestID.sequenceCount = request.read<SequenceCount>();
+		const auto receivedRequestID = readRequestID(request);
 
-		auto requestIDMatch = etl::find_if_not(scheduledActivities.begin(), scheduledActivities.end(),
-		                                       [&receivedRequestID](ScheduledActivity const& currentElement) {
-			                                       return receivedRequestID != currentElement.requestID;
-		                                       });
+		const auto requestIDMatch = findActivity(receivedRequestID);
 
 		if (requestIDMatch == scheduledActivities.end()) {
 			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
@@ -167,15 +175,9 @@ void TimeBasedSchedulingService::deleteActivitiesByID(Message& request) {
 
 	uint16_t iterationCount = request.readUint16();
 	while (iterationCount-- != 0) {
-		RequestID receivedRequestID;
-		receivedRequestID.sourceID = request.read<ApplicationProcessUserId>();
-		receivedRequestID.applicationID = request.read<ApplicationProcessId>();
-		receivedRequestID.sequenceCount = request.read<SequenceCount>();
+		const auto receivedRequestID = readRequestID(request);
 
-		const auto requestIDMatch = etl::find_if_not(scheduledActivities.begin(), scheduledActivities.end(),
-		                                             [&receivedRequestID](ScheduledActivity const& currentElement) {
-			                                             return receivedRequestID != currentElement.requestID;
-		                                             });
+		const auto requestIDMatch = findActivity(receivedRequestID);
 
 		if (requestIDMatch != scheduledActivities.end()) {
 			scheduledActivities.erase(requestIDMatch);
@@ -205,29 +207,19 @@ void TimeBasedSchedulingService::timeBasedScheduleDetailReport(const ScheduledAc
 	handleMessage(report);
 }
 
-void TimeBasedSchedulingService::detailReportActivitiesByID(Message& request) {
-	if (!request.assertTC(ServiceType, MessageType::DetailReportActivitiesById)) {
-		return;
-	}
-
+void TimeBasedSchedulingService::reportActivitiesByID(Message& request) {
 	ScheduledActivityReferences matchedActivities;
 
 	uint16_t iterationCount = request.readUint16();
 	while (iterationCount-- != 0) {
-		RequestID receivedRequestID;
-		receivedRequestID.sourceID = request.read<ApplicationProcessUserId>();
-		receivedRequestID.applicationID = request.read<ApplicationProcessId>();
-		receivedRequestID.sequenceCount = request.read<SequenceCount>();
+		const auto receivedRequestID = readRequestID(request);
 
 		if (matchedActivities.full()) {
 			ErrorHandler::reportError(request, ErrorHandler::TimeBasedScheduleReportIsFull);
 			continue;
 		}
 
-		const auto requestIDMatch = etl::find_if_not(scheduledActivities.begin(), scheduledActivities.end(),
-		                                             [&receivedRequestID](ScheduledActivity const& currentElement) {
-			                                             return receivedRequestID != currentElement.requestID;
-		                                             });
+		const auto requestIDMatch = findActivity(receivedRequestID);
 
 		if (requestIDMatch != scheduledActivities.end()) {
 			matchedActivities.insert(*requestIDMatch);
@@ -236,41 +228,23 @@ void TimeBasedSchedulingService::detailReportActivitiesByID(Message& request) {
 		}
 	}
 
-	timeBasedScheduleDetailReport(matchedActivities);
+	if (request.messageType == DetailReportActivitiesById) {
+		timeBasedScheduleDetailReport(matchedActivities);
+	} else {
+		timeBasedScheduleSummaryReport(matchedActivities);
+	}
+}
+
+void TimeBasedSchedulingService::detailReportActivitiesByID(Message& request) {
+	if (request.assertTC(ServiceType, DetailReportActivitiesById)) {
+		reportActivitiesByID(request);
+	}
 }
 
 void TimeBasedSchedulingService::summaryReportActivitiesByID(Message& request) {
-	if (!request.assertTC(ServiceType, MessageType::ActivitiesSummaryReportById)) {
-		return;
+	if (request.assertTC(ServiceType, ActivitiesSummaryReportById)) {
+		reportActivitiesByID(request);
 	}
-
-	ScheduledActivityReferences matchedActivities;
-
-	uint16_t iterationCount = request.readUint16();
-	while (iterationCount-- != 0) {
-		RequestID receivedRequestID;
-		receivedRequestID.sourceID = request.read<ApplicationProcessUserId>();
-		receivedRequestID.applicationID = request.read<ApplicationProcessId>();
-		receivedRequestID.sequenceCount = request.read<SequenceCount>();
-
-		if (matchedActivities.full()) {
-			ErrorHandler::reportError(request, ErrorHandler::TimeBasedScheduleReportIsFull);
-			continue;
-		}
-
-		auto requestIDMatch = etl::find_if_not(scheduledActivities.begin(), scheduledActivities.end(),
-		                                       [&receivedRequestID](ScheduledActivity const& currentElement) {
-			                                       return receivedRequestID != currentElement.requestID;
-		                                       });
-
-		if (requestIDMatch != scheduledActivities.end()) {
-			matchedActivities.insert(*requestIDMatch);
-		} else {
-			ErrorHandler::reportError(request, ErrorHandler::InstructionExecutionStartError);
-		}
-	}
-
-	timeBasedScheduleSummaryReport(matchedActivities);
 }
 
 void TimeBasedSchedulingService::timeBasedScheduleSummaryReport(const ScheduledActivityReferences& listOfActivities) {

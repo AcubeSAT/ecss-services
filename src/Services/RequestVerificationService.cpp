@@ -53,15 +53,16 @@ void RequestVerificationService::successStartExecutionVerification(const Message
 	handleMessage(report);
 }
 
+void RequestVerificationService::sendFailureReport(const Message& request, MessageType type, ErrorCode errorCode) {
+	Message report = createTM(type);
+	assembleReportMessage(request, report);
+	report.append<ErrorCode>(errorCode);
+	handleMessage(report);
+}
+
 void RequestVerificationService::failStartExecutionVerification(const Message& request,
                                                                 ErrorHandler::ExecutionStartErrorType errorCode) {
-	Message report = createTM(RequestVerificationService::MessageType::FailedStartOfExecution);
-
-	assembleReportMessage(request, report);
-
-	report.append<ErrorCode>(errorCode);
-
-	handleMessage(report);
+	sendFailureReport(request, FailedStartOfExecution, errorCode);
 }
 
 void RequestVerificationService::successProgressExecutionVerification(const Message& request, StepId stepID) {
@@ -103,22 +104,12 @@ void RequestVerificationService::successCompletionExecutionVerification(const Me
 
 void RequestVerificationService::failCompletionExecutionVerification(
     const Message& request, ErrorHandler::ExecutionCompletionErrorType errorCode) {
-	Message report = createTM(RequestVerificationService::MessageType::FailedCompletionOfExecution);
-
-	assembleReportMessage(request, report);
-	report.append<ErrorCode>(errorCode);
-
-	handleMessage(report);
+	sendFailureReport(request, FailedCompletionOfExecution, errorCode);
 }
 
 void RequestVerificationService::failRoutingVerification(const Message& request,
                                                          ErrorHandler::RoutingErrorType errorCode) {
-	Message report = createTM(RequestVerificationService::MessageType::FailedRoutingReport);
-
-	assembleReportMessage(request, report);
-	report.append<ErrorCode>(errorCode);
-
-	handleMessage(report);
+	sendFailureReport(request, FailedRoutingReport, errorCode);
 }
 
 #endif

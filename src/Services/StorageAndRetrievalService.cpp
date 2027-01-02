@@ -772,17 +772,13 @@ void StorageAndRetrievalService::resizePacketStores(Message& request) {
 	}
 }
 
-void StorageAndRetrievalService::changeTypeToCircular(Message& request) {
-	if (!request.assertTC(ServiceType, MessageType::ChangeTypeToCircular)) {
-		return;
-	}
-
-	auto idToChange = readPacketStoreId(request);
-	if (packetStores.find(idToChange) == packetStores.end()) {
+void StorageAndRetrievalService::changePacketStoreType(Message& request, PacketStore::PacketStoreType type) {
+	const auto entry = packetStores.find(readPacketStoreId(request));
+	if (entry == packetStores.end()) {
 		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
 		return;
 	}
-	auto& packetStore = packetStores[idToChange];
+	auto& packetStore = entry->second;
 
 	if (packetStore.storageEnabled) {
 		ErrorHandler::reportError(request,
@@ -799,37 +795,19 @@ void StorageAndRetrievalService::changeTypeToCircular(Message& request) {
 		                          ErrorHandler::ExecutionStartErrorType::GetPacketStoreWithOpenRetrievalInProgress);
 		return;
 	}
-	packetStore.packetStoreType = PacketStore::Circular;
+	packetStore.packetStoreType = type;
+}
+
+void StorageAndRetrievalService::changeTypeToCircular(Message& request) {
+	if (request.assertTC(ServiceType, ChangeTypeToCircular)) {
+		changePacketStoreType(request, PacketStore::Circular);
+	}
 }
 
 void StorageAndRetrievalService::changeTypeToBounded(Message& request) {
-	if (!request.assertTC(ServiceType, MessageType::ChangeTypeToBounded)) {
-		return;
+	if (request.assertTC(ServiceType, ChangeTypeToBounded)) {
+		changePacketStoreType(request, PacketStore::Bounded);
 	}
-
-	auto idToChange = readPacketStoreId(request);
-	if (packetStores.find(idToChange) == packetStores.end()) {
-		ErrorHandler::reportError(request, ErrorHandler::ExecutionStartErrorType::NonExistingPacketStore);
-		return;
-	}
-	auto& packetStore = packetStores[idToChange];
-
-	if (packetStore.storageEnabled) {
-		ErrorHandler::reportError(request,
-		                          ErrorHandler::ExecutionStartErrorType::GetPacketStoreWithStorageStatusEnabled);
-		return;
-	}
-	if (packetStore.byTimeRangeRetrievalStatusEnabled) {
-		ErrorHandler::reportError(request,
-		                          ErrorHandler::ExecutionStartErrorType::GetPacketStoreWithByTimeRangeRetrieval);
-		return;
-	}
-	if (packetStore.openRetrievalStatus == PacketStore::InProgress) {
-		ErrorHandler::reportError(request,
-		                          ErrorHandler::ExecutionStartErrorType::GetPacketStoreWithOpenRetrievalInProgress);
-		return;
-	}
-	packetStore.packetStoreType = PacketStore::Bounded;
 }
 
 void StorageAndRetrievalService::changeVirtualChannel(Message& request) {

@@ -54,6 +54,11 @@ private:
 	PacketStoreMap packetStores;
 
 	/**
+	 * Change the packet store type while storage and retrieval are inactive.
+	 */
+	void changePacketStoreType(Message& request, PacketStore::PacketStoreType type);
+
+	/**
 	 * Appends a telemetry packet to the packet store, respecting the packet store type: when a circular packet
 	 * store is full, the oldest packet is overwritten; when a bounded packet store is full, the packet is discarded.
 	 * A full bounded packet store reports PacketStoreFull with the first packet it discards, once until it has room again.

@@ -4,6 +4,75 @@
 #include "Message.hpp"
 #include "etl/algorithm.h"
 
+void ApplicationProcessConfiguration::addReportTypes(Message& request,
+    const etl::span<const ApplicationProcessId>& controlledApplications) {
+	const uint8_t NumOfApplications = request.readUint8();
+	for (uint8_t app = 0; app < NumOfApplications; app++) {
+		const ApplicationProcessId ApplicationID = request.read<ApplicationProcessId>();
+		const uint8_t NumOfServices = request.readUint8();
+		if (not checkApplicationOfAppProcessConfigValid(request, ApplicationID, NumOfServices,
+		                                                controlledApplications)) {
+			continue;
+		}
+		if (NumOfServices == 0) {
+			addAllReportsOfApplication(ApplicationID);
+			continue;
+		}
+
+		for (uint8_t service = 0; service < NumOfServices; service++) {
+			const ServiceTypeNum ServiceType = request.read<ServiceTypeNum>();
+			const uint8_t NumOfMessages = request.readUint8();
+			if (not checkServiceCanBeAdded(request, NumOfMessages, ServiceType)) {
+				continue;
+			}
+			if (NumOfMessages == 0) {
+				addAllReportsOfService(ApplicationID, ServiceType);
+				continue;
+			}
+
+			for (uint8_t message = 0; message < NumOfMessages; message++) {
+				checkAndAddReport(request, ApplicationID, ServiceType, request.read<MessageTypeNum>());
+			}
+		}
+	}
+}
+
+void ApplicationProcessConfiguration::deleteReportTypes(Message& request) {
+	const uint8_t NumOfApplications = request.readUint8();
+	if (NumOfApplications == 0) {
+		definitions.clear();
+		return;
+	}
+
+	for (uint8_t app = 0; app < NumOfApplications; app++) {
+		const ApplicationProcessId ApplicationID = request.read<ApplicationProcessId>();
+		const uint8_t NumOfServices = request.readUint8();
+		if (NumOfServices == 0) {
+			deleteApplicationProcess(request, ApplicationID);
+			continue;
+		}
+		if (not checkApplicationInConfiguration(request, ApplicationID, NumOfServices)) {
+			continue;
+		}
+
+		for (uint8_t service = 0; service < NumOfServices; service++) {
+			const ServiceTypeNum ServiceType = request.read<ServiceTypeNum>();
+			const uint8_t NumOfMessages = request.readUint8();
+			if (NumOfMessages == 0) {
+				deleteServiceType(request, ApplicationID, ServiceType);
+				continue;
+			}
+			if (not checkServiceTypeInConfiguration(request, ApplicationID, ServiceType, NumOfMessages)) {
+				continue;
+			}
+
+			for (uint8_t message = 0; message < NumOfMessages; message++) {
+				deleteReportType(request, ApplicationID, ServiceType, request.read<MessageTypeNum>());
+			}
+		}
+	}
+}
+
 void ApplicationProcessConfiguration::addAllReportsOfApplication(ApplicationProcessId applicationID) {
 	for (const auto& [serviceType, reportTypes]: AllReportTypes::MessagesOfService) {
 		addAllReportsOfService(applicationID, serviceType);
